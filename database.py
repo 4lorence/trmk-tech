@@ -1,0 +1,242 @@
+"""Инициализация БД и фабрика подключений."""
+import sqlite3
+import os
+import json
+
+from config import DB_NAME, ADMIN_PASSWORD, SEED_BATTERIES, SEED_WAREHOUSE
+from security import pwd_context
+
+os.makedirs("static/uploads", exist_ok=True)
+
+
+def init_db() -> None:
+    with sqlite3.connect(DB_NAME, check_same_thread=False) as conn:
+        c = conn.cursor()
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                username TEXT UNIQUE NOT NULL,
+                password_hash TEXT,
+                role TEXT NOT NULL DEFAULT 'user',
+                permissions TEXT NOT NULL DEFAULT '[]',
+                created_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL, quantity TEXT NOT NULL, urgency TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'active', created_by TEXT NOT NULL,
+                created_at TEXT NOT NULL, comment TEXT, url TEXT DEFAULT '',
+                reject_reason TEXT DEFAULT ''
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS item_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                original_name TEXT,
+                uploaded_by TEXT,
+                created_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS batteries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                capacity INTEGER NOT NULL,
+                chemistry TEXT NOT NULL,
+                category TEXT NOT NULL DEFAULT 'regular',
+                quantity INTEGER NOT NULL DEFAULT 0
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS warehouse_items (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                sheet TEXT NOT NULL DEFAULT 'other',
+                name TEXT NOT NULL,
+                extra TEXT DEFAULT '',
+                tech_qty INTEGER NOT NULL DEFAULT 0,
+                stock_qty INTEGER NOT NULL DEFAULT 0,
+                note TEXT DEFAULT '',
+                display_order INTEGER DEFAULT 0,
+                updated_at TEXT,
+                updated_by TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS warehouse_movements (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                item_id INTEGER NOT NULL,
+                tech_diff INTEGER DEFAULT 0,
+                stock_diff INTEGER DEFAULT 0,
+                user_name TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS visit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER,
+                user_name TEXT,
+                path TEXT,
+                ip TEXT,
+                created_at TEXT NOT NULL
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS document_rows (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                section TEXT NOT NULL,
+                data TEXT NOT NULL,
+                created_at TEXT,
+                updated_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS document_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                section TEXT NOT NULL,
+                filename TEXT NOT NULL,
+                original_name TEXT,
+                uploaded_by TEXT,
+                created_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS document_schemas (
+                section TEXT PRIMARY KEY,
+                schema_json TEXT NOT NULL
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS tasks (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                title TEXT NOT NULL,
+                description TEXT DEFAULT '',
+                created_by TEXT NOT NULL,
+                assigned_to TEXT NOT NULL,
+                due_date TEXT,
+                status TEXT DEFAULT 'todo',
+                user_note TEXT DEFAULT '',
+                created_at TEXT,
+                updated_at TEXT
+            )
+        """)
+        
+        # --- ТАБЛИЦЫ ДЛЯ БАЗЫ ЗНАНИЙ ---
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS info_articles (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL DEFAULT 'instructions',
+                title TEXT NOT NULL,
+                content TEXT NOT NULL,
+                author TEXT NOT NULL,
+                created_at TEXT,
+                updated_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS info_files (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER NOT NULL,
+                filename TEXT NOT NULL,
+                original_name TEXT,
+                file_type TEXT,
+                uploaded_by TEXT,
+                created_at TEXT
+            )
+        """)
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS info_comments (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                article_id INTEGER NOT NULL,
+                user_name TEXT NOT NULL,
+                text TEXT NOT NULL,
+                created_at TEXT
+            )
+        """)
+
+        # --- ИНДЕКСЫ ---
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_status ON items(status)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_items_created ON items(created_by)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_tasks_assigned ON tasks(assigned_to)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_wh_movements_item ON warehouse_movements(item_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_info_comments_article ON info_comments(article_id)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_info_files_article ON info_files(article_id)")
+
+        # --- МИГРАЦИИ ---
+        for col, definition in [("permissions", "TEXT NOT NULL DEFAULT '[]'"), ("created_at", "TEXT")]:
+            try: c.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
+            except sqlite3.OperationalError: pass
+
+        try:
+            users_to_migrate = c.execute("SELECT id, permissions FROM users WHERE role != 'admin'").fetchall()
+            all_menus = ["menu.dashboard", "menu.registry", "menu.warehouse", "menu.akb", "menu.documents", "menu.tasks", "menu.info"]
+            for u in users_to_migrate:
+                perms = json.loads(u[1] or "[]")
+                if not any(p.startswith("menu.") for p in perms):
+                    perms.extend(all_menus)
+                    c.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(perms), u[0]))
+        except Exception:
+            pass
+
+        for col, definition in [("is_deleted", "INTEGER DEFAULT 0"), ("url", "TEXT DEFAULT ''"), ("reject_reason", "TEXT DEFAULT ''")]:
+            try: c.execute(f"ALTER TABLE items ADD COLUMN {col} {definition}")
+            except sqlite3.OperationalError: pass
+
+        for col, definition in [
+            ("updated_at", "TEXT"), ("updated_by", "TEXT"), ("note", "TEXT DEFAULT ''"),
+            ("is_deleted", "INTEGER DEFAULT 0"), ("image_path", "TEXT DEFAULT ''"),
+        ]:
+            try: c.execute(f"ALTER TABLE batteries ADD COLUMN {col} {definition}")
+            except sqlite3.OperationalError: pass
+
+        for col, definition in [
+            ("extra", "TEXT DEFAULT ''"), ("note", "TEXT DEFAULT ''"), ("display_order", "INTEGER DEFAULT 0"),
+            ("updated_at", "TEXT"), ("updated_by", "TEXT"), ("is_deleted", "INTEGER DEFAULT 0"), ("image_path", "TEXT DEFAULT ''"),
+        ]:
+            try: c.execute(f"ALTER TABLE warehouse_items ADD COLUMN {col} {definition}")
+            except sqlite3.OperationalError: pass
+
+        c.execute("""
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                entity_type TEXT NOT NULL, entity_id INTEGER, action TEXT NOT NULL,
+                user_id INTEGER, user_name TEXT, details TEXT, created_at TEXT NOT NULL,
+                old_data TEXT
+            )
+        """)
+        try: c.execute("ALTER TABLE audit_log ADD COLUMN old_data TEXT")
+        except sqlite3.OperationalError: pass
+        c.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC)")
+
+        admin_hash = pwd_context.hash(ADMIN_PASSWORD)
+        row = c.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
+        if row:
+            c.execute("UPDATE users SET password_hash = ?, role = 'admin' WHERE username = 'admin'", (admin_hash,))
+        else:
+            c.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', ?, 'admin')", (admin_hash,))
+
+        if c.execute("SELECT COUNT(*) FROM batteries").fetchone()[0] == 0:
+            c.executemany("INSERT INTO batteries (capacity, chemistry, category, quantity) VALUES (?, ?, ?, ?)", SEED_BATTERIES)
+
+        if c.execute("SELECT COUNT(*) FROM warehouse_items").fetchone()[0] == 0:
+            order = 0
+            for sheet, name, extra, tech, stock in SEED_WAREHOUSE:
+                order += 10
+                c.execute("INSERT INTO warehouse_items (sheet, name, extra, tech_qty, stock_qty, display_order) VALUES (?, ?, ?, ?, ?, ?)", (sheet, name, extra, tech, stock, order))
+
+        conn.commit()
+
+
+def get_db():
+    conn = sqlite3.connect(DB_NAME, check_same_thread=False)
+    conn.row_factory = sqlite3.Row
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+init_db()

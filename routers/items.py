@@ -1,0 +1,273 @@
+"""API реестра закупок."""
+import io
+import re
+import sqlite3
+from datetime import datetime
+from typing import Optional
+from urllib.parse import urlparse
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
+
+try:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+    from openpyxl.utils import get_column_letter
+except ImportError:
+    Workbook = None
+
+from database import get_db
+from security import require_perm
+
+router = APIRouter()
+
+
+def _normalize_url(raw: str) -> str:
+    url = (raw or "").strip()[:500]
+    if not url:
+        return ""
+    if "://" not in url:
+        url = "https://" + url
+    if not re.match(r"^https?://", url, re.IGNORECASE):
+        return ""
+    return url
+
+
+class ItemCreate(BaseModel):
+    title: str
+    quantity: str
+    urgency: str
+    created_by: str
+    comment: Optional[str] = ""
+    url: Optional[str] = ""
+
+class ItemUpdate(BaseModel):
+    title: Optional[str] = None
+    quantity: Optional[str] = None
+    urgency: Optional[str] = None
+    created_by: Optional[str] = None
+    comment: Optional[str] = None
+    url: Optional[str] = None
+
+class StatusUpdate(BaseModel):
+    status: str
+
+
+@router.get("/api/items")
+def list_items(db: sqlite3.Connection = Depends(get_db)):
+    rows = db.execute("SELECT * FROM items WHERE is_deleted=0 OR is_deleted IS NULL ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]
+
+
+@router.post("/api/items")
+def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
+    title = (item.title or "").strip()
+    qty = (item.quantity or "").strip()
+    author = (item.created_by or "").strip()
+    comment = (item.comment or "").strip()
+    url = _normalize_url(item.url or "")
+    if not title or not qty or not author:
+        raise HTTPException(status_code=400, detail="Заполните поля")
+    now = datetime.now().strftime("%d.%m.%Y %H:%M")
+    cur = db.cursor()
+    cur.execute(
+        "INSERT INTO items (title, quantity, urgency, status, created_by, created_at, comment, url) "
+        "VALUES (?, ?, ?, 'active', ?, ?, ?, ?)",
+        (title, qty, item.urgency, author, now, comment, url),
+    )
+    db.commit()
+    return {"status": "ok", "id": cur.lastrowid}
+
+
+@router.patch("/api/items/{item_id}")
+def update_item(item_id: int, data: ItemUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    user = require_perm(request, db, "items.edit")
+    old = db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
+    if not old: raise HTTPException(status_code=404, detail="Заявка не найдена")
+    
+    updates, params = [], []
+    if data.title is not None: updates.append("title = ?"); params.append(data.title.strip())
+    if data.quantity is not None: updates.append("quantity = ?"); params.append(data.quantity.strip())
+    if data.urgency is not None: updates.append("urgency = ?"); params.append(data.urgency)
+    if data.created_by is not None: updates.append("created_by = ?"); params.append(data.created_by.strip())
+    if data.comment is not None: updates.append("comment = ?"); params.append(data.comment.strip())
+    if data.url is not None: updates.append("url = ?"); params.append(_normalize_url(data.url))
+    
+    if not updates: return {"status": "no_change"}
+    
+    params.append(item_id)
+    db.execute(f"UPDATE items SET {', '.join(updates)} WHERE id = ?", params)
+    
+    now = datetime.now().strftime("%d.%m.%Y %H:%M")
+    db.execute(
+        "INSERT INTO audit_log (entity_type, entity_id, action, user_id, user_name, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        ("item", item_id, "update", user["id"], user["username"], f"Редактирование заявки: {old['title']}", now)
+    )
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.patch("/api/items/{item_id}/status")
+def change_status(item_id: int, data: StatusUpdate, db: sqlite3.Connection = Depends(get_db)):
+    if data.status not in ("active", "purchased", "archived"):
+        raise HTTPException(status_code=400, detail="Некорректный статус")
+    db.execute("UPDATE items SET status = ? WHERE id = ?", (data.status, item_id))
+    db.commit()
+    return {"status": "ok"}
+
+
+@router.delete("/api/items/{item_id}")
+def delete_item(item_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "items.delete")
+    db.execute("UPDATE items SET is_deleted = 1 WHERE id = ?", (item_id,))
+    db.commit()
+    return {"status": "deleted"}
+
+
+@router.post("/api/items/{item_id}/restore")
+def restore_item(item_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "items.delete")
+    db.execute("UPDATE items SET is_deleted = 0 WHERE id = ?", (item_id,))
+    db.commit()
+    return {"status": "restored"}
+
+
+# ------------------------------------------------------------
+# ЭКСПОРТ В EXCEL
+# ------------------------------------------------------------
+@router.get("/api/export/items")
+def export_items(status: str = "", q: str = "", person: str = "", db: sqlite3.Connection = Depends(get_db)):
+    if Workbook is None:
+        raise HTTPException(status_code=500, detail="Для экспорта требуется openpyxl")
+
+    where = ["(is_deleted = 0 OR is_deleted IS NULL)"]
+    params = []
+    if status in ("active", "purchased", "archived"):
+        where.append("status = ?")
+        params.append(status)
+    if person:
+        where.append("created_by = ?")
+        params.append(person)
+    if q:
+        where.append("(LOWER(title) LIKE ? OR LOWER(COALESCE(comment,'')) LIKE ? OR LOWER(created_by) LIKE ?)")
+        qlike = f"%{q.lower()}%"
+        params.extend([qlike, qlike, qlike])
+
+    sql = (
+        "SELECT * FROM items WHERE " + " AND ".join(where) +
+        " ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'purchased' THEN 1 ELSE 2 END, id DESC"
+    )
+    rows = db.execute(sql, params).fetchall()
+
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Закупки"
+
+    headers = ["№", "Наименование", "Количество", "Приоритет", "Статус", "Заказчик", "Комментарий", "Ссылка", "Дата"]
+    widths  = [6,   42,            14,           16,          16,       22,         38,            28,       18]
+    for i, (h, w) in enumerate(zip(headers, widths), 1):
+        ws.column_dimensions[get_column_letter(i)].width = w
+        ws.cell(row=1, column=i, value=h)
+
+    header_fill = PatternFill("solid", fgColor="2F5597")
+    header_font = Font(bold=True, color="FFFFFF", size=12)
+    white = Side(style="thin", color="FFFFFF")
+    for cell in ws[1]:
+        cell.fill = header_fill
+        cell.font = header_font
+        cell.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
+        cell.border = Border(top=white, bottom=white, left=white, right=white)
+    ws.row_dimensions[1].height = 32
+
+    thin = Border(
+        top=Side(style="thin", color="D1D5DB"),
+        bottom=Side(style="thin", color="D1D5DB"),
+        left=Side(style="thin", color="D1D5DB"),
+        right=Side(style="thin", color="D1D5DB"),
+    )
+    zebra = PatternFill("solid", fgColor="F2F6FB")
+
+    status_map = {"active": "⏳ В ожидании", "purchased": "✅ Куплено", "archived": "📦 Архив"}
+    status_fills = {
+        "active":    PatternFill("solid", fgColor="FEF3C7"),
+        "purchased": PatternFill("solid", fgColor="D1FAE5"),
+        "archived":  PatternFill("solid", fgColor="E5E7EB"),
+    }
+    urgency_fills = {
+        "Критично": PatternFill("solid", fgColor="FECACA"),
+        "Срочно":   PatternFill("solid", fgColor="FED7AA"),
+        "Средняя":  PatternFill("solid", fgColor="E0E7FF"),
+    }
+
+    for idx, r in enumerate(rows):
+        row = idx + 2
+        row_dict = dict(r)
+        url_val = row_dict.get("url") or ""
+
+        cells = [
+            (1, idx + 1, "center", False),
+            (2, row_dict.get("title", ""), "left", True),
+            (3, row_dict.get("quantity", ""), "center", False),
+            (4, row_dict.get("urgency", ""), "center", False),
+            (5, status_map.get(row_dict.get("status"), row_dict.get("status") or ""), "center", False),
+            (6, row_dict.get("created_by", ""), "left", False),
+            (7, row_dict.get("comment") or "", "left", True),
+            (8, "", "center", False),
+            (9, row_dict.get("created_at") or "", "center", False),
+        ]
+        for col, val, align, wrap in cells:
+            cell = ws.cell(row=row, column=col, value=val)
+            cell.alignment = Alignment(horizontal=align, vertical="center", wrap_text=wrap)
+            cell.border = thin
+            if idx % 2 == 1:
+                cell.fill = zebra
+
+        if url_val:
+            try: domain = urlparse(url_val).netloc.replace("www.", "") or url_val
+            except Exception: domain = url_val
+            url_cell = ws.cell(row=row, column=8, value=domain[:38])
+            url_cell.hyperlink = url_val
+            url_cell.font = Font(color="0563C1", underline="single", size=11)
+            url_cell.alignment = Alignment(horizontal="center", vertical="center")
+
+        sf = status_fills.get(row_dict.get("status"))
+        if sf: ws.cell(row=row, column=5).fill = sf
+        uf = urgency_fills.get(row_dict.get("urgency"))
+        if uf: ws.cell(row=row, column=4).fill = uf
+
+        if row_dict.get("status") in ("archived", "purchased"):
+            color = "9CA3AF" if row_dict["status"] == "archived" else "6B7280"
+            ws.cell(row=row, column=2).font = Font(strike=True, color=color)
+
+        ws.row_dimensions[row].height = 22 if len(row_dict.get("comment") or "") <= 45 else 38
+
+    ws.auto_filter.ref = f"A1:I{max(len(rows) + 1, 2)}"
+    ws.freeze_panes = "A2"
+
+    if rows:
+        srow = len(rows) + 3
+        ws.cell(row=srow, column=2, value="ИТОГО:").font = Font(bold=True, size=12)
+        ws.cell(row=srow, column=3, value=f"{len(rows)} заявок").font = Font(bold=True)
+        a = sum(1 for r in rows if r["status"] == "active")
+        p = sum(1 for r in rows if r["status"] == "purchased")
+        x = sum(1 for r in rows if r["status"] == "archived")
+        s_cell = ws.cell(row=srow, column=5, value=f"⏳ {a}   ✅ {p}   📦 {x}")
+        s_cell.font = Font(bold=True, size=11)
+        s_cell.alignment = Alignment(horizontal="center")
+        for col in range(1, 10):
+            ws.cell(row=srow, column=col).fill = PatternFill("solid", fgColor="FFE699")
+            ws.cell(row=srow, column=col).border = Border(
+                top=Side(style="medium", color="2F5597"),
+                bottom=Side(style="medium", color="2F5597"),
+            )
+
+    buf = io.BytesIO()
+    wb.save(buf)
+    buf.seek(0)
+    fname = f"purchases_{datetime.now().strftime('%Y%m%d_%H%M')}.xlsx"
+    return StreamingResponse(
+        buf,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers={"Content-Disposition": f"attachment; filename={fname}"},
+    )

@@ -1,0 +1,137 @@
+"""API управления пользователями (только для админа)."""
+import json
+import sqlite3
+import traceback
+from datetime import datetime
+from typing import List
+
+from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import RedirectResponse, PlainTextResponse
+from pydantic import BaseModel
+
+from config import PERMISSIONS_DEF
+from database import get_db
+from security import get_session_user, pwd_context
+
+router = APIRouter()
+
+
+class PermissionsUpdate(BaseModel):
+    permissions: List[str]
+
+
+class PasswordUpdate(BaseModel):
+    password: str
+
+
+def _require_admin(request: Request, db: sqlite3.Connection) -> dict:
+    user = get_session_user(request, db)
+    if not user or user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Только для администратора")
+    return user
+
+
+@router.post("/api/admin/users")
+async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    try:
+        _require_admin(request, db)
+        form = await request.form()
+        username = str(form.get("username") or "").strip()
+        password = str(form.get("password") or "").strip()
+        role = str(form.get("role") or "user")
+        perms = form.getlist("perm")
+        
+        if role not in ("user", "admin"):
+            role = "user"
+        if not username:
+            return RedirectResponse(url="/admin", status_code=303)
+            
+        perm_json = json.dumps([p for p in perms if p in PERMISSIONS_DEF])
+        
+        # Bcrypt имеет жесткий лимит в 72 БАЙТА.
+        pwd_bytes = password.encode('utf-8')[:72]
+        pwd_hash = pwd_context.hash(pwd_bytes.decode('utf-8', errors='ignore')) if password else ""
+        
+        cols = [r["name"] for r in db.execute("PRAGMA table_info(users)").fetchall()]
+        
+        if "permissions" in cols and "created_at" in cols:
+            db.execute(
+                "INSERT INTO users (username, password_hash, role, permissions, created_at) "
+                "VALUES (?, ?, ?, ?, ?)",
+                (username, pwd_hash, role, perm_json, datetime.now().strftime("%d.%m.%Y %H:%M")),
+            )
+        elif "permissions" in cols:
+            db.execute(
+                "INSERT INTO users (username, password_hash, role, permissions) VALUES (?, ?, ?, ?)",
+                (username, pwd_hash, role, perm_json),
+            )
+        else:
+            db.execute(
+                "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
+                (username, pwd_hash, role),
+            )
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.rollback()
+        return RedirectResponse(url="/admin", status_code=303)
+    except Exception:
+        db.rollback()
+        return PlainTextResponse(traceback.format_exc(), status_code=500)
+        
+    return RedirectResponse(url="/admin", status_code=303)
+
+
+@router.patch("/api/admin/users/{user_id}/permissions")
+def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Request,
+                            db: sqlite3.Connection = Depends(get_db)):
+    _require_admin(request, db)
+    row = db.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404)
+    if row["role"] == "admin":
+        raise HTTPException(status_code=400, detail="Нельзя менять права администратора")
+    clean = [p for p in data.permissions if p in PERMISSIONS_DEF]
+    try:
+        db.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(clean), user_id))
+        db.commit()
+        return {"status": "ok"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.patch("/api/admin/users/{user_id}/password")
+def update_user_password(user_id: int, data: PasswordUpdate, request: Request,
+                        db: sqlite3.Connection = Depends(get_db)):
+    _require_admin(request, db)
+    pwd = (data.password or "").strip()
+    if pwd and len(pwd) < 4:
+        raise HTTPException(status_code=400, detail="Минимум 4 символа")
+        
+    pwd_bytes = pwd.encode('utf-8')[:72]
+    pwd_hash = pwd_context.hash(pwd_bytes.decode('utf-8', errors='ignore')) if pwd else ""
+    
+    try:
+        db.execute("UPDATE users SET password_hash = ? WHERE id = ?", (pwd_hash, user_id))
+        db.commit()
+        return {"status": "ok"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.delete("/api/admin/users/{user_id}")
+def delete_user_api(user_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    _require_admin(request, db)
+    row = db.execute("SELECT role FROM users WHERE id = ?", (user_id,)).fetchone()
+    if not row:
+        raise HTTPException(status_code=404)
+    if row["role"] == "admin":
+        raise HTTPException(status_code=400, detail="Нельзя удалить администратора")
+    try:
+        db.execute("DELETE FROM users WHERE id = ?", (user_id,))
+        db.commit()
+        return {"status": "deleted"}
+    except Exception as e:
+        db.rollback()
+        raise HTTPException(status_code=500, detail=str(e))

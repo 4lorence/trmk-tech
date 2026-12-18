@@ -1,0 +1,166 @@
+"""
+Точка входа. Запуск: python app.py
+"""
+import traceback
+import os
+import sqlite3
+import logging
+import logging.handlers
+import time
+from datetime import datetime, timedelta
+
+from fastapi import FastAPI, Request
+from fastapi.responses import PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from starlette.middleware.base import BaseHTTPMiddleware
+
+import database
+from security import get_session_user
+from config import DB_NAME
+from routers.auth import router as auth_router
+from routers.dashboard import router as dashboard_router
+from routers.search import router as search_router
+from routers.pages import router as pages_router
+from routers.items import router as items_router
+from routers.batteries import router as batteries_router
+from routers.users import router as users_router
+from routers.admin import router as admin_router
+from routers.warehouse import router as warehouse_router
+from routers.documents import router as documents_router
+from routers.tasks import router as tasks_router
+from routers.info import router as info_router # <-- НОВЫЙ РОУТЕР
+
+# ============================================================
+# НАСТРОЙКА ЛОГИРОВАНИЯ
+# ============================================================
+os.makedirs("logs", exist_ok=True)
+
+log_formatter = logging.Formatter('[%(asctime)s] [%(levelname)s] [%(name)s] %(message)s', datefmt='%d.%m.%Y %H:%M:%S')
+
+file_handler = logging.handlers.RotatingFileHandler(
+    "logs/app.log", maxBytes=5*1024*1024, backupCount=3, encoding="utf-8"
+)
+file_handler.setFormatter(log_formatter)
+
+console_handler = logging.StreamHandler()
+console_handler.setFormatter(log_formatter)
+
+root_logger = logging.getLogger()
+root_logger.setLevel(logging.INFO)
+root_logger.addHandler(file_handler)
+root_logger.addHandler(console_handler)
+
+logging.getLogger("passlib").setLevel(logging.WARNING)
+logging.getLogger("multipart").setLevel(logging.WARNING)
+
+for logger_name in ["uvicorn", "uvicorn.error", "uvicorn.access"]:
+    logger = logging.getLogger(logger_name)
+    logger.handlers = [file_handler, console_handler]
+    logger.propagate = False
+
+network_logger = logging.getLogger("app.network")
+error_logger = logging.getLogger("app.error")
+
+# ============================================================
+
+app = FastAPI(title="Реестр закупок")
+
+class NetworkLoggingMiddleware(BaseHTTPMiddleware):
+    async def dispatch(self, request: Request, call_next):
+        start_time = time.time()
+        ip = request.client.host if request.client else "unknown"
+        
+        try:
+            response = await call_next(request)
+            process_time = (time.time() - start_time) * 1000
+            status_code = response.status_code
+            
+            if not request.url.path.startswith("/static"):
+                network_logger.info(
+                    f'{ip} - "{request.method} {request.url.path}" {status_code} ({process_time:.1f}ms)'
+                )
+            return response
+        except Exception as e:
+            process_time = (time.time() - start_time) * 1000
+            error_logger.error(f"Обрыв соединения или ошибка на {request.url.path} от {ip} (время {process_time:.1f}ms): {str(e)}")
+            raise e
+
+app.add_middleware(NetworkLoggingMiddleware)
+
+
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    error_logger.error(f"Необработанная ошибка на {request.url.path}:\n{traceback.format_exc()}")
+    return PlainTextResponse(traceback.format_exc(), status_code=500)
+
+os.makedirs("static/uploads", exist_ok=True)
+os.makedirs("static/uploads/documents", exist_ok=True)
+os.makedirs("static/uploads/info", exist_ok=True)
+app.mount("/static", StaticFiles(directory="static"), name="static")
+
+# ============================================================
+# MIDDLEWARE ДЛЯ ОТСЛЕЖИВАНИЯ ПОСЕЩЕНИЙ
+# ============================================================
+@app.middleware("http")
+async def track_visits(request: Request, call_next):
+    response = await call_next(request)
+    
+    if request.method == "GET":
+        path = request.url.path
+        if not path.startswith(("/static/", "/api/", "/favicon.ico")):
+            accept = request.headers.get("accept", "")
+            if "text/html" in accept:
+                try:
+                    with sqlite3.connect(DB_NAME, check_same_thread=False) as db:
+                        db.row_factory = sqlite3.Row
+                        user = get_session_user(request, db)
+                        uname = user["username"] if user else "Гость"
+                        uid = user["id"] if user else None
+                        
+                        now = datetime.now()
+                        time_threshold = (now - timedelta(minutes=10)).strftime("%d.%m.%Y %H:%M")
+                        now_str = now.strftime("%d.%m.%Y %H:%M")
+                        
+                        exists = db.execute(
+                            "SELECT id FROM visit_log WHERE user_name=? AND path=? AND created_at >= ?",
+                            (uname, path, time_threshold)
+                        ).fetchone()
+                        
+                        if not exists:
+                            ip = request.client.host if request.client else "unknown"
+                            db.execute(
+                                "INSERT INTO visit_log (user_id, user_name, path, ip, created_at) "
+                                "VALUES (?, ?, ?, ?, ?)",
+                                (uid, uname, path, ip, now_str)
+                            )
+                            db.commit()
+                except Exception as e:
+                    error_logger.error(f"Ошибка при логировании посещения: {e}")
+
+    return response
+
+# ============================================================
+
+app.include_router(auth_router)
+app.include_router(dashboard_router)
+app.include_router(search_router)
+app.include_router(pages_router)
+app.include_router(items_router)
+app.include_router(batteries_router)
+app.include_router(users_router)
+app.include_router(admin_router)
+app.include_router(warehouse_router)
+app.include_router(documents_router)
+app.include_router(tasks_router)
+app.include_router(info_router) # <-- НОВЫЙ РОУТЕР
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(
+        "app:app", 
+        host="0.0.0.0", 
+        port=8000, 
+        reload=False,
+        log_config=None,
+        timeout_keep_alive=900
+    )

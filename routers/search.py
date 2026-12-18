@@ -1,0 +1,125 @@
+"""Глобальный поиск по сайту."""
+import sqlite3
+from fastapi import APIRouter, Depends, Request
+from fastapi.responses import HTMLResponse, RedirectResponse
+
+from database import get_db
+from security import get_session_user, user_can
+from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
+from templates.search import SEARCH_HTML
+from utils import _esc
+
+router = APIRouter()
+
+@router.get("/search", response_class=HTMLResponse)
+def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(get_db)):
+    # Оставляем старую страницу для совместимости, но основной поиск теперь через модалку
+    user = get_session_user(request, db)
+    if not user:
+        return RedirectResponse(url="/registry", status_code=303)
+
+    q = q.strip().lower()
+    items, warehouse, batteries = [], [], []
+    
+    if len(q) >= 2:
+        all_items = db.execute("SELECT id, title, created_by, status, comment FROM items WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
+        for r in all_items:
+            if q in (r["title"] or "").lower() or q in (r["comment"] or "").lower():
+                items.append(r)
+        
+        all_warehouse = db.execute("SELECT id, sheet, name, extra, stock_qty, tech_qty, note FROM warehouse_items WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
+        for r in all_warehouse:
+            if q in (r["name"] or "").lower() or q in (r["extra"] or "").lower() or q in (r["note"] or "").lower():
+                warehouse.append(r)
+        
+        all_batteries = db.execute("SELECT id, capacity, chemistry, quantity, note FROM batteries WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
+        for r in all_batteries:
+            cap_str = str(r["capacity"]).lower()
+            if q in cap_str or q in (r["chemistry"] or "").lower() or q in (r["note"] or "").lower():
+                batteries.append(r)
+
+    def render_results(rows, type_):
+        if not rows: return ""
+        html = ""
+        for r in rows:
+            if type_ == "item":
+                link = f"/registry#item-{r['id']}"
+                title = _esc(r["title"])
+                meta = f"Заказчик: {_esc(r['created_by'])} · Статус: {_esc(r['status'])}"
+            elif type_ == "warehouse":
+                link = f"/uchet/warehouse?sheet={r['sheet']}#wh-{r['id']}"
+                title = f"{_esc(r['name'])} ({_esc(r['extra'])})" if r['extra'] else _esc(r['name'])
+                total = (r["tech_qty"] or 0) + (r["stock_qty"] or 0)
+                meta = f"ТЭЧ: {r['tech_qty']} · Склад: {r['stock_qty']} · Всего: {total} шт"
+            else:
+                link = f"/uchet/akb#bat-{r['id']}"
+                title = f"АКБ {r['capacity']} {r['chemistry']}"
+                meta = f"Остаток: {r['quantity']} шт"
+            
+            html += f"""
+            <a href="{link}" class="result-item">
+                <div>
+                    <div class="result-title">{title}</div>
+                    <div class="result-meta">{meta}</div>
+                </div>
+                <div style="font-size:16px;color:var(--text-muted)">→</div>
+            </a>"""
+        return html
+
+    res_items = render_results(items, "item")
+    res_warehouse = render_results(warehouse, "warehouse")
+    res_bat = render_results(batteries, "battery")
+
+    html = (
+        SEARCH_HTML
+        .replace("__THEME_INIT__", THEME_INIT_SCRIPT)
+        .replace("__THEME_JS__", THEME_JS)
+        .replace("__DRAWER_CSS__", DRAWER_CSS)
+        .replace("__DRAWER_HTML__", build_drawer(user, "search"))
+        .replace("__DRAWER_JS__", DRAWER_JS)
+        .replace("__QUERY__", _esc(q))
+        .replace("__RESULTS_ITEMS__", res_items)
+        .replace("__RESULTS_WAREHOUSE__", res_warehouse)
+        .replace("__RESULTS_BATTERIES__", res_bat)
+    )
+    return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
+
+@router.get("/api/global_search")
+def global_search(q: str = "", request: Request = None, db: sqlite3.Connection = Depends(get_db)):
+    """Быстрый поиск для модального окна Ctrl+K."""
+    user = get_session_user(request, db)
+    if not user:
+        return []
+        
+    q = q.strip().lower()
+    if len(q) < 2:
+        return []
+
+    results = []
+    
+    # 1. Закупки
+    if user_can(user, "menu.registry"):
+        rows = db.execute("SELECT id, title, status FROM items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (LOWER(title) LIKE ? OR LOWER(COALESCE(comment,'')) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        for r in rows:
+            results.append({"type": "Реестр закупок", "icon": "📋", "title": r["title"], "link": f"/registry#item-{r['id']}"})
+
+    # 2. Склад
+    if user_can(user, "menu.warehouse"):
+        rows = db.execute("SELECT id, sheet, name, extra FROM warehouse_items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (LOWER(name) LIKE ? OR LOWER(extra) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        for r in rows:
+            title = f"{r['name']} ({r['extra']})" if r['extra'] else r['name']
+            results.append({"type": "Склад", "icon": "📦", "title": title, "link": f"/uchet/warehouse?sheet={r['sheet']}#wh-{r['id']}"})
+
+    # 3. АКБ
+    if user_can(user, "menu.akb"):
+        rows = db.execute("SELECT id, capacity, chemistry FROM batteries WHERE (is_deleted=0 OR is_deleted IS NULL) AND (CAST(capacity AS TEXT) LIKE ? OR LOWER(chemistry) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        for r in rows:
+            results.append({"type": "АКБ", "icon": "🔋", "title": f"АКБ {r['capacity']} {r['chemistry']}", "link": f"/uchet/akb#bat-{r['id']}"})
+
+    # 4. Задачи
+    if user_can(user, "menu.tasks"):
+        rows = db.execute("SELECT id, title FROM tasks WHERE assigned_to = ? AND LOWER(title) LIKE ? LIMIT 3", (user["username"], f"%{q}%")).fetchall()
+        for r in rows:
+            results.append({"type": "Мои задачи", "icon": "✅", "title": r["title"], "link": "/tasks"})
+
+    return results

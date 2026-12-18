@@ -1,0 +1,410 @@
+"""Шаблон страницы Задачи."""
+
+TASKS_HTML = r"""<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#09090b"><title>Задачи</title>
+<script>__THEME_INIT__</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
+.wrap{max-width:900px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
+.header{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.logo{width:36px;height:36px;border-radius:var(--radius-sm);background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:18px;}
+h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
+.status{font-size:12px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:6px}
+.dot{width:6px;height:6px;border-radius:50%;}
+
+.tabs {display: flex; gap: 4px; padding: 4px; background: var(--surface-1); border-radius: var(--radius-md); overflow-x: auto; margin-bottom: 16px;}
+.tab-btn {flex: 1; padding: 10px; border-radius: var(--radius-sm); border: none; font-family: inherit; font-size: 13px; font-weight: 500; color: var(--text-secondary); background: transparent; cursor: pointer; transition: 0.15s; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;}
+.tab-btn:hover { color: var(--text-primary); }
+.tab-btn.active { background: var(--surface-2); color: var(--text-primary); font-weight: 600;}
+.tab-content { display: none; flex-direction: column; gap: 12px; }
+.tab-content.active { display: flex; animation: fadeIn 0.2s ease-out; }
+@keyframes fadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+.task-list { display: flex; flex-direction: column; gap: 12px; }
+
+.task-card { 
+  background: var(--surface-0); 
+  border: 1px solid var(--border-color); 
+  border-radius: var(--radius-md); 
+  padding: 16px; 
+  display: flex; 
+  flex-direction: column; 
+  gap: 12px; 
+  transition: 0.15s; 
+  position: relative;
+}
+.task-card.done { opacity: 0.6; background: var(--surface-1); }
+.task-card:hover { border-color: var(--text-muted); }
+
+.task-card.assigned-to-me { border-left: 4px solid var(--accent); }
+
+/* Стили для просроченных задач */
+.task-card.overdue { border-color: rgba(239,68,68,0.4); }
+.task-card.overdue.assigned-to-me { border-left-color: var(--danger); }
+.badge-overdue { background: rgba(239,68,68,0.15); color: #f87171; border: 1px solid rgba(239,68,68,0.3); padding: 2px 6px; border-radius: 4px; font-size: 10px; font-weight: 700; letter-spacing: 0.5px; }
+
+.task-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
+.task-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.task-card.done .task-title { text-decoration: line-through; color: var(--text-secondary); }
+.task-desc { font-size: 13px; color: var(--text-secondary); white-space: pre-wrap; }
+.task-meta { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--text-muted); align-items: center;}
+.task-meta span { display: flex; align-items: center; gap: 4px; }
+.task-meta strong { color: var(--text-primary); font-weight: 500; }
+
+.status-badge { padding: 4px 8px; border-radius: 4px; font-size: 11px; font-weight: 600; border: 1px solid transparent; cursor: pointer; transition: 0.15s; }
+.status-todo { background: rgba(239,68,68,0.1); color: #f87171; border-color: rgba(239,68,68,0.2); }
+.status-progress { background: rgba(245,158,11,0.1); color: #fbbf24; border-color: rgba(245,158,11,0.2); }
+.status-done { background: rgba(16,185,129,0.1); color: #34d399; border-color: rgba(16,185,129,0.2); }
+.status-badge:hover { opacity: 0.8; }
+
+.note-box { background: var(--surface-1); border-radius: var(--radius-sm); padding: 12px; margin-top: 8px; border: 1px dashed var(--border-color); }
+.note-box label { font-size: 11px; text-transform: uppercase; color: var(--text-muted); font-weight: 600; margin-bottom: 6px; display: block; }
+.note-box textarea { width: 100%; background: transparent; border: none; color: var(--text-primary); font-family: inherit; font-size: 13px; resize: vertical; outline: none; min-height: 40px; }
+
+/* Таблица сводки */
+.stats-table { width: 100%; border-collapse: collapse; font-size: 13px; background: var(--surface-0); border-radius: var(--radius-md); overflow: hidden; border: 1px solid var(--border-color); }
+.stats-table th, .stats-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border-color); }
+.stats-table th { background: var(--surface-1); font-weight: 600; font-size: 11px; text-transform: uppercase; color: var(--text-secondary); }
+.stats-table tr:last-child td { border-bottom: none; }
+.stats-table tr:hover td { background: var(--surface-1); }
+.stats-table .num { font-family: var(--font-mono); font-weight: 600; text-align: center; }
+.text-success { color: var(--success); }
+.text-warning { color: var(--warning); }
+.text-danger { color: var(--danger); }
+
+.empty-state { text-align: center; color: var(--text-muted); padding: 40px; font-size: 13px; }
+
+@media(max-width:760px){
+  body{padding:10px 10px calc(80px + env(safe-area-inset-bottom, 0px));}
+  .wrap{gap:12px;}
+  .header{padding:10px 12px;gap:8px;}
+  h1{font-size:14px;}
+  .task-card { padding: 14px; }
+  .stats-table th, .stats-table td { padding: 10px 8px; font-size: 12px; }
+}
+__DRAWER_CSS__
+</style>
+</head>
+<body>
+<div class="toasts" id="toasts"></div>
+<div class="wrap">
+  <div class="glass header">
+    <button class="burger" onclick="toggleDrawer()">☰</button>
+    <div class="logo">✅</div>
+    <div>
+      <h1>Задачи</h1>
+      <div class="status">__STATUS_HTML__</div>
+    </div>
+  </div>
+
+  <div>
+    <div class="tabs">
+      <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">📋 Список задач</button>
+      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')" style="display:none">📊 Сводка по бойцам</button>
+    </div>
+    
+    <div id="tab-tasks" class="tab-content active">
+      <div id="taskList" class="task-list">
+        <div class="skeleton-card">
+          <div class="skeleton skeleton-title" style="width: 40%"></div>
+          <div class="skeleton skeleton-text" style="width: 80%"></div>
+        </div>
+      </div>
+    </div>
+    
+    <div id="tab-stats" class="tab-content">
+      <div id="statsContainer"></div>
+    </div>
+  </div>
+</div>
+
+<button class="fab" onclick="openTaskModal()" title="Новая задача">+</button>
+
+<div id="taskModal" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
+  <div class="modal">
+    <h3>Новая задача</h3>
+    <div class="modal-field">
+      <label>Заголовок *</label>
+      <input type="text" id="taskTitle" class="input" placeholder="Что нужно сделать?" required>
+    </div>
+    <div class="modal-field">
+      <label>Описание</label>
+      <textarea id="taskDesc" class="input" rows="3" placeholder="Детали задачи..."></textarea>
+    </div>
+    <div id="assignBox" style="display:none">
+      <div class="modal-row-2">
+        <div class="modal-field">
+          <label>Кому назначить?</label>
+          <select id="taskAssign" class="select"></select>
+        </div>
+        <div class="modal-field">
+          <label>Срок выполнения</label>
+          <input type="date" id="taskDue" class="input">
+        </div>
+      </div>
+    </div>
+    <div class="modal-btns">
+      <button class="btn btn-ghost" onclick="closeTaskModal()">Отмена</button>
+      <button class="btn btn-primary" onclick="submitTask()">Создать</button>
+    </div>
+  </div>
+</div>
+
+__DRAWER_HTML__
+
+<script>
+const CAN_ASSIGN = __CAN_ASSIGN__;
+const CURRENT_USER = "__CURRENT_USER__";
+const USERS_LIST = [__USERS_LIST__];
+
+if (CAN_ASSIGN) {
+  document.getElementById('tabBtnStats').style.display = 'flex';
+  document.getElementById('assignBox').style.display = 'block';
+  const sel = document.getElementById('taskAssign');
+  sel.innerHTML = `<option value="${CURRENT_USER}">Себе (${CURRENT_USER})</option>`;
+  USERS_LIST.forEach(u => {
+    if (u !== CURRENT_USER) sel.innerHTML += `<option value="${u}">${u}</option>`;
+  });
+}
+
+function switchTab(tab) {
+  document.getElementById('tabBtnTasks').classList.toggle('active', tab === 'tasks');
+  document.getElementById('tabBtnStats').classList.toggle('active', tab === 'stats');
+  document.getElementById('tab-tasks').classList.toggle('active', tab === 'tasks');
+  document.getElementById('tab-stats').classList.toggle('active', tab === 'stats');
+  
+  if (tab === 'tasks') loadTasks();
+  else loadStats();
+}
+
+async function loadTasks() {
+  const container = document.getElementById('taskList');
+  try {
+    const r = await fetch(`/api/tasks`);
+    const tasks = await r.json();
+    
+    if (tasks.length === 0) {
+      container.innerHTML = `<div class="empty-state">Задач пока нет</div>`;
+      return;
+    }
+    
+    container.innerHTML = tasks.map(t => renderTask(t)).join('');
+  } catch(e) {
+    container.innerHTML = `<div class="empty-state">Ошибка загрузки</div>`;
+  }
+}
+
+function renderTask(t) {
+  const isDone = t.status === 'done';
+  const isMyTask = t.assigned_to === CURRENT_USER;
+  const isAssignedByMe = t.created_by === CURRENT_USER && t.assigned_to !== CURRENT_USER;
+  
+  const assignedToMeClass = (isMyTask && t.created_by !== CURRENT_USER) ? 'assigned-to-me' : '';
+  
+  // Проверка на просрочку
+  const today = new Date().toISOString().split('T')[0];
+  const isOverdue = !isDone && t.due_date && t.due_date < today;
+  const overdueClass = isOverdue ? 'overdue' : '';
+  
+  const statusClass = t.status === 'done' ? 'status-done' : t.status === 'progress' ? 'status-progress' : 'status-todo';
+  const statusText = t.status === 'done' ? 'Выполнено' : t.status === 'progress' ? 'В работе' : 'К выполнению';
+  
+  let dueHtml = '';
+  if (t.due_date) {
+    dueHtml = `<span style="${isOverdue ? 'color:var(--danger);font-weight:600' : ''}">📅 Срок: <strong>${esc(t.due_date)}</strong></span>`;
+  }
+  
+  let overdueBadge = isOverdue ? `<span class="badge-overdue">ПРОСРОЧЕНО</span>` : '';
+
+  let authorHtml = '';
+  if (isAssignedByMe) {
+    authorHtml = `<span class="chip chip-med">Кому: ${esc(t.assigned_to)}</span>`;
+  } else if (isMyTask && t.created_by !== CURRENT_USER) {
+    authorHtml = `<span class="chip chip-high">От: ${esc(t.created_by)}</span>`;
+  }
+  
+  let noteHtml = '';
+  if (isMyTask) {
+    noteHtml = `
+      <div class="note-box">
+        <label>Мое примечание (видит руководитель)</label>
+        <textarea onblur="saveNote(${t.id}, this.value)" placeholder="Добавить комментарий...">${esc(t.user_note)}</textarea>
+      </div>
+    `;
+  } else {
+    if (t.user_note) {
+      noteHtml = `
+        <div class="note-box" style="border-style:solid;border-color:var(--accent);background:rgba(99,102,241,0.05)">
+          <label style="color:var(--accent)">Примечание исполнителя</label>
+          <div style="font-size:13px;color:var(--text-primary);white-space:pre-wrap">${esc(t.user_note)}</div>
+        </div>
+      `;
+    }
+  }
+
+  let statusHtml = '';
+  if (isMyTask) {
+    statusHtml = `
+      <div style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:4px">
+        <button class="status-badge status-todo" onclick="setStatus(${t.id}, 'todo')" style="${t.status!=='todo'?'opacity:0.4':''}">К выполнению</button>
+        <button class="status-badge status-progress" onclick="setStatus(${t.id}, 'progress')" style="${t.status!=='progress'?'opacity:0.4':''}">В работе</button>
+        <button class="status-badge status-done" onclick="setStatus(${t.id}, 'done')" style="${t.status!=='done'?'opacity:0.4':''}">Выполнено</button>
+      </div>
+    `;
+  } else {
+    statusHtml = `<div style="margin-top:4px"><span class="status-badge ${statusClass}" style="cursor:default">${statusText}</span></div>`;
+  }
+
+  return `
+    <div class="task-card ${isDone ? 'done' : ''} ${assignedToMeClass} ${overdueClass}">
+      <div class="task-header">
+        <div style="flex:1">
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+            <div class="task-title">${esc(t.title)}</div>
+            ${overdueBadge}
+          </div>
+          ${t.description ? `<div class="task-desc" style="margin-top:6px">${esc(t.description)}</div>` : ''}
+        </div>
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger);flex-shrink:0" onclick="deleteTask(${t.id})">✕</button>
+      </div>
+      
+      <div class="task-meta">
+        ${authorHtml}
+        ${dueHtml}
+        <span>🕒 ${esc(t.created_at)}</span>
+      </div>
+      
+      ${statusHtml}
+      ${noteHtml}
+    </div>
+  `;
+}
+
+// --- Статистика ---
+async function loadStats() {
+  const container = document.getElementById('statsContainer');
+  container.innerHTML = `<div class="skeleton skeleton-row" style="height: 100px;"></div>`;
+
+  try {
+    const r = await fetch('/api/tasks/stats');
+    const stats = await r.json();
+    
+    if (stats.length === 0) {
+      container.innerHTML = `<div class="empty-state">Нет данных для отображения</div>`;
+      return;
+    }
+    
+    let html = `<div style="overflow-x:auto;">
+      <table class="stats-table">
+        <thead>
+          <tr>
+            <th>Сотрудник</th>
+            <th style="text-align:center">Всего</th>
+            <th style="text-align:center">В работе</th>
+            <th style="text-align:center">Выполнено</th>
+            <th style="text-align:center">Просрочено</th>
+          </tr>
+        </thead>
+        <tbody>`;
+        
+    stats.forEach(s => {
+      html += `<tr>
+        <td style="font-weight:600;">${esc(s.username)}</td>
+        <td class="num">${s.total}</td>
+        <td class="num text-warning">${s.progress + s.todo}</td>
+        <td class="num text-success">${s.done}</td>
+        <td class="num text-danger">${s.overdue > 0 ? s.overdue : '—'}</td>
+      </tr>`;
+    });
+    
+    html += `</tbody></table></div>`;
+    container.innerHTML = html;
+  } catch(e) {
+    container.innerHTML = `<div class="empty-state">Ошибка загрузки</div>`;
+  }
+}
+
+async function setStatus(id, status) {
+  try {
+    const r = await fetch(`/api/tasks/${id}`, {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status})
+    });
+    if (!r.ok) throw new Error();
+    loadTasks();
+  } catch(e) { toast('Ошибка', 'error'); }
+}
+
+async function saveNote(id, note) {
+  const existing = document.querySelector(`textarea[onblur*="${id}"]`);
+  if (existing && existing.dataset.saved === note) return;
+  
+  try {
+    const r = await fetch(`/api/tasks/${id}`, {
+      method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({user_note: note})
+    });
+    if (!r.ok) throw new Error();
+    if (existing) existing.dataset.saved = note;
+    toast('Примечание сохранено', 'success');
+  } catch(e) { toast('Ошибка сохранения', 'error'); }
+}
+
+async function deleteTask(id) {
+  if (!confirm('Удалить задачу?')) return;
+  try {
+    const r = await fetch(`/api/tasks/${id}`, {method: 'DELETE'});
+    if (!r.ok) throw new Error();
+    loadTasks();
+  } catch(e) { toast('Ошибка', 'error'); }
+}
+
+function openTaskModal() {
+  document.getElementById('taskTitle').value = '';
+  document.getElementById('taskDesc').value = '';
+  document.getElementById('taskDue').value = '';
+  document.getElementById('taskModal').classList.add('show');
+  setTimeout(() => document.getElementById('taskTitle').focus(), 60);
+}
+function closeTaskModal() {
+  document.getElementById('taskModal').classList.remove('show');
+}
+
+async function submitTask() {
+  const title = document.getElementById('taskTitle').value.trim();
+  if (!title) { toast('Введите заголовок', 'error'); return; }
+  
+  const payload = {
+    title: title,
+    description: document.getElementById('taskDesc').value.trim(),
+  };
+  
+  if (CAN_ASSIGN) {
+    payload.assigned_to = document.getElementById('taskAssign').value;
+    payload.due_date = document.getElementById('taskDue').value;
+  }
+  
+  try {
+    const r = await fetch('/api/tasks', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
+    });
+    if (!r.ok) throw new Error();
+    toast('Задача создана', 'success');
+    closeTaskModal();
+    switchTab('tasks');
+  } catch(e) { toast('Ошибка', 'error'); }
+}
+
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && document.getElementById('taskModal').classList.contains('show')) closeTaskModal();
+});
+
+document.addEventListener('DOMContentLoaded', () => {
+  loadTasks();
+});
+</script>
+</body></html>"""
