@@ -53,7 +53,7 @@ def _render_user_row(u) -> str:
       <div class="perm-checks">{checks_html}</div>
     </details>"""
 
-ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "item": "Закупка", "user_session": "Сессия"}
+ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
     "update": ("Изменение", "chip-med"),
     "create": ("Добавление", "chip-low"),
@@ -101,6 +101,8 @@ def _render_visit_rows(rows) -> str:
         if path == "/": display_path = "Главная (Дашборд)"
         elif path == "/registry": display_path = "Реестр закупок"
         elif path == "/uchet/warehouse": display_path = "Склад"
+        elif path == "/uchet/tech-warehouse": display_path = "Склад ТЭЧ"
+        elif path == "/kiosk": display_path = "Киоск (ТЭЧ)"
         elif path == "/uchet/akb": display_path = "АКБ"
         elif path == "/admin": display_path = "Админка"
         elif path == "/search": display_path = "Поиск"
@@ -514,6 +516,8 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
             if path == "/": display_path = "Главная"
             elif path == "/registry": display_path = "Реестр"
             elif path == "/uchet/warehouse": display_path = "Склад"
+            elif path == "/uchet/tech-warehouse": display_path = "Склад ТЭЧ"
+            elif path == "/kiosk": display_path = "Киоск (ТЭЧ)"
             elif path == "/uchet/akb": display_path = "АКБ"
             elif path == "/admin": display_path = "Админка"
             elif path == "/search": display_path = "Поиск"

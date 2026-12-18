@@ -26,6 +26,8 @@ from routers.batteries import router as batteries_router
 from routers.users import router as users_router
 from routers.admin import router as admin_router
 from routers.warehouse import router as warehouse_router
+from routers.tech_warehouse import router as tech_warehouse_router
+from routers.kiosk import router as kiosk_router
 from routers.documents import router as documents_router
 from routers.tasks import router as tasks_router
 from routers.info import router as info_router # <-- НОВЫЙ РОУТЕР
@@ -150,6 +152,8 @@ app.include_router(batteries_router)
 app.include_router(users_router)
 app.include_router(admin_router)
 app.include_router(warehouse_router)
+app.include_router(tech_warehouse_router)
+app.include_router(kiosk_router)
 app.include_router(documents_router)
 app.include_router(tasks_router)
 app.include_router(info_router) # <-- НОВЫЙ РОУТЕР

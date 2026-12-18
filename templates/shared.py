@@ -263,6 +263,8 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     if is_auth:
         if user_can(current_user, "menu.warehouse"):
             links += f'<a href="/uchet/warehouse" class="drawer-link {"active" if active_page == "warehouse" else ""}"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад</span></a>'
+        if user_can(current_user, "menu.tech_warehouse"):
+            links += f'<a href="/uchet/tech-warehouse" class="drawer-link {"active" if active_page == "tech_warehouse" else ""}"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад ТЭЧ</span></a>'
         if user_can(current_user, "menu.akb"):
             links += f'<a href="/uchet/akb" class="drawer-link {"active" if active_page == "akb" else ""}"><span class="drawer-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
         if user_can(current_user, "menu.documents"):
@@ -303,6 +305,8 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         bot_links += f'<a href="/registry" class="bottom-nav-item {"active" if active_page == "registry" else ""}"><span class="bottom-nav-icon">{ICONS["registry"]}</span><span>Реестр</span></a>'
     if is_auth and user_can(current_user, "menu.warehouse"):
         bot_links += f'<a href="/uchet/warehouse" class="bottom-nav-item {"active" if active_page == "warehouse" else ""}"><span class="bottom-nav-icon">{ICONS["warehouse"]}</span><span>Склад</span></a>'
+    if is_auth and user_can(current_user, "menu.tech_warehouse"):
+        bot_links += f'<a href="/uchet/tech-warehouse" class="bottom-nav-item {"active" if active_page == "tech_warehouse" else ""}"><span class="bottom-nav-icon">{ICONS["warehouse"]}</span><span>ТЭЧ</span></a>'
     if is_auth and user_can(current_user, "menu.akb"):
         bot_links += f'<a href="/uchet/akb" class="bottom-nav-item {"active" if active_page == "akb" else ""}"><span class="bottom-nav-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
     if is_auth and user_can(current_user, "menu.documents"):

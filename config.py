@@ -38,6 +38,7 @@ PERMISSION_GROUPS = {
         "menu.dashboard": "Главная",
         "menu.registry": "Реестр закупок",
         "menu.warehouse": "Склад",
+        "menu.tech_warehouse": "Склад ТЭЧ",
         "menu.akb": "АКБ",
         "menu.documents": "Документы",
         "menu.tasks": "Задачи",
@@ -46,6 +47,10 @@ PERMISSION_GROUPS = {
     "Реестр закупок": {
         "items.edit": "Редактирование заявок",
         "items.delete": "Удаление заявок",
+    },
+    "Склад ТЭЧ": {
+        "tech_warehouse.edit": "Приход, расход и импорт",
+        "tech_warehouse.delete": "Удаление записей",
     },
     "Склад": {
         "warehouse.create": "Добавление позиций",

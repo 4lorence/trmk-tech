@@ -66,6 +66,22 @@ def init_db() -> None:
             )
         """)
         c.execute("""
+            CREATE TABLE IF NOT EXISTS tech_warehouse_moves (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                category TEXT NOT NULL,
+                month_label TEXT NOT NULL DEFAULT 'Ручной ввод',
+                name TEXT NOT NULL,
+                invoice TEXT DEFAULT '',
+                serial_number TEXT DEFAULT '',
+                unit TEXT DEFAULT 'шт.',
+                qty REAL NOT NULL,
+                operation TEXT NOT NULL DEFAULT 'in',
+                comment TEXT DEFAULT '',
+                user_name TEXT DEFAULT '',
+                created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        c.execute("""
             CREATE TABLE IF NOT EXISTS warehouse_movements (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 item_id INTEGER NOT NULL,

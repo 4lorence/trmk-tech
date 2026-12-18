@@ -110,6 +110,20 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
             title = f"{r['name']} ({r['extra']})" if r['extra'] else r['name']
             results.append({"type": "Склад", "icon": "📦", "title": title, "link": f"/uchet/warehouse?sheet={r['sheet']}#wh-{r['id']}"})
 
+    # 2.5 Склад ТЭЧ
+    if user_can(user, "menu.tech_warehouse"):
+        rows = db.execute(
+            "SELECT DISTINCT name, category FROM tech_warehouse_moves WHERE LOWER(name) LIKE ? LIMIT 3",
+            (f"%{q}%",),
+        ).fetchall()
+        for r in rows:
+            results.append({
+                "type": f"Склад ТЭЧ ({r['category']})",
+                "icon": "🛠️",
+                "title": r["name"],
+                "link": f"/uchet/tech-warehouse?q={r['name']}",
+            })
+
     # 3. АКБ
     if user_can(user, "menu.akb"):
         rows = db.execute("SELECT id, capacity, chemistry FROM batteries WHERE (is_deleted=0 OR is_deleted IS NULL) AND (CAST(capacity AS TEXT) LIKE ? OR LOWER(chemistry) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()

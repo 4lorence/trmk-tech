@@ -1,0 +1,367 @@
+"""Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
+from utils import _esc, _fmt_num
+
+
+def _fmt(v) -> str:
+    try:
+        f = float(v or 0)
+        return _fmt_num(int(f)) if f.is_integer() else str(round(f, 2)).replace(".", ",")
+    except Exception:
+        return str(v)
+
+
+def render_tech_warehouse_page(
+    stock,
+    moves,
+    item_names,
+    category: str,
+    q: str,
+    tab: str,
+    total_positions: int,
+    total_in_sum: float,
+    total_out_sum: float,
+    total_balance_sum: float,
+    can_edit: bool,
+    can_delete: bool,
+    status_html: str,
+    drawer_html: str,
+    theme_init: str,
+    theme_js: str,
+    drawer_css: str,
+    drawer_js: str,
+) -> str:
+    datalist_opts = "".join(f'<option value="{_esc(n)}">' for n in item_names)
+
+    # Таблица остатков с выпадающей строкой прихода/расхода по стрелочке справа
+    stock_rows = ""
+    for idx, row in enumerate(stock):
+        bal = row["balance"]
+        bal_color = "var(--text-muted)" if bal == 0 else ("var(--danger)" if bal < 0 else "var(--text-primary)")
+        r_name = _esc(row["name"])
+        r_cat = _esc(row["category"])
+        r_unit = _esc(row["unit"])
+
+        arrow_td = (
+            f'<td style="text-align:right;width:44px;">'
+            f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>'
+            f'</td>'
+            if can_edit else ""
+        )
+
+        stock_rows += f"""
+        <tr>
+          <td style="font-weight:600;color:var(--text-primary);">{r_name}</td>
+          <td><span class="chip chip-low">{r_cat}</span></td>
+          <td class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
+          <td class="tabular" style="color:var(--danger);">-{_fmt(row["total_out"])}</td>
+          <td class="tabular" style="font-weight:700;color:{bal_color};">{_fmt(bal)}</td>
+          <td style="color:var(--text-secondary);">{r_unit}</td>
+          {arrow_td}
+        </tr>"""
+
+        if can_edit:
+            stock_rows += f"""
+        <tr id="row-menu-{idx}" class="row-menu" style="display:none;background:var(--surface-1);">
+          <td colspan="7" style="padding:12px 14px;border-left:2px solid var(--accent);">
+            <form action="/uchet/tech-warehouse/move" method="post" class="inline-edit-form">
+              <input type="hidden" name="name" value="{r_name}">
+              <input type="hidden" name="category" value="{r_cat}">
+              <input type="hidden" name="unit" value="{r_unit}">
+              <select name="operation" class="select" style="width:140px;">
+                <option value="in">➕ Приход</option>
+                <option value="out">➖ Расход</option>
+              </select>
+              <input type="number" step="0.01" min="0.01" name="qty" placeholder="Кол-во *" required class="input" style="width:110px;">
+              <input type="text" name="invoice" placeholder="Накладная / дата" class="input" style="flex:1;min-width:130px;">
+              <input type="text" name="serial_number" placeholder="Серийный №" class="input" style="flex:1;min-width:120px;">
+              <input type="text" name="comment" placeholder="Кому / примечание" class="input" style="flex:1;min-width:140px;">
+              <button type="submit" class="btn btn-primary btn-sm">Сохранить</button>
+            </form>
+          </td>
+        </tr>"""
+
+    if not stock_rows:
+        colspan = 7 if can_edit else 6
+        stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет данных. Нажми «📥 Импорт Excel» сверху или кнопку «+» снизу.</td></tr>'
+
+    # Таблица истории движений
+    move_rows = ""
+    for m in moves:
+        badge = '<span class="chip badge-in">Приход</span>' if m["operation"] == "in" else '<span class="chip badge-out">Расход</span>'
+        del_btn = (
+            f'<form action="/uchet/tech-warehouse/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
+            f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
+            if can_delete else ""
+        )
+        move_rows += f"""
+        <tr>
+          <td style="color:var(--text-muted);white-space:nowrap;font-size:12px;">{_esc(m["month_label"])}</td>
+          <td>{badge}</td>
+          <td style="font-weight:500;color:var(--text-primary);">{_esc(m["name"])}</td>
+          <td class="tabular" style="white-space:nowrap;">{_fmt(m["qty"])} {_esc(m["unit"])}</td>
+          <td style="font-size:12px;color:var(--text-secondary);">{_esc(m["invoice"] or "—")}</td>
+          <td style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">{_esc(m["serial_number"] or "—")}</td>
+          <td style="font-size:12px;color:var(--text-secondary);">{_esc(m["comment"] or "—")}</td>
+          <td style="font-size:12px;color:var(--text-muted);">{_esc((m["user_name"] if "user_name" in m.keys() else "") or "—")}</td>
+          <td style="text-align:right;">{del_btn}</td>
+        </tr>"""
+    if not move_rows:
+        move_rows = '<tr><td colspan="9" class="empty">История операций пуста.</td></tr>'
+
+    import_btn = '<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">📥 Импорт Excel</button>' if can_edit else ""
+    import_box = """
+    <div id="import-box" class="panel" hidden>
+      <div class="panel-title">Импорт из Excel (.xlsx)</div>
+      <form action="/uchet/tech-warehouse/import" method="post" enctype="multipart/form-data" class="inline-form">
+        <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
+        <label class="check-label">
+          <input type="checkbox" name="clear_existing" value="1">
+          Очистить старые данные перед загрузкой
+        </label>
+        <button type="submit" class="btn btn-primary">Загрузить в базу</button>
+      </form>
+    </div>""" if can_edit else ""
+
+    fab_and_modal = f"""
+    <button class="fab" onclick="openAddModal()" title="Добавить позицию">+</button>
+
+    <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
+      <div class="modal">
+        <h3>Новая операция (Склад ТЭЧ)</h3>
+        <form action="/uchet/tech-warehouse/move" method="post">
+          <div class="modal-field">
+            <label>Наименование *</label>
+            <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
+            <datalist id="tech-items">{datalist_opts}</datalist>
+          </div>
+          <div class="modal-row-2">
+            <div class="modal-field">
+              <label>Раздел</label>
+              <select name="category" class="select">
+                <option value="основной">Основной</option>
+                <option value="31.40">31.40</option>
+              </select>
+            </div>
+            <div class="modal-field">
+              <label>Операция</label>
+              <select name="operation" class="select">
+                <option value="in">Приход (+)</option>
+                <option value="out">Расход (-)</option>
+              </select>
+            </div>
+          </div>
+          <div class="modal-row-2">
+            <div class="modal-field">
+              <label>Количество *</label>
+              <input type="number" step="0.01" min="0.01" name="qty" class="input" placeholder="1" required>
+            </div>
+            <div class="modal-field">
+              <label>Ед. изм.</label>
+              <input type="text" name="unit" value="шт." class="input">
+            </div>
+          </div>
+          <div class="modal-row-2">
+            <div class="modal-field">
+              <label>Накладная / дата</label>
+              <input type="text" name="invoice" class="input" placeholder="—">
+            </div>
+            <div class="modal-field">
+              <label>Серийный номер</label>
+              <input type="text" name="serial_number" class="input" placeholder="—">
+            </div>
+          </div>
+          <div class="modal-field">
+            <label>Кому выдано / примечание</label>
+            <input type="text" name="comment" class="input" placeholder="—">
+          </div>
+          <div class="modal-btns">
+            <button type="button" class="btn btn-ghost" onclick="closeAddModal()">Отмена</button>
+            <button type="submit" class="btn btn-primary">Сохранить</button>
+          </div>
+        </form>
+      </div>
+    </div>""" if can_edit else ""
+
+    if tab == "stock":
+        th_action = '<th style="width:44px;"></th>' if can_edit else ""
+        table_html = f"""
+        <table>
+          <thead>
+            <tr>
+              <th>Наименование</th>
+              <th>Раздел</th>
+              <th>Приход</th>
+              <th>Расход</th>
+              <th>Остаток</th>
+              <th>Ед.</th>
+              {th_action}
+            </tr>
+          </thead>
+          <tbody>{stock_rows}</tbody>
+        </table>"""
+    else:
+        table_html = f"""
+        <table>
+          <thead>
+            <tr>
+              <th>Лист / Дата</th>
+              <th>Тип</th>
+              <th>Наименование</th>
+              <th>Кол-во</th>
+              <th>Накладная</th>
+              <th>Серийный №</th>
+              <th>Примечание</th>
+              <th>Кто</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>{move_rows}</tbody>
+        </table>"""
+
+    reset_btn = f'<a href="/uchet/tech-warehouse?category={_esc(category)}&tab={_esc(tab)}" class="btn btn-ghost">Сброс</a>' if q else ""
+
+    return f"""<!DOCTYPE html>
+<html lang="ru"><head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#09090b"><title>Склад ТЭЧ</title>
+<script>{theme_init}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<style>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}}
+.wrap{{max-width:1280px;margin:0 auto;display:flex;flex-direction:column;gap:16px}}
+.header{{display:flex;align-items:center;gap:12px;padding:12px 16px;flex-wrap:wrap;}}
+.logo{{width:36px;height:36px;border-radius:var(--radius-sm);background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:18px;}}
+h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
+.status{{font-size:12px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:6px}}
+.dot{{width:6px;height:6px;border-radius:50%;}}
+.dot.admin{{background:var(--warning)}}
+.dot.user{{background:var(--success)}}
+.header-actions{{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;}}
+.bento-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;}}
+.bento-stat{{padding:16px;border-radius:var(--radius-md);background:var(--surface-0);border:1px solid var(--border-color);display:flex;flex-direction:column;gap:8px;}}
+.bento-stat-label{{font-size:10.5px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;}}
+.bento-stat-value{{font-size:24px;font-weight:600;font-family:var(--font-mono);line-height:1;}}
+.panel{{background:var(--surface-0);border:1px solid var(--border-color);border-radius:var(--radius-md);padding:16px;}}
+.panel-title{{font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:12px;}}
+.tabs{{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}}
+.tab{{padding:7px 12px;border-radius:var(--radius-sm);font-size:13px;font-weight:500;border:1px solid transparent;color:var(--text-secondary);text-decoration:none;transition:.15s;}}
+.tab:hover{{background:var(--surface-1);color:var(--text-primary);}}
+.tab.active{{background:var(--surface-2);color:var(--text-primary);font-weight:600;}}
+.inline-form{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}}
+.inline-edit-form{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}}
+.check-label{{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-secondary);cursor:pointer;}}
+.search-row{{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;}}
+.search-row .search{{flex:1;min-width:200px;}}
+.table-wrap{{overflow-x:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);}}
+table{{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;}}
+thead{{background:var(--surface-1);}}
+th{{text-align:left;padding:12px 14px;font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;color:var(--text-secondary);border-bottom:1px solid var(--border-color);}}
+td{{padding:12px 14px;border-bottom:1px solid var(--border-color);vertical-align:middle;}}
+tbody tr:not(.row-menu):hover td{{background:var(--surface-1);}}
+tbody tr:last-child td{{border-bottom:none;}}
+.badge-in{{background:rgba(16,185,129,0.12);color:var(--success);border-color:rgba(16,185,129,0.25);}}
+.badge-out{{background:rgba(239,68,68,0.12);color:var(--danger);border-color:rgba(239,68,68,0.25);}}
+.row-arrow-btn{{background:transparent;color:var(--text-muted);border:1px solid transparent;width:28px;height:28px;border-radius:6px;cursor:pointer;font-size:11px;transition:.15s;display:inline-flex;align-items:center;justify-content:center;}}
+.row-arrow-btn:hover{{color:var(--accent);background:rgba(99,102,241,0.12);border-color:rgba(99,102,241,0.25);}}
+.row-del{{background:transparent;color:var(--text-muted);border:none;width:24px;height:24px;border-radius:4px;cursor:pointer;font-size:12px;}}
+.row-del:hover{{color:var(--danger);background:rgba(239,68,68,0.1);}}
+.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:13px;}}
+@media(max-width:760px){{
+  body{{padding:10px 10px calc(90px + env(safe-area-inset-bottom,0px));}}
+  .header-actions{{margin-left:0;width:100%;}}
+  .header-actions .btn{{flex:1;}}
+}}
+{drawer_css}
+</style>
+</head>
+<body>
+<div class="toasts" id="toasts"></div>
+<div class="wrap">
+  <div class="glass header">
+    <button class="burger" onclick="toggleDrawer()">☰</button>
+    <div class="logo">🛠️</div>
+    <div>
+      <h1>Склад ТЭЧ</h1>
+      <div class="status">{status_html}</div>
+    </div>
+    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}</div>
+  </div>
+
+  <div class="bento-grid">
+    <div class="bento-stat">
+      <div class="bento-stat-label">Позиций</div>
+      <div class="bento-stat-value">{total_positions}</div>
+    </div>
+    <div class="bento-stat">
+      <div class="bento-stat-label">Всего приход</div>
+      <div class="bento-stat-value" style="color:var(--success);">+{_fmt(total_in_sum)}</div>
+    </div>
+    <div class="bento-stat">
+      <div class="bento-stat-label">Всего расход</div>
+      <div class="bento-stat-value" style="color:var(--danger);">-{_fmt(total_out_sum)}</div>
+    </div>
+    <div class="bento-stat">
+      <div class="bento-stat-label">Остаток</div>
+      <div class="bento-stat-value">{_fmt(total_balance_sum)}</div>
+    </div>
+  </div>
+
+  {import_box}
+
+  <div class="panel">
+    <div class="tabs">
+      <a href="/uchet/tech-warehouse?category=all&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == 'all' else ''}">Все разделы</a>
+      <a href="/uchet/tech-warehouse?category=основной&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == 'основной' else ''}">Основной</a>
+      <a href="/uchet/tech-warehouse?category=31.40&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == '31.40' else ''}">31.40</a>
+      <span style="flex:1;"></span>
+      <a href="/uchet/tech-warehouse?category={_esc(category)}&tab=stock&q={_esc(q)}" class="tab {'active' if tab == 'stock' else ''}">Остатки ({len(stock)})</a>
+      <a href="/uchet/tech-warehouse?category={_esc(category)}&tab=moves&q={_esc(q)}" class="tab {'active' if tab == 'moves' else ''}">История движений</a>
+    </div>
+
+    <form method="get" action="/uchet/tech-warehouse" class="search-row">
+      <input type="hidden" name="category" value="{_esc(category)}">
+      <input type="hidden" name="tab" value="{_esc(tab)}">
+      <input type="text" name="q" value="{_esc(q)}" placeholder="Поиск по наименованию, накладной, серийнику..." class="search">
+      <button type="submit" class="btn btn-primary">Найти</button>
+      {reset_btn}
+    </form>
+
+    <div class="table-wrap">{table_html}</div>
+  </div>
+</div>
+
+{fab_and_modal}
+{drawer_html}
+
+<script>
+function toggleBox(id) {{
+  const el = document.getElementById(id);
+  if (el) el.hidden = !el.hidden;
+}}
+function toggleRowMenu(btn, idx) {{
+  const row = document.getElementById('row-menu-' + idx);
+  if (!row) return;
+  const open = row.style.display === 'table-row';
+  row.style.display = open ? 'none' : 'table-row';
+  btn.textContent = open ? '▼' : '▲';
+}}
+function openAddModal() {{
+  const m = document.getElementById('addModal');
+  if (m) {{
+    m.classList.add('show');
+    setTimeout(() => document.getElementById('modalName')?.focus(), 60);
+  }}
+}}
+function closeAddModal() {{
+  document.getElementById('addModal')?.classList.remove('show');
+}}
+document.addEventListener('keydown', e => {{
+  if (e.key === 'Escape') closeAddModal();
+}});
+{theme_js}
+{drawer_js}
+</script>
+</body></html>"""
