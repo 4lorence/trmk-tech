@@ -146,6 +146,7 @@ async def track_visits(request: Request, call_next):
 
 # Страницы и их данные подчиняются одним и тем же разрешениям.
 SECTION_PATHS = {
+    "/api/dashboard/status": "menu.dashboard",
     **SECTIONS,
     "/api/items": "menu.registry",
     "/api/export/items": "menu.registry",

@@ -1,5 +1,6 @@
 """Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
 from urllib.parse import urlencode
+from templates.shared import ICONS
 from stock_config import TECH, UNIT
 from utils import _esc, _fmt_num
 
@@ -145,8 +146,8 @@ def render_tech_warehouse_page(
               <input type="hidden" name="category" value="{r_cat}">
               <input type="hidden" name="unit" value="{r_unit}">
               <select name="operation" class="select" style="width:140px;">
-                <option value="in">➕ Приход</option>
-                <option value="out">➖ Расход</option>
+                <option value="in">+ Приход</option>
+                <option value="out">− Расход</option>
               </select>
               <input type="number" step="0.01" min="0.01" name="qty" placeholder="Кол-во *" required class="input" style="width:110px;">
               <input type="text" name="invoice" placeholder="Накладная / дата" class="input" style="flex:1;min-width:130px;">
@@ -188,7 +189,7 @@ def render_tech_warehouse_page(
         move_rows = '<tr><td colspan="9" class="empty">История операций пуста.</td></tr>'
 
     allow_import = can_edit and can_create
-    import_btn = '<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">📥 Импорт Excel</button>' if allow_import else ""
+    import_btn = f'<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">{ICONS["upload"]} Импорт Excel</button>' if allow_import else ""
     import_box = f"""
     <div id="import-box" class="panel" hidden>
       <div class="panel-title">Импорт из Excel (.xlsx)</div>
@@ -324,9 +325,6 @@ def render_tech_warehouse_page(
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#09090b"><title>{store.title}</title>
 <script>{theme_init}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}}
@@ -422,7 +420,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       <h1>{store.title}</h1>
       <div class="status">{status_html}</div>
     </div>
-    <div class="header-actions"><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}{reports_btn}{archive_link}</div>
+    <div class="header-actions"><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{inventory_btn}{reports_btn}{archive_link}</div>
   </div>
 
   {first_count}

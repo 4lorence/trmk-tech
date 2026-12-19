@@ -23,21 +23,28 @@ function toast(msg, type='info', undoId=null) {
 }
 
 // Переключение темы
-function toggleTheme(){
-  var html = document.documentElement;
-  var cur = html.getAttribute('data-theme') || 'dark';
-  var next = cur === 'dark' ? 'light' : 'dark';
-  html.setAttribute('data-theme', next);
-  try { localStorage.setItem('theme', next); } catch(e){}
-  var lbl = document.getElementById('themeLabel');
-  if (lbl) lbl.textContent = next === 'dark' ? 'Тёмная тема' : 'Светлая тема';
-}
-
+const systemLight = matchMedia('(prefers-color-scheme: light)');
+const themes = {dark:'Тёмная тема', light:'Светлая тема', auto:'Как в системе'};
+let themeMode = document.documentElement.dataset.theme || 'dark';
+try {
+  const saved = localStorage.getItem('theme');
+  if (Object.hasOwn(themes, saved)) themeMode = saved;
+} catch {}
 function initThemeLabel(){
-  var t = document.documentElement.getAttribute('data-theme') || 'dark';
-  var lbl = document.getElementById('themeLabel');
-  if (lbl) lbl.textContent = t === 'dark' ? 'Тёмная тема' : 'Светлая тема';
+  document.documentElement.dataset.theme = themeMode === 'auto' ?
+    (systemLight.matches ? 'light' : 'dark') : themeMode;
+  const label = document.getElementById('themeLabel');
+  if (label) {
+    label.textContent = themes[themeMode];
+    label.parentElement.title = themes[themeMode] + ' · Сменить тему';
+  }
 }
+function toggleTheme(){
+  themeMode = {dark:'light', light:'auto', auto:'dark'}[themeMode];
+  try { localStorage.setItem('theme', themeMode); } catch {}
+  initThemeLabel();
+}
+systemLight.addEventListener('change', initThemeLabel);
 
 // Боковое меню
 function toggleDrawer(){
@@ -175,7 +182,24 @@ function setupRail() {
     document.body.classList.toggle('rail-open', open);
     edge.setAttribute('aria-expanded', String(open));
   }
+  const compact = panel.querySelector('.rail-compact');
+  panel.querySelectorAll('.drawer-link, .logout').forEach(el => {
+    el.title = el.textContent.trim();
+    el.setAttribute('aria-label', el.title);
+  });
+  compact.onclick = () => {
+    root.classList.remove('auto-rail');
+    root.classList.toggle('compact-rail');
+    sync();
+  };
   function sync() {
+    const mini = root.classList.contains('compact-rail');
+    compact.title = mini ? 'Развернуть меню' : 'Компактное меню';
+    compact.setAttribute('aria-label', compact.title);
+    try {
+      localStorage.setItem('compactRail', mini ? '1' : '0');
+      localStorage.setItem('autoRail', automatic() ? '1' : '0');
+    } catch {}
     reveal(false);
     const title = automatic() ? 'Закрепить меню' : 'Скрыть меню';
     pin.title = title;
@@ -191,7 +215,7 @@ function setupRail() {
   }
   pin.onclick = () => {
     root.classList.toggle('auto-rail');
-    try { localStorage.setItem('autoRail', automatic() ? '1' : '0'); } catch {}
+    root.classList.remove('compact-rail');
     sync();
     if (automatic()) edge.focus({preventScroll:true});
   };
@@ -219,3 +243,51 @@ function setupRail() {
   sync();
 }
 document.addEventListener('DOMContentLoaded', setupRail);
+
+// Ссылки открывают форму, но не отправляют её. Возврат не повторяет действие.
+document.addEventListener('DOMContentLoaded', () => {
+  const area = document.getElementById('drawer')?.dataset.area;
+  const stock = ['warehouse', 'tech_warehouse'].includes(area);
+  const hash = location.hash;
+  if (hash === '#new' && (stock || ['tasks','registry'].includes(area))) {
+    history.replaceState(null, '', location.pathname + location.search);
+    document.querySelector('button.fab')?.click();
+  }
+  if (stock && /^#count-\d+$/.test(hash)) {
+    history.replaceState(null, '', location.pathname + location.search);
+    if (hash === '#count-' + window.activeCountId) document.getElementById('openInventory')?.click();
+  }
+  const status = document.getElementById('connection');
+  if (!status || area !== 'dashboard') return;
+  const drops = document.querySelectorAll('.overview .drop');
+  document.addEventListener('click', event => {
+    for (const drop of drops) if (!drop.contains(event.target)) drop.open = false;
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape') for (const drop of drops) if (drop.open) {
+      drop.open = false;
+      drop.querySelector('summary').focus();
+    }
+  });
+
+  let checkId = 0;
+  async function checkServer() {
+    if (document.hidden) return;
+    const id = ++checkId;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 6000);
+    let label = 'Нет связи с сервером';
+    try {
+      const result = await fetch('/api/dashboard/status', {cache:'no-store', signal:controller.signal});
+      if (result.status === 401) label = 'Войдите снова';
+      if (result.ok && (await result.json()).ok) label = 'Сервер доступен';
+    } catch {} finally { clearTimeout(timeout); }
+    if (id !== checkId) return;
+    status.textContent = label;
+    status.classList.toggle('offline', label !== 'Сервер доступен');
+  }
+  window.addEventListener('offline', checkServer);
+  window.addEventListener('online', checkServer);
+  document.addEventListener('visibilitychange', checkServer);
+  setInterval(checkServer, 60000);
+});
