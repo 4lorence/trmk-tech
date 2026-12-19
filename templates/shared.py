@@ -211,7 +211,7 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/static/icon.svg">
 <script>try { if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
-<link rel="stylesheet" href="/static/workspace.css?v=7">
+<link rel="stylesheet" href="/static/workspace.css?v=9">
 <script src="/static/js/app.js?v=7" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });

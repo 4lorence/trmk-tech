@@ -1,6 +1,5 @@
 """Сводка с диаграммами на CSS, без внешних скриптов."""
 from templates.shared import ICONS, DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer
-from utils import _esc
 
 
 def metric(label, number, detail, href, icon, tone):
@@ -25,7 +24,13 @@ def chart(title, href, data):
       <strong>{total}</strong><small>Всего</small></div></div><ul>{''.join(legend)}</ul></div></a>"""
 
 
-def dashboard(user, metrics, charts, activity, day):
+def shortcut(label, href, icon):
+    return f'<a href="{href}">{ICONS[icon]}{label}<span aria-hidden="true">↗</span></a>'
+
+
+def dashboard(user, metrics, charts, links, day):
+    if not (metrics or charts or links):
+        links = "<p>Для доступа к разделам обратитесь к администратору.</p>"
     return f"""<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Обзор · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
@@ -35,18 +40,6 @@ def dashboard(user, metrics, charts, activity, day):
 <div><small class="eyebrow">{day}</small><h1>Обзор</h1></div>
 <button class="find-all" aria-label="Поиск по сайту" onclick="openSearch()">{ICONS['search']}<span>Поиск по сайту</span><kbd>Ctrl K</kbd></button></header>
 <section class="metrics">{metrics}</section>
-<div class="dash-lower"><div class="charts">{charts}</div>
-<section class="feed"><h2>Последние действия</h2>{activity}</section></div>
+<nav class="shortcuts" aria-label="Быстрые переходы">{links}</nav>
+<div class="charts">{charts}</div>
 </main>{build_drawer(user,"dashboard")}</body></html>"""
-
-
-def render_audit(rows):
-    if not rows:
-        return '<p class="empty-feed">Здесь появятся записи о действиях пользователей.</p>'
-    result = ""
-    for r in rows:
-        name = _esc(r["user_name"] or "—")
-        result += f"""<article><b class="avatar">{_esc((r['user_name'] or '—')[0].upper())}</b>
-        <div><strong>{name}</strong><time>{_esc(r['created_at'] or '')}</time>
-        <p>{_esc(r['details'] or '—')}</p></div></article>"""
-    return result

@@ -8,7 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from database import get_db
 from inventory import current_count, last_count
 from security import get_session_user, user_can
-from templates.dashboard import chart, dashboard, metric, render_audit
+from templates.dashboard import chart, dashboard, metric, shortcut
 from templates.shared import inject_pwa
 
 router = APIRouter()
@@ -20,7 +20,7 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     if not user:
         return RedirectResponse(url="/registry", status_code=303)
 
-    cards = charts = ""
+    cards = charts = links = ""
     if user_can(user, "menu.registry"):
         items = dict(db.execute("""
             SELECT status, COUNT(*) FROM items
@@ -47,6 +47,10 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
             detail = "Идёт инвентаризация"
         cards += metric("Склад ТЭЧ", count, detail, "/uchet/tech-warehouse", "warehouse", "mint")
 
+        links += shortcut("История движений", "/uchet/tech-warehouse?tab=moves", "warehouse")
+        if stamp and (user_can(user, "tech_warehouse.inventory") or user_can(user, "tech_warehouse.reports")):
+            links += shortcut("Ведомости", "/uchet/tech-warehouse/reports", "registry")
+
     if user_can(user, "menu.warehouse"):
         low = db.execute("""
             SELECT COUNT(*) FROM warehouse_items
@@ -71,14 +75,12 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
             "Выполнено": tasks.get("done", 0),
         })
 
-    if user["role"] == "admin":
-        recent = db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 10").fetchall()
-    else:
-        recent = db.execute(
-            "SELECT * FROM audit_log WHERE user_id=? ORDER BY id DESC LIMIT 10", (user["id"],)
-        ).fetchall()
+    if user_can(user, "menu.documents"):
+        links += shortcut("Документы", "/documents", "documents")
+    if user_can(user, "menu.info"):
+        links += shortcut("База знаний", "/info", "info")
     day = datetime.now()
     months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
     date = f"{day.day} {months[day.month - 1]} {day.year}"
-    html = dashboard(user, cards, charts, render_audit(recent), date)
+    html = dashboard(user, cards, charts, links, date)
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})

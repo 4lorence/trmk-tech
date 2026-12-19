@@ -129,11 +129,13 @@ def issue(db, terminal, username, lines):
         for (name, category, unit), qty in positions.items():
             cur = db.execute(
                 """INSERT INTO tech_warehouse_moves
-                (category, month_label, name, invoice, serial_number, unit, qty, operation, comment, user_name)
-                VALUES (?, 'Киоск (планшет)', ?, '', '', ?, ?, 'out', ?, ?)""",
-                (category, name, unit, qty, f"Взял: {uname}", uname),
+                (category, month_label, name, invoice, serial_number, unit, qty, operation, comment, user_name, issue_id, issued_at)
+                VALUES (?, 'Киоск (планшет)', ?, '', '', ?, ?, 'out', ?, ?, ?, ?)""",
+                (category, name, unit, qty, f"Взял: {uname}", uname, first_id, now),
             )
-            first_id = first_id or cur.lastrowid
+            if first_id is None:
+                first_id = cur.lastrowid
+                db.execute("UPDATE tech_warehouse_moves SET issue_id=id WHERE id=?", (first_id,))
             db.execute(
                 """INSERT INTO audit_log
                 (entity_type, entity_id, action, user_id, user_name, details, created_at)

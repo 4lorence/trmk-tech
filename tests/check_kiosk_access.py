@@ -127,6 +127,56 @@ def run():
             (f"Киоск · Выдача №{issued.json()['id']} · %",),
         ).fetchall()
         assert len(records) == 2 and all(r[0]=="Desk" and "Reader" in r[1] for r in records)
+    # Поиск находит всю выдачу. Две корзины одному человеку не объединяются.
+    def history(client, **filters):
+        result = client.get(path, params={"tab": "moves", **filters})
+        assert result.is_success
+        return result.text.split("<tbody>")[1].split("</tbody>")[0]
+
+    number = issued.json()["id"]
+    result = history(employee, q="Box")
+    receipt = result.split('<details class="issue">')[1].split("</details>")[0]
+    assert f"Выдача №{number}" in receipt and "Reader" in receipt
+    assert "Pen" in receipt and "Box" in receipt and "1,25 шт." in receipt
+    assert "3,25 шт." in receipt and "/delete/" not in receipt
+    assert history(admin, q=f"№{number}").count("/delete/") == 2
+    next_issue = basket(lines)
+    assert next_issue.is_success
+    next_number = next_issue.json()["id"]
+    assert next_number != number
+    assert history(employee, q="Pen").count('class="issue-row"') == 2
+    for client in (admin, employee):
+        home = client.get("/").text
+        assert "Последние действия" not in home and 'class="feed"' not in home
+        assert "История движений" in home
+    assert "Ведомости" in admin.get("/").text and "Ведомости" not in employee.get("/").text
+    with sqlite3.connect(database.DB_NAME) as db:
+        db.executemany("INSERT INTO tech_warehouse_moves(category,name,qty) VALUES('основной',?,1)",
+                       [(f"Тест {i}",) for i in range(19)])
+    first = history(employee, page=1, size="20")
+    second = history(employee, page=2, size="20")
+    for page, other_page, expected in ((first, second, next_number), (second, first, number)):
+        title = f"Выдача №{expected}</strong>"
+        assert title in page and title not in other_page
+        content = page.split(title)[1].split("</details>")[0]
+        assert "Pen" in content and "Box" in content
+    # Архивная выдача одной позиции также остаётся в истории.
+    assert "Архив" in second and "Paper" in second
+
+    # Имитация базы прежней версии. Строки без известного номера оставляем отдельно.
+    with sqlite3.connect(":memory:") as old:
+        old.executescript("""
+            CREATE TABLE tech_warehouse_moves(id INTEGER PRIMARY KEY, operation TEXT, month_label TEXT);
+            INSERT INTO tech_warehouse_moves VALUES
+              (1,'out','Киоск (планшет)'), (2,'out','Киоск (планшет)'), (3,'out','Киоск (планшет)');
+            CREATE TABLE audit_log(entity_type TEXT, action TEXT, entity_id INTEGER, details TEXT, created_at TEXT);
+        """)
+        old.executemany("""INSERT INTO audit_log VALUES
+            ('tech_warehouse','update',?,'Киоск · Выдача №1 · Получатель Иван — Расход','10.11.2026 15:05')""",
+            [(1,), (2,)])
+        database.migrate_kiosk_issues(old.cursor())
+        database.migrate_kiosk_issues(old.cursor())
+        assert old.execute("SELECT issue_id FROM tech_warehouse_moves ORDER BY id").fetchall() == [(1,), (1,), (None,)]
     assert admin.patch(perm, json=dict(permissions=["menu.tech_warehouse","tech_warehouse.edit"])).is_success
     assert terminal.get("/kiosk").status_code == 403
     assert terminal.get("/api/kiosk/items").status_code == 403

@@ -12,6 +12,38 @@ def _fmt(v) -> str:
         return str(v)
 
 
+def _delete_move(m, can_delete):
+    return (
+        f'<form action="/uchet/tech-warehouse/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
+        f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
+        if can_delete and not m["archived"] and not m["adjustment"] else ""
+    )
+
+
+def _issue_row(group, can_delete):
+    first = group[0]
+    totals = {}
+    lines = []
+    for m in group:
+        unit = m["unit"] or "шт."
+        totals[unit] = totals.get(unit, 0) + m["qty"]
+        archived = " · Архив" if m["archived"] else ""
+        lines.append(f"""
+            <li><div><strong>{_esc(m["name"])}</strong>
+            <small>{_esc(m["category"])}{archived}</small></div>
+            <b>{_fmt(m["qty"])} {_esc(unit)}</b>{_delete_move(m, can_delete)}</li>""")
+    amounts = " · ".join(f"{_fmt(n)} {_esc(unit)}" for unit, n in totals.items())
+    return f"""<tr class="issue-row"><td colspan="9">
+        <details class="issue">
+          <summary><span class="chip badge-out">Киоск</span>
+            <strong>Выдача №{first["issue_id"]}</strong><time>{_esc(first["issued_at"])}</time>
+            <span class="recipient">Получатель · <b>{_esc(first["user_name"])}</b></span>
+            <span>Позиций: {len(group)}</span><b>{amounts}</b>
+          </summary>
+          <ul>{''.join(lines)}</ul>
+        </details></td></tr>"""
+
+
 def render_tech_warehouse_page(
     stock,
     moves,
@@ -116,15 +148,15 @@ def render_tech_warehouse_page(
 
     # Таблица истории движений
     move_rows = ""
-    for m in moves:
+    for group in moves:
+        m = group[0]
+        if m["issue_id"] is not None:
+            move_rows += _issue_row(group, can_delete)
+            continue
         badge = '<span class="chip badge-in">Приход</span>' if m["operation"] == "in" else '<span class="chip badge-out">Расход</span>'
         if m["archived"]:
             badge += ' <small>Архив</small>'
-        del_btn = (
-            f'<form action="/uchet/tech-warehouse/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
-            f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
-            if can_delete and not m["archived"] and not m["adjustment"] else ""
-        )
+        del_btn = _delete_move(m, can_delete)
         move_rows += f"""
         <tr>
           <td style="color:var(--text-muted);white-space:nowrap;font-size:12px;">{_esc(m["category"])}<br>{_esc(m["month_label"])}</td>
@@ -313,6 +345,28 @@ h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
 .search-row .btn,.search-row .search,.search-row .page-size select{{height:42px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}}
 .search-row{{display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap;}}
 .search-row .search{{flex:1;min-width:200px;}}
+.table-wrap:has(.issue){{container-type:inline-size}}
+.filter-hint{{display:block;color:var(--text-secondary);margin:0 0 10px}}
+.issue-row>td{{padding:0}}
+.issue{{position:sticky;left:0;width:100%;max-width:100cqi;white-space:normal;overflow-wrap:anywhere}}
+.issue summary,.issue li{{display:flex;align-items:center;gap:8px 14px;padding:13px 15px;flex-wrap:wrap}}
+.issue summary{{cursor:pointer;list-style:none}}
+.issue summary::-webkit-details-marker{{display:none}}
+.issue summary::after{{content:"";width:7px;height:7px;transform:rotate(45deg);border:solid var(--accent);border-width:0 2px 2px 0;margin:0 5px 3px}}
+.issue[open] summary::after{{transform:rotate(225deg);margin-bottom:-3px}}
+.issue[open] summary,.issue summary:hover{{background:var(--accent-glow)}}
+.issue summary:focus-visible{{outline:2px solid var(--accent);outline-offset:-3px}}
+.issue time,.issue small{{display:block;font-size:13px;color:var(--text-muted)}}
+.issue .recipient,.issue li div{{flex:1;min-width:120px}}
+.issue ul{{margin:0;padding:0 12px;border-left:3px solid var(--accent);background:var(--surface-0)}}
+.issue li+li{{border-top:1px solid var(--border-color)}}
+.issue li strong{{font-weight:550}}
+.issue li b,.issue summary>b{{font-variant-numeric:tabular-nums;color:var(--danger)}}
+@container(max-width:720px){{
+  .issue .recipient{{flex-basis:100%}}
+  .issue summary::after{{margin-left:auto}}
+  .issue li{{padding:10px 0;gap:6px}}
+}}
 .table-wrap{{overflow-x:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);}}
 table{{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;}}
 thead{{background:var(--surface-1);}}
@@ -393,6 +447,7 @@ tbody tr:last-child td{{border-bottom:none;}}
     </form>
 
     {nav}
+    {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
     <div class="table-wrap">{table_html}</div>
     {nav if pages>1 else ""}
   </div>
