@@ -9,6 +9,9 @@ from uuid import uuid4
 from fastapi import HTTPException
 
 
+CATEGORIES = ("основной", "31.40", "гуманитарная помощь")
+
+
 def migrate_inventory(c):
     columns = {r[1] for r in c.execute("PRAGMA table_info(tech_warehouse_moves)")}
     if "user_name" not in columns:
@@ -177,7 +180,7 @@ def process(db, user, data, can_delete, audit):
         name, unit, cat = data.get("name"), data.get("unit"), data.get("category")
         check(
             all(isinstance(x, str) and x.strip() for x in (name, unit, cat))
-            and cat in ("основной", "31.40"),
+            and cat in CATEGORIES,
             "Проверьте название, раздел и единицу.",
             422,
         )
