@@ -449,6 +449,27 @@ def build_router(store):
             return result
 
 
+    @router.get(path + "/inventory/draft.xlsx")
+    def draft_excel(request: Request, number: int, version: int,
+                    db: sqlite3.Connection = Depends(get_db)):
+        from fastapi.responses import Response
+        from inventory_report import statement, excel
+        user = get_session_user(request, db)
+        if not user_can(user, menu) or not user_can(user, store.code + ".inventory"):
+            raise HTTPException(403, "Недостаточно прав")
+        row = db.execute(f"""SELECT c.*,u.username FROM {store.counts} c LEFT JOIN users u ON u.id=c.owner
+                             WHERE c.id=? AND c.state='draft' AND c.version=?""", (number, version)).fetchone()
+        if not row:
+            raise HTTPException(409, "Черновик изменился или закрыт. Откройте его заново.")
+        if row["owner"] != user["id"] and user["role"] != "admin":
+            raise HTTPException(403, "Это черновик другого сотрудника.")
+        report = statement(row, draft=True)
+        content = excel(report, store, draft=True)
+        with db:
+            audit(db, number, "view", user, f"Выгрузка черновика №{number}, версия {version}")
+        return Response(content, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        headers={"Content-Disposition": f'attachment; filename="{slug}-draft-{number}-v{version}.xlsx"'})
+
     @router.get(path + "/reports")
     def count_report(request: Request, number: int = 0, xlsx: bool = False,
                      db: sqlite3.Connection = Depends(get_db)):

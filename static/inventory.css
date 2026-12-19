@@ -1,0 +1,98 @@
+body:has(#countBox[open]){overflow:hidden}
+#countBox{
+  box-sizing:border-box;margin:auto;padding:20px 24px;width:min(1080px,96vw);max-width:100%;
+  max-height:96dvh;overscroll-behavior:contain;overflow:auto;border:1px solid var(--border-color);
+  border-radius:20px;background:var(--surface-0);color:var(--text-primary);font-size:14px
+}
+#countBox::backdrop{background:#050b19aa;backdrop-filter:blur(4px)}
+#countBox.expanded{width:100%;height:100dvh;max-height:100dvh;border-radius:0}
+#countBox [hidden]{display:none!important}
+#countBox .bar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:10px 0}
+#countBox header.bar{margin:0 0 12px}
+#countBox h2,#countBox h3{margin:0;letter-spacing:-.03em}
+#countBox h2{font-size:22px}
+#countBox .grow{flex:1;min-width:145px}
+#countBox small,#countSummary,#countTotals,#countRange,#countSaved,#countLegacy{
+  color:var(--text-secondary);display:block;font-size:13px;line-height:1.55
+}
+#countBox #countActivity{padding:9px 14px;font-size:13px}
+#countBox #countError{color:var(--danger);font-weight:600;overflow-wrap:anywhere}
+#countBox #countError:empty{display:none}
+#countBox .btn{font-size:13px;cursor:pointer;min-height:36px;padding:8px 12px}
+#countBox button:disabled{opacity:.48;cursor:default}
+#countBox .select{width:auto;max-width:100%;font-size:13px}
+#countBar{flex:1;min-width:70px;appearance:none;height:8px;border:0;border-radius:10px;overflow:hidden;background:var(--surface-2);accent-color:var(--success)}
+#countBar::-webkit-progress-bar{background:var(--surface-2)}
+#countBar::-webkit-progress-value{background:var(--success)}
+#countBar::-moz-progress-bar{background:var(--success)}
+#countPercent{font:600 16px var(--font-mono);color:var(--success)}
+#countStats{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px}
+#countStats button{
+  display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap;
+  padding:12px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-1);
+  color:var(--text-secondary);font-size:13px;cursor:pointer;text-align:left;overflow-wrap:anywhere
+}
+#countStats b{font:600 18px var(--font-mono);color:var(--text-primary)}
+#countStats [data-filter=checked] b,#countBox .ok{color:var(--success)}
+#countStats [data-filter=review] b,#countBox .warn,#countBox #countCancel{color:var(--danger)}
+#countStats button:hover,#countStats [aria-pressed=true],#countRows [aria-pressed=true]{
+  background:var(--accent-glow);color:var(--accent);border-color:var(--accent)
+}
+#countStats [aria-pressed=true] b{color:inherit}
+#countLegacy{margin:8px 0}
+#countForm{padding:12px;background:var(--surface-1);border-radius:12px;align-items:end!important}
+#countForm label,#countBox .count-pages label{font-size:12px;color:var(--text-secondary)}
+#countBox #countForm input,#countBox #countForm select{display:block;width:100%;margin-top:5px}
+#countForm label:nth-child(3){width:78px}
+#countForm label:nth-child(4){width:120px}
+#countHint{flex-basis:100%;overflow-wrap:anywhere}
+#countBox .count-pages label{margin-right:auto}
+#countBox .count-pages select{min-height:32px;padding-block:4px}
+#countRows,#countPreview .table-wrap{
+  overflow:auto;max-height:clamp(210px,calc(92dvh - 455px),60dvh);border-block:1px solid var(--border-color)
+}
+#countBox.expanded :is(#countRows,#countPreview .table-wrap){max-height:calc(100dvh - 430px);min-height:180px}
+#countRows .count-row{margin:0;padding:9px 8px;overflow-wrap:anywhere;min-height:58px}
+#countRows .count-row+.count-row{border-top:1px solid var(--border-color)}
+#countRows .count-row:hover{background:var(--surface-1)}
+#countRows .focused{box-shadow:inset 3px 0 var(--accent)}
+#countRows strong{font:600 14px var(--font-mono);margin-right:8px}
+#countRows .grow{font-weight:600}
+#countRows small{font-weight:400}
+#countBox footer.bar{margin-bottom:0}
+#countPreview table{min-width:670px}
+#countPreview :is(th,td){padding:9px;overflow-wrap:anywhere}
+#countPreview th{background:var(--surface-1)}
+#countPreview td:first-child{max-width:310px}
+@media(max-width:850px){
+  #countBox{padding:14px}
+  #countStats button{padding:9px;font-size:12px}
+  #countBox footer .grow{display:none}
+  #countBox .btn{padding:8px 10px}
+  #countBox #countSection{flex:1;min-width:120px}
+}
+@media(max-width:650px){
+  #countBox{width:100%;max-height:100dvh;border-radius:0;padding:12px 12px calc(14px + env(safe-area-inset-bottom))}
+  #countBox h2{font-size:18px}
+  #countBox .bar{gap:6px}
+  #countBox header .grow{flex-basis:100%}
+  #countBox .btn{font-size:12px;min-height:38px}
+  #countBox .input{font-size:16px}
+  #countStats{grid-template-columns:repeat(6,minmax(0,1fr));gap:5px}
+  #countStats button{grid-column:span 2;padding:7px;gap:2px}
+  #countStats button:nth-child(n+4){grid-column:span 3}
+  #countStats b{font-size:16px}
+  #countBox #countQuery,#countBox #countSection{flex-basis:100%}
+  #countList>.bar:first-child .btn{flex:1;padding-inline:5px}
+  #countBox .count-pages label{flex-basis:100%}
+  #countRows .count-row .grow{flex-basis:100%}
+  #countRows strong{margin-right:auto}
+  #countRows .count-row:has(.warn) strong{flex-basis:100%}
+  #countForm label.grow,#countForm label:nth-child(2){flex-basis:100%}
+  #countForm label:nth-child(3),#countForm label:nth-child(4){flex:1}
+  #countBox footer.bar{display:grid;grid-template-columns:1fr 1fr}
+  #countBox #countFinish{grid-column:1/-1;grid-row:1}
+  #countBox #countCancel{grid-column:1/-1;grid-row:3}
+  #countSaved{font-size:11px}
+  #countRows,#countPreview .table-wrap{max-height:48dvh}
+}
