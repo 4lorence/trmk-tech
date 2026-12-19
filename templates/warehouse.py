@@ -1,25 +1,26 @@
 """Фотографии и архив склада подразделения."""
 from urllib.parse import quote
 
+from stock_config import UNIT, TECH
 from config import WAREHOUSE_SHEET_LABELS
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 from utils import _esc
 
 
-def photo_link(filename):
+def photo_link(filename, store=UNIT):
     if not filename:
         return ""
-    url = "/static/uploads/" + quote(filename, safe="")
+    url = "/static/uploads/" + ("tech-stock/" if store == TECH else "") + quote(filename, safe="")
     return (f'<a href="{url}" target="_blank" rel="noopener">'
             f'<img src="{url}" alt="Фото" loading="lazy" width="44" height="44" '
             'style="object-fit:cover;border-radius:8px;float:left;margin-right:10px"></a>')
 
 
-def photo_html(row, can_edit):
-    html = photo_link(row["photo"])
+def photo_html(row, can_edit, store=UNIT):
+    html = photo_link(row["photo"], store)
     if can_edit:
         label = "Заменить фото" if html else "+ Фото"
-        html += f"""<form action="/uchet/warehouse/photo/{row['ref']}" method="post"
+        html += f"""<form action="{store.path}/photo/{row['ref']}" method="post"
             style="display:inline" enctype="multipart/form-data">
             <button type="button" class="row-history-btn" style="border:0;background:none;color:var(--accent);cursor:pointer"
              onclick="this.nextElementSibling.click()">{label}</button>

@@ -8,6 +8,7 @@ from fastapi.responses import HTMLResponse, RedirectResponse
 from database import get_db
 from inventory import current_count, last_count
 from security import get_session_user, user_can
+from stock_details import needs_order
 from stock_config import TECH, UNIT
 from templates.dashboard import dashboard, distribution, metric, shortcut
 from templates.shared import inject_pwa
@@ -72,6 +73,10 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         count = db.execute(f"""
             SELECT COUNT(*) FROM (SELECT 1 FROM {store.moves} WHERE archived=0 GROUP BY name, category, unit)
         """).fetchone()[0]
+        low_stock = needs_order(db, store)
+        if low_stock:
+            alerts.append(shortcut(label + " · Достигнут минимум", store.path + "?level=order&category=all",
+                                   "warehouse", str(low_stock)))
         movements = dict(db.execute(f"""
             SELECT date(created_at,'localtime'), COUNT(*) FROM {store.moves}
             WHERE archived=0 AND adjustment=0 AND created_at>=datetime(?, 'utc') GROUP BY 1

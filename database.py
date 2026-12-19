@@ -308,6 +308,8 @@ def init_db() -> None:
                 c.execute("INSERT INTO warehouse_items (sheet, name, extra, tech_qty, stock_qty, display_order) VALUES (?, ?, ?, ?, ?, ?)", (sheet, name, extra, tech, stock, order))
 
         migrate_unit_stock(c)
+        from stock_details import migrate_cards
+        migrate_cards(c)
         conn.commit()
 
 

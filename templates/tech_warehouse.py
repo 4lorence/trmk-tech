@@ -1,6 +1,8 @@
 """Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
 from urllib.parse import urlencode
 from templates.shared import ICONS
+from templates.stock_cards import tools
+from stock_details import COLUMNS, LEVELS
 from stock_config import TECH, UNIT
 from utils import _esc, _fmt_num
 
@@ -64,7 +66,7 @@ def render_tech_warehouse_page(
     theme_js: str,
     drawer_css: str,
     drawer_js: str,
-    store=TECH, can_create=True,
+    store=TECH, can_create=True, state="all", sort="name", preferences="", can_order=False,
     count_date: str = "",
     active_count=None,
     can_count: bool = False,
@@ -72,6 +74,7 @@ def render_tech_warehouse_page(
     suggestions=(),
     page=1, pages=1, size="20", total=0,
 ) -> str:
+    from templates.warehouse import photo_html
     from templates.inventory import PANEL, status_banner
     from templates.stock_search import search_box
     path = store.path
@@ -96,15 +99,15 @@ def render_tech_warehouse_page(
     stock_rows = ""
     for idx, row in enumerate(stock):
         bal = row["balance"]
-        bal_color = "var(--text-muted)" if bal == 0 else ("var(--danger)" if bal < 0 else "var(--text-primary)")
         r_name = _esc(row["name"])
         r_cat = _esc(row["category"])
         r_unit = _esc(row["unit"])
 
-        photo = ""
-        if store == UNIT:
-            from templates.warehouse import photo_html
-            photo = photo_html(row, can_edit)
+        photo = photo_html(row, can_edit, store)
+        minimum = row["minimum"]
+        level = row["level"]
+        level_label = "Отрицательный" if bal < 0 else LEVELS[level]
+        place = _esc(row["location"])
         note = _esc(row.get("note",""))
         note_html = f'<div class="position-note">{note}</div>'
         if can_edit:
@@ -127,20 +130,25 @@ def render_tech_warehouse_page(
         arrow_td = f'<td style="text-align:right;white-space:nowrap">{arrow} {cross}</td>' if can_edit or can_delete else ""
 
         stock_rows += f"""
-        <tr>
-          <td style="font-weight:600;color:var(--text-primary);">{r_name}{note_html}</td>
-          <td><span class="chip chip-low">{r_cat}</span></td>
-          <td class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
-          <td class="tabular" style="color:var(--danger);">-{_fmt(row["total_out"])}</td>
-          <td class="tabular" style="font-weight:700;color:{bal_color};">{_fmt(bal)}</td>
-          <td style="color:var(--text-secondary);">{r_unit}</td>
+        <tr class="stock-line" data-ref="{row["ref"]}" data-index="{idx}" data-category="{r_cat}" data-unit="{r_unit}" data-balance="{bal}">
+          <td class="stock-key"><div class="stock-name">
+            <input type="checkbox" class="pick" aria-label="Выбрать {r_name}">
+            <button type="button" class="show-card" title="Открыть карточку">{r_name}</button></div>{note_html}</td>
+          <td data-col="category"><span class="chip chip-low">{r_cat}</span></td>
+          <td data-col="total_in" class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
+          <td data-col="total_out" class="tabular" style="color:var(--danger);">-{_fmt(row["total_out"])}</td>
+          <td class="balance-cell"><strong class="tabular">{_fmt(bal)}</strong>
+            <span class="level {level}">{level_label}</span></td>
+          <td data-col="unit">{r_unit}</td>
+          <td data-col="minimum">{_fmt(minimum) if minimum else "—"}</td>
+          <td data-col="location">{place or "—"}</td>
           {arrow_td}
         </tr>"""
 
         if can_edit:
             stock_rows += f"""
         <tr id="row-menu-{idx}" class="row-menu" style="display:none;background:var(--surface-1);">
-          <td colspan="7" style="padding:12px 14px;border-left:2px solid var(--accent);">
+          <td colspan="9" style="padding:12px 14px;border-left:2px solid var(--accent);">
             <form action="{path}/move" method="post" class="inline-edit-form">
               <input type="hidden" name="name" value="{r_name}">
               <input type="hidden" name="category" value="{r_cat}">
@@ -159,7 +167,7 @@ def render_tech_warehouse_page(
         </tr>"""
 
     if not stock_rows:
-        colspan = 7 if can_edit or can_delete else 6
+        colspan = 9 if can_edit or can_delete else 8
         stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет подходящих позиций.</td></tr>'
 
     # Таблица истории движений
@@ -266,18 +274,25 @@ def render_tech_warehouse_page(
       </div>
     </div>""" if can_create else ""
 
+    def link(label, css="btn btn-ghost", **changes):
+        args = dict(category=category, tab=tab, q=q, size=size, level=state, sort=sort)
+        args.update(changes)
+        return f'<a class="{css}" href="{path}?{_esc(urlencode(args))}">{label}</a>'
+
     if tab == "stock":
         th_action = '<th style="width:90px;"></th>' if can_edit or can_delete else ""
+        headers = ""
+        for col, title in COLUMNS.items():
+            active = sort.removeprefix("-") == col
+            arrow = (" ↓" if sort.startswith("-") else " ↑") if active else ""
+            heading = link(title + arrow, "sort-link", sort="-"+col if sort==col else col)
+            selector = '<input id="pickAll" type="checkbox" aria-label="Выбрать страницу">' if col=="name" else ""
+            headers += f'<th data-col="{col}">{selector}{heading}</th>'
         table_html = f"""
-        <table>
+        <table id="stockTable">
           <thead>
             <tr>
-              <th>Наименование</th>
-              <th>Раздел</th>
-              <th>Приход</th>
-              <th>Расход</th>
-              <th>Остаток</th>
-              <th>Ед.</th>
+              {headers}
               {th_action}
             </tr>
           </thead>
@@ -302,12 +317,7 @@ def render_tech_warehouse_page(
           <tbody>{move_rows}</tbody>
         </table>"""
 
-    def link(label, css="btn btn-ghost", **changes):
-        args = dict(category=category, tab=tab, q=q, size=size)
-        args.update(changes)
-        return f'<a class="{css}" href="{path}?{_esc(urlencode(args))}">{label}</a>'
-
-    reset_btn = link("Сброс",q="") if q else ""
+    reset_btn = link("Сброс",q="",category="all",sort="name",level="all") if q or category!="all" or sort!="name" or state!="all" else ""
     section_tabs = "".join(
         link("Все разделы" if cat=="all" else category_label(cat), "tab active" if category==cat else "tab", category=cat)
         for cat in ("all", *store.categories)
@@ -408,6 +418,8 @@ tbody tr:last-child td{{border-bottom:none;}}
 .note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
+<link rel="stylesheet" href="/static/stock.css?v=13">
+<script src="/static/js/stock.js?v=13" defer></script>
 </head>
 <body>
 {inventory_ui}
@@ -420,7 +432,10 @@ tbody tr:last-child td{{border-bottom:none;}}
       <h1>{store.title}</h1>
       <div class="status">{status_html}</div>
     </div>
-    <div class="header-actions"><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{inventory_btn}{reports_btn}{archive_link}</div>
+    <div class="header-actions stock-actions">{inventory_btn}
+      {'<button type="button" class="btn btn-ghost mobile-add" onclick="openAddModal()">+ Позиция</button>' if can_create else ""}
+      <details class="stock-more"><summary class="btn btn-ghost">Ещё</summary>
+      <div><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{reports_btn}{archive_link}</div></details></div>
   </div>
 
   {first_count}
@@ -448,11 +463,11 @@ tbody tr:last-child td{{border-bottom:none;}}
   {stamp}
 
   <div class="panel">
-    <div class="tabs">
-      {section_tabs}<span style="flex:1;"></span>{stock_tab}{history_tab}
+    <div class="tabs stock-tabs">
+      <div>{section_tabs}</div><div>{stock_tab}{history_tab}</div>
     </div>
 
-    <form method="get" action="{path}" class="search-row">
+    <form method="get" action="{path}" id="stockSearch" class="search-row">
       <input type="hidden" name="category" value="{_esc(category)}">
       <input type="hidden" name="tab" value="{_esc(tab)}">
       {search_box(q, suggestions)}
@@ -461,6 +476,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       <label class="page-size">На странице <select class="select" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
     </form>
 
+    {tools(state,sort,preferences,store,can_order,can_edit) if tab=="stock" else ""}
     {nav}
     {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
     <div class="table-wrap">{table_html}</div>
@@ -487,10 +503,12 @@ async function saveStockNote(event,form) {{
     field.defaultValue=field.value=output.textContent=result.note;
     editor.querySelector('summary').textContent=result.note?'Изменить комментарий':'+ Комментарий';
     editor.open=false;
+    editor.closest('tr').classList.add('changed');
   }} catch(e) {{ msg.textContent=e.message; }}
   finally {{ form.inert=false; }}
 }}
 function toggleBox(id) {{
+  if(matchMedia("(max-width:760px)").matches)document.querySelector(".stock-more")?.removeAttribute("open");
   const el = document.getElementById(id);
   if (el) el.hidden = !el.hidden;
 }}

@@ -2,6 +2,8 @@
 import io
 from fastapi import HTTPException
 from inventory import key, notes_by_key, set_note
+from routers.stock_cards import add_cards
+from stock_details import LEVELS, COLUMNS, details, level, remove_details
 from stock_config import TECH, UNIT
 from inventory import photos_by_key, current_count, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
@@ -40,6 +42,8 @@ def build_router(store):
 
     def audit(*args):
         _audit(store, *args)
+
+    add_cards(router, store, audit)
 
     @router.get("/api/export/" + slug)
     def export_tech_warehouse(db: sqlite3.Connection = Depends(get_db)):
@@ -113,6 +117,19 @@ def build_router(store):
             else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
         )
 
+        preference = f"{store.code}_filters_{user['id']}"
+        saved = request.cookies.get(preference, "").split(":")
+        if not request.query_params and len(saved) == 3:
+            section, state, sort = saved
+            if section in map(str, range(len(store.categories))):
+                category = store.categories[int(section)]
+        else:
+            state = request.query_params.get("level", "all")
+            sort = request.query_params.get("sort", "name")
+        if state not in LEVELS:
+            state = "all"
+        if sort.removeprefix("-") not in COLUMNS:
+            sort = "name"
         if store == UNIT and "sheet" in request.query_params and category == "all":
             from config import WAREHOUSE_SHEET_LABELS
             category = WAREHOUSE_SHEET_LABELS.get(request.query_params["sheet"], {}).get("short", "all")
@@ -139,11 +156,23 @@ def build_router(store):
         db.execute("BEGIN")
         stock = stock_rows(db, category, q, store=store)
 
-        photos = photos_by_key(db) if store == UNIT else {}
+        photos = photos_by_key(db, store)
+        cards = details(db, store)
         notes = notes_by_key(db, store=store)
         for position in stock:
             position["photo"] = photos.get(key(position), "")
             position["note"] = notes.get(key(position),"")
+            position["minimum"], position["location"] = cards.get(key(position), (0, ""))
+            position["level"] = level(position["balance"], position["minimum"])
+        if tab != "stock":
+            state = "all"
+        if state == "order":
+            stock = [r for r in stock if r["minimum"] and r["balance"] <= r["minimum"]]
+        elif state != "all":
+            stock = [r for r in stock if r["level"] == state]
+        column = sort.removeprefix("-")
+        stock.sort(key=lambda r: sort_key(r[column] or "") if column in ("name","category","unit","location")
+                   else r[column], reverse=sort.startswith("-"))
         total = len(stock)
         if tab == "moves":
             # У одиночных движений отрицательный ключ, у выдач — общий номер.
@@ -188,6 +217,7 @@ def build_router(store):
             count_date=last_count(db, store=store),
             active_count=_active_count(db, user),
             stock=stock[offset:offset+limit] if tab=="stock" else [],
+            state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),
             page=page, pages=pages, size=size, total=total,
             moves=moves,
             item_names=item_names,
@@ -209,6 +239,9 @@ def build_router(store):
         )
         db.commit()  # Освобождаем чтение до записи visit_log в middleware.
         response = HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
+        if tab == "stock" and ("sort" in request.query_params or "level" in request.query_params):
+            section = store.categories.index(category) if category in store.categories else "all"
+            response.set_cookie(preference, f"{section}:{state}:{sort}", max_age=31536000, samesite="lax", httponly=True)
         if request.query_params.get("size"):
             response.set_cookie(store.size_cookie,size,max_age=31536000,samesite="lax",httponly=True)
         return response
@@ -297,7 +330,7 @@ def build_router(store):
         note_part = f" ({clean_comment})" if clean_comment else ""
         audit(db, cur.lastrowid, "update", user, f"{op_label} [{category}]: {clean_name} {sign}{clean_qty:g} {clean_unit}{note_part}")
         db.commit()
-        return RedirectResponse(url=path, status_code=303)
+        return RedirectResponse(url=path + f"#changed-{cur.lastrowid}", status_code=303)
 
 
     @router.post(path + "/delete/{move_id}")
@@ -310,8 +343,7 @@ def build_router(store):
                 db.execute(f"DELETE FROM {store.moves} WHERE id = ?", (move_id,))
                 if not db.execute(f"SELECT 1 FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=?",key(old)).fetchone():
                     set_note(db,key(old),"", store=store)
-                    if store == UNIT:
-                        db.execute("DELETE FROM unit_photos WHERE name=? AND category=? AND unit=?", key(old))
+                    remove_details(db, store, key(old))
                 op_label = "Приход" if old["operation"] == "in" else "Расход"
                 audit(db, move_id, "delete", user, f"Удалена запись ({op_label}): {old['name']} {old['qty']:g} {old['unit']}")
                 db.commit()
@@ -337,10 +369,13 @@ def build_router(store):
         if clear_existing == "1":
             if not user_can(user, store.code + ".delete"):
                 raise HTTPException(403,"Нет права на очистку склада")
+            db.execute("BEGIN IMMEDIATE")
+            if current_count(db, store):
+                raise HTTPException(409, "Нельзя заменить склад во время инвентаризации.")
             db.execute(f"UPDATE {store.moves} SET archived=1 WHERE archived=0")
             db.execute(f"DELETE FROM {store.notes}")
-            if store == UNIT:
-                db.execute("DELETE FROM unit_photos")
+            db.execute(f"DELETE FROM {store.photos}")
+            db.execute(f"DELETE FROM {store.cards}")
 
         imported_count = 0
         for sheet_name in wb.sheetnames:

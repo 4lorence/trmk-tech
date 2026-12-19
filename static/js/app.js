@@ -249,6 +249,15 @@ document.addEventListener('DOMContentLoaded', () => {
   const area = document.getElementById('drawer')?.dataset.area;
   const stock = ['warehouse', 'tech_warehouse'].includes(area);
   const hash = location.hash;
+  if (area === 'registry' && hash.startsWith('#order?')) {
+    const order = new URLSearchParams(hash.slice(7));
+    history.replaceState(null, '', location.pathname + location.search);
+    document.querySelector('button.fab')?.click();
+    for (const id of ['itemTitle','itemQuantity','itemComment']) {
+      const field = document.getElementById(id);
+      field.value = (order.get(id) || '').slice(0,field.maxLength);
+    }
+  }
   if (hash === '#new' && (stock || ['tasks','registry'].includes(area))) {
     history.replaceState(null, '', location.pathname + location.search);
     document.querySelector('button.fab')?.click();

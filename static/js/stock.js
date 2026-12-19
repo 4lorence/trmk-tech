@@ -1,0 +1,210 @@
+(() => {
+  const byId = id => document.getElementById(id);
+  const extra = document.querySelector('.stock-more');
+  const small = matchMedia('(max-width:760px)');
+  const syncExtra = () => {if(extra)extra.open=!small.matches;};
+  syncExtra();
+  small.addEventListener('change',syncExtra);
+  document.addEventListener('click', e=>{
+    if(extra && small.matches && !extra.contains(e.target))extra.open=false;
+  });
+  const tools = byId('stockTools');
+  if (!tools) return;
+  const table = byId('stockTable');
+  const pref = tools.dataset.key + '_layout';
+  const fields = [...tools.querySelectorAll('[data-field]')];
+  let layout = {hidden:['location','minimum'], dense:false};
+  try {
+    const saved = JSON.parse(localStorage.getItem(pref));
+    if (Array.isArray(saved?.hidden)) layout = saved;
+  } catch {}
+  const dense = byId('dense');
+  dense.checked = !!layout.dense;
+  function setLayout() {
+    table.classList.toggle('dense', dense.checked);
+    for (const field of fields) {
+      table.querySelectorAll('[data-col="'+field.dataset.field+'"]').forEach(el => el.hidden=!field.checked);
+    }
+    const hidden = fields.filter(f=>!f.checked).map(f=>f.dataset.field);
+    try { localStorage.setItem(pref, JSON.stringify({hidden,dense:dense.checked})); } catch {}
+  }
+  for (const field of fields) field.checked = !layout.hidden.includes(field.dataset.field);
+  byId('viewOptions').onchange = setLayout;
+  document.addEventListener('click', e => {
+    if (!byId('viewOptions').contains(e.target)) byId('viewOptions').open=false;
+  });
+  setLayout();
+
+  const lastMove = location.hash.match(/^#changed-(\d+)$/);
+  if (lastMove) {
+    table.querySelector('[data-ref="'+lastMove[1]+'"]')?.classList.add('changed');
+    history.replaceState(null, '', location.pathname + location.search);
+  }
+  const picks = [...table.querySelectorAll('.pick')];
+  const all = byId('pickAll');
+  const copy = byId('copyRows');
+  const selected = () => picks.filter(p=>p.checked).map(p=>p.closest('tr'));
+  function updateSelection() {
+    const n = selected().length;
+    all.checked = n>0 && n===picks.length;
+    all.indeterminate = n>0 && n<picks.length;
+    copy.disabled = !n;
+    copy.textContent = n ? 'Копировать (' + n + ')' : 'Копировать выбранные';
+  }
+  all.onchange = () => { for(const p of picks) p.checked=all.checked; updateSelection(); };
+  for (const p of picks) p.onchange = updateSelection;
+  updateSelection();
+  async function copyText(value) {
+    try { await navigator.clipboard.writeText(value); }
+    catch {
+      const field = document.createElement('textarea');
+      field.value=value;
+      (document.querySelector('dialog[open]') || document.body).append(field);
+      field.select();
+      let done=false;
+      try { done=document.execCommand('copy'); } finally {field.remove();}
+      if(!done) {window.prompt('Скопируйте текст',value);return;}
+    }
+    if (box.open) byId('cardMsg').textContent='Название скопировано';
+    else toast('Скопировано','success');
+  }
+  const name = row=>row.querySelector('.show-card').textContent;
+  copy.onclick = () => copyText(selected().map(row =>
+    [name(row),row.dataset.category,row.dataset.balance,row.dataset.unit].join(' · ')
+  ).join('\n'));
+
+  const box=byId('stockCard'), form=byId('cardForm'), body=byId('cardBody');
+  const message=byId('cardMsg'), minimum=byId('cardMin'), place=byId('cardPlace');
+  const fmt = n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
+  const order=byId('makeOrder');
+  let current, previous, saving=false, revision=0;
+  function close() {if(!saving) box.close();}
+  byId('closeCard').onclick=close;
+  box.oncancel=e=>{if(saving)e.preventDefault();};
+  box.onclick=e=>{if(e.target===box && e.clientX<box.getBoundingClientRect().left)close();};
+  byId('copyName').onclick=()=>copyText(name(current));
+  function movement(op) {
+    const menu=byId('row-menu-'+current.dataset.index);
+    if(!menu || saving)return;
+    close();
+    if(menu.style.display!=='table-row') current.querySelector('.row-arrow-btn').click();
+    menu.querySelector('[name=operation]').value=op;
+    menu.scrollIntoView({block:'center'});
+    menu.querySelector('[name=qty]').focus();
+  }
+  byId('cardNote').onclick=()=>{
+    const editor=current.querySelector('.note-editor');
+    close();
+    editor.open=true;
+    editor.querySelector('textarea').focus();
+  };
+  byId('cardUpload').onclick=()=>{
+    const input=current.querySelector('input[type=file]');
+    close();
+    input.click();
+  };
+  byId('cardIn').onclick=()=>movement('in');
+  byId('cardOut').onclick=()=>movement('out');
+  function renderHistory(data) {
+    const list=byId('cardMoves'),plot=byId('cardPlot');
+    list.replaceChildren(); plot.replaceChildren();
+    let balance=data.balance;
+    const points=[balance];
+    for(const move of data.moves) {
+      const delta=move.operation==='in'?move.qty:-move.qty;
+      const li=document.createElement('li'), qty=document.createElement('strong');
+      qty.textContent=(delta>0?'+':'')+fmt(delta)+' → '+fmt(balance);
+      qty.style.color=delta>0?'var(--success)':'var(--danger)';
+      const text=document.createElement('small');
+      text.textContent=[move.stamp,move.user_name,move.adjustment?'Инвентаризация':'',
+                        move.invoice,move.serial_number,move.comment].filter(Boolean).join(' · ');
+      li.append(qty,text);list.append(li);
+      balance=Math.round((balance-delta)*100)/100;
+      points.unshift(balance);
+    }
+    if(!list.children.length) {list.textContent='Движений пока нет';plot.textContent='Нет данных';return;}
+    const min=Math.min(...points),range=Math.max(...points)-min;
+    const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');
+    svg.setAttribute('viewBox','0 0 320 80');
+    svg.setAttribute('role','img');
+    svg.setAttribute('aria-label','Остатки от старых к новым: '+points.map(fmt).join(' → '));
+    const line=document.createElementNS(svg.namespaceURI,'polyline');
+    line.setAttribute('points',points.map((n,i)=>[5+i*310/(points.length-1),range?72-(n-min)*64/range:40].join(',')).join(' '));
+    svg.append(line);
+    plot.append(svg,fmt(points[0])+' → '+fmt(data.balance)+' '+current.dataset.unit);
+  }
+  async function request(row, options) {
+    const res=await fetch(tools.dataset.path+'/card/'+row.dataset.ref,options);
+    const value=await res.json();
+    if(!res.ok) throw Error(value.detail||'Не удалось открыть карточку');
+    return value;
+  }
+  function purchase(data) {
+    if (!order) return;
+    order.hidden=!(data.minimum && data.balance<=data.minimum);
+    const difference=Math.round((data.minimum-data.balance)*100)/100;
+    order.href='/registry#order?'+new URLSearchParams({
+      itemTitle:name(current),itemQuantity:difference>0?fmt(difference)+' '+current.dataset.unit:'',
+      itemComment:tools.dataset.title+' · '+current.dataset.category+' · Остаток '+fmt(data.balance)+' · Минимум '+fmt(data.minimum)
+    });
+  }
+  async function open(row) {
+    current=row;
+    const token=++revision;
+    byId('stockTitle').textContent=name(row);
+    message.textContent='Загрузка…';
+    body.hidden=true;
+    box.showModal();
+    box.scrollTop=0;
+    try {
+      const data=await request(row);
+      if(token!==revision || !box.open)return;
+      const photo=row.querySelector('a:has(img)');
+      byId('cardPhoto').replaceChildren(...(photo?[photo.cloneNode(true)]:[]));
+      byId('cardMeta').textContent=row.dataset.category+' · '+row.dataset.unit;
+      byId('cardBalance').textContent=fmt(data.balance)+' '+row.dataset.unit;
+      byId('cardComment').textContent=row.querySelector('.position-note').textContent;
+      byId('cardOut').disabled=minimum.disabled || data.balance<=0;
+      previous=[data.minimum,data.location];
+      minimum.value=data.minimum;place.value=data.location;
+      renderHistory(data);purchase(data);
+      body.hidden=false;
+      message.textContent='';
+    } catch(e) {if(token===revision)message.textContent=e.message;}
+  }
+  table.addEventListener('click',e=>{
+    if(e.target.closest('.show-card')) open(e.target.closest('tr'));
+  });
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(saving || minimum.disabled)return;
+    const payload={minimum:minimum.valueAsNumber,location:place.value,previous};
+    saving=true;body.inert=true;message.textContent='Сохранение…';
+    try {
+      const result=await request(current,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      previous=[result.minimum,result.location];
+      minimum.value=result.minimum;place.value=result.location;
+      current.querySelector('[data-col=minimum]').textContent=result.minimum?fmt(result.minimum):'—';
+      current.querySelector('[data-col=location]').textContent=result.location||'—';
+      const n=Number(current.dataset.balance),m=result.minimum;
+      const status=current.querySelector('.level');
+      const code=n<=0?'empty':n<=m/2?'critical':n<=m?'low':'available';
+      status.className='level '+code;
+      status.textContent=n<0?'Отрицательный':{available:'В наличии',low:'Заканчивается',critical:'Критический',empty:'Нет в наличии'}[code];
+      purchase({...result,balance:n});
+      current.classList.add('changed');
+      const sort=tools.querySelector('[name=sort]').value.replace(/^-/,'');
+      const refreshNeeded=tools.querySelector('[name=level]').value!=='all' ||
+        ['minimum','location'].includes(sort) || !!byId('stock-q').value;
+      message.textContent='Изменения сохранены';
+      if(refreshNeeded) {
+        const refresh=document.createElement('a');
+        refresh.href=location.href;
+        refresh.textContent='Обновить список с учётом фильтров';
+        refresh.style.color='var(--accent)';
+        message.append(' · ', refresh);
+      }
+    } catch(e) {message.textContent=e.message;}
+    finally {saving=false;body.inert=false;}
+  };
+})();

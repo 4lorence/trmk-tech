@@ -223,7 +223,7 @@ PWA_HEAD = """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
 <link rel="stylesheet" href="/static/workspace.css?v=12">
-<script src="/static/js/app.js?v=12" defer></script>
+<script src="/static/js/app.js?v=13" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   if ('serviceWorker' in navigator) {

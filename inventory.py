@@ -8,6 +8,7 @@ from uuid import uuid4
 
 from fastapi import HTTPException
 from stock_config import TECH, UNIT
+from stock_details import details, save_details, remove_details
 
 
 CATEGORIES = TECH.categories
@@ -74,6 +75,10 @@ def stock_rows(db, category="all", q="", store=TECH):
         SELECT 1 FROM {store.notes} n
         WHERE n.name={store.moves}.name AND n.category={store.moves}.category
           AND n.unit={store.moves}.unit AND instr(tech_fold(n.note),tech_fold(?))>0
+    ) OR EXISTS (
+        SELECT 1 FROM {store.cards} c
+        WHERE c.name={store.moves}.name AND c.category={store.moves}.category
+          AND c.unit={store.moves}.unit AND instr(tech_fold(c.location),tech_fold(?))>0
     )"""
         if q.strip()
         else ""
@@ -88,7 +93,7 @@ def stock_rows(db, category="all", q="", store=TECH):
         GROUP BY name, category, unit
         {having}
     """,
-        (category, category, *([q.strip()] * 5 if having else [])),
+        (category, category, *([q.strip()] * 6 if having else [])),
     )
     return sorted(map(dict, rows), key=lambda r: sort_key(r["name"]))
 
@@ -139,8 +144,7 @@ def set_note(db, identity, note, store=TECH):
 
 def archive(db, r, store=TECH):
     set_note(db, key(r), "", store=store)
-    if store == UNIT:
-        db.execute("DELETE FROM unit_photos WHERE name=? AND category=? AND unit=?", key(r))
+    remove_details(db, store, key(r))
     db.execute(
         f"""UPDATE {store.moves} SET archived=1
                   WHERE archived=0 AND name=? AND category=? AND unit IS ?""",
@@ -283,7 +287,8 @@ def process(db, user, data, can_delete, audit, store=TECH):
         )
         # Сначала сохраняем комментарии для всех переносов, включая обмен названиями.
         notes = notes_by_key(db, store=store)
-        photos = photos_by_key(db) if store == UNIT else {}
+        photos = photos_by_key(db, store)
+        cards = details(db, store)
         for i, old in base.items():
             if i not in items or key(old) != key(items[i]):
                 archive(db, old, store=store)
@@ -303,7 +308,9 @@ def process(db, user, data, can_delete, audit, store=TECH):
             if old and key(old) != key(r) and key(old) in notes:
                 set_note(db, key(r), notes[key(old)], store=store)
             if old and key(old) != key(r) and key(old) in photos:
-                db.execute("INSERT OR REPLACE INTO unit_photos VALUES(?,?,?,?)", (*key(r), photos[key(old)]))
+                db.execute(f"INSERT OR REPLACE INTO {store.photos} VALUES(?,?,?,?)", (*key(r), photos[key(old)]))
+            if old and key(old) != key(r) and key(old) in cards:
+                save_details(db, store, key(r), *cards[key(old)])
             audit(
                 db,
                 num,
@@ -341,5 +348,5 @@ def require_balance(db, name, category, unit, qty, store=TECH):
     )
 
 
-def photos_by_key(db):
-    return {key(row): row["filename"] for row in db.execute("SELECT * FROM unit_photos")}
+def photos_by_key(db, store=UNIT):
+    return {key(row): row["filename"] for row in db.execute(f"SELECT * FROM {store.photos}")}
