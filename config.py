@@ -56,8 +56,10 @@ PERMISSION_GROUPS = {
         "tech_warehouse.delete": "Удаление записей",
     },
     "Склад": {
+        "warehouse.inventory": "Проведение инвентаризации",
+        "warehouse.reports": "Просмотр и выгрузка ведомостей",
         "warehouse.create": "Добавление позиций",
-        "warehouse.edit": "Редактирование позиций",
+        "warehouse.edit": "Приход, расход, фото и комментарии",
         "warehouse.delete": "Удаление позиций",
     },
     "АКБ": {

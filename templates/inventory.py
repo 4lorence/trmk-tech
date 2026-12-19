@@ -55,21 +55,21 @@ const order=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
 let draft={}, busy=false, page=1, sorted=[];
 const section=el('Section'), size=el('Size'), reviewOnly=el('Review');
 const fold=s=>s.toLowerCase().replaceAll('ё','е');
-try { size.value=localStorage.getItem('techCountSize')||'20'; } catch {}
+try { size.value=localStorage.getItem('STORE_SIZE-count')||'20'; } catch {}
 if(!size.value) size.value='20';
 async function send(op, data={}) {
   if(busy) return;
   busy=true;
   el('Error').textContent='';
   try {
-    const res=await fetch('/uchet/tech-warehouse/inventory',{
+    const res=await fetch('STORE_PATH/inventory',{
       method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({op,id:draft.id,version:draft.version,...data})
     });
     const result=await res.json();
     if(!res.ok) throw Error(result.detail||'Не удалось сохранить изменения');
     if(op==='remove'||op==='cancel') return location.reload();
-    if(op==='finish') return location.assign('/uchet/tech-warehouse?tab=moves');
+    if(op==='finish') return location.assign('STORE_PATH?tab=moves');
     const focusKey=op==='save'?(data.key||Object.keys(result.items).find(k=>!draft.items[k])):null;
     draft=result;
     if(op==='start'){
@@ -185,7 +185,7 @@ form.onsubmit=e=>{
 };
 function resetPage(){page=1;rows.scrollTop=0;draw();}
 query.oninput=section.onchange=reviewOnly.onchange=resetPage;
-size.onchange=()=>{try{localStorage.setItem('techCountSize',size.value);}catch{} resetPage();};
+size.onchange=()=>{try{localStorage.setItem('STORE_SIZE-count',size.value);}catch{} resetPage();};
 el('Prev').onclick=()=>{page--;rows.scrollTop=0;draw();};
 el('Next').onclick=()=>{page++;rows.scrollTop=0;draw();};
 el('Add').onclick=()=>edit();
@@ -202,7 +202,7 @@ el('Refresh').onclick=()=>{
 """
 
 
-def status_banner(active):
+def status_banner(active, path="/uchet/tech-warehouse"):
     import json
     initial = json.dumps(active, ensure_ascii=False).replace("<", "\\u003c")
     return """
@@ -248,7 +248,7 @@ def status_banner(active):
    if(document.hidden)return;
    const token=++revision;
    try{
-     const response=await fetch('/uchet/tech-warehouse/inventory/status',{cache:'no-store'});
+     const response=await fetch('""" + path + """/inventory/status',{cache:'no-store'});
      if(!response.ok)throw Error();
      const current=await response.json();
      if(token===revision)window.setCountStatus(current);

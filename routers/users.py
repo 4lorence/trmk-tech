@@ -98,7 +98,7 @@ def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Requ
     target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
     if "kiosk" in clean and not target["password_hash"]:
         raise HTTPException(422,"Сначала задайте пароль пользователю через кнопку с ключом")
-    if "kiosk" in clean and db.execute("SELECT 1 FROM tech_counts WHERE state='draft' AND owner=?",(user_id,)).fetchone():
+    if "kiosk" in clean and db.execute("SELECT 1 FROM tech_counts WHERE state='draft' AND owner=?1 UNION ALL SELECT 1 FROM unit_counts WHERE state='draft' AND owner=?1",(user_id,)).fetchone():
         raise HTTPException(409,"Сначала завершите или отмените инвентаризацию этого пользователя")
     from security import is_kiosk
     if is_kiosk(dict(target)) != ("kiosk" in clean):
