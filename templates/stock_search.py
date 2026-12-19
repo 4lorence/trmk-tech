@@ -17,7 +17,7 @@ def search_box(q, names):
 <div class="stock-query">
 <input type="text" name="q" id="stock-q" autocomplete="off" class="search" role="combobox"
  aria-label="Поиск по складу" aria-expanded="false" aria-autocomplete="list" aria-controls="stock-options"
- placeholder="Наименование, накладная или серийный номер" value="'''
+ placeholder="Название, место хранения, накладная или номер" value="'''
         + _esc(q)
         + """">
 <div id="stock-options" role="listbox" hidden></div></div>

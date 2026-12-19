@@ -15,6 +15,14 @@ class Store:
     size_cookie: str
 
     @property
+    def cards(self):
+        return self.code + "_cards"
+
+    @property
+    def photos(self):
+        return "unit_photos" if self.code == "warehouse" else "tech_photos"
+
+    @property
     def path(self):
         return "/uchet/" + self.code.replace("_", "-")
 

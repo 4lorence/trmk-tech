@@ -160,6 +160,7 @@ SECTION_PATHS = {
     "/api/tasks": "menu.tasks",
     "/static/uploads/documents": "menu.documents",
     "/static/uploads/info": "menu.info",
+    "/static/uploads/tech-stock": "menu.tech_warehouse",
     "/static/uploads": "menu.warehouse",
 }
 
