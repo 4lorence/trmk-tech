@@ -69,7 +69,7 @@ h1{{font-size:20px;font-weight:700;letter-spacing:-.02em;}}
       <div class="kiosk-logo">📦</div>
       <div>
         <h1>Выдача со склада ТЭЧ</h1>
-        <div class="sub">Выберите позицию, кто берёт и количество</div>
+        <div class="sub">Выберите позицию, кто берёт и количество</div><div class="sub" id="count-date"></div>
       </div>
     </div>
     <button type="button" class="btn btn-ghost" onclick="toggleTheme()" style="padding:10px 14px;font-size:14px;">🌓 Тема</button>
@@ -122,7 +122,8 @@ function showBanner(msg, ok=true) {{
   const b = document.getElementById('banner');
   b.textContent = msg;
   b.className = 'banner show ' + (ok ? 'ok' : 'err');
-  setTimeout(() => b.classList.remove('show'), 2800);
+  clearTimeout(b.timer);
+  b.timer = setTimeout(() => b.classList.remove('show'), 2800);
 }}
 
 function toggleTheme() {{
@@ -135,6 +136,9 @@ function toggleTheme() {{
 async function loadItems() {{
   try {{
     const r = await fetch('/api/kiosk/items', {{ cache: 'no-store' }});
+    if (!r.ok) throw new Error();
+    const stamp = r.headers.get('X-Inventory-Date');
+    document.getElementById('count-date').textContent = stamp ? 'Последняя инвентаризация · ' + stamp : 'Инвентаризация ещё не проводилась';
     allItems = await r.json();
     renderList();
   }} catch(e) {{
@@ -222,6 +226,14 @@ document.getElementById('searchInput').addEventListener('keydown', e => {{
   }}
 }});
 
+const wishes = ['Хорошего дня!', 'Пусть всё получится с первого раза!', 'Лёгкой смены!', 'Удачи в делах!', 'Пусть сегодня всё идёт по плану!', 'Приятных новостей!', 'Пусть хватит времени и на кофе!'];
+let wishIndex = Math.floor(Math.random()*wishes.length);
+function wish() {{
+  try {{ wishIndex = Number(localStorage.getItem('techWish') ?? wishIndex); }} catch {{}}
+  wishIndex = (wishIndex + 1) % wishes.length;
+  try {{ localStorage.setItem('techWish',wishIndex); }} catch {{}}
+  return wishes[wishIndex];
+}}
 async function submitTake() {{
   const qty = parseFloat(document.getElementById('qtyInput').value);
   if (!selectedItem || !selectedUser || !qty || qty <= 0) return;
@@ -241,8 +253,14 @@ async function submitTake() {{
         user_name: selectedUser
       }})
     }});
-    if (!r.ok) throw new Error();
-    showBanner(`✅ Списано: ${{selectedItem.name}} — ${{qty}} ${{selectedItem.unit}} (${{selectedUser}})`, true);
+    if (!r.ok) {{
+      const err = await r.json();
+      clearItem();
+      await loadItems();
+      showBanner(typeof err.detail === 'string' ? err.detail : 'Ошибка списания', false);
+      return;
+    }}
+    showBanner(`✅ Списано: ${{selectedItem.name}} — ${{qty}} ${{selectedItem.unit}} (${{selectedUser}})` + " · " + wish(), true);
     selectedItem = null;
     document.getElementById('selectedBox').classList.remove('show');
     document.getElementById('qtyInput').value = 1;
@@ -257,5 +275,7 @@ async function submitTake() {{
 }}
 
 loadItems();
+setInterval(() => {{ if (!document.hidden) loadItems(); }}, 30000);
+window.addEventListener('focus',loadItems);
 </script>
 </body></html>"""

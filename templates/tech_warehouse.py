@@ -29,7 +29,12 @@ def render_tech_warehouse_page(
     theme_js: str,
     drawer_css: str,
     drawer_js: str,
+    count_date: str = "",
 ) -> str:
+    from templates.inventory import PANEL
+    inventory_ui = PANEL.replace("ALLOW_DELETE", "true" if can_delete else "false") if can_edit or can_delete else ""
+    inventory_btn = '<button class="btn btn-primary" onclick="openCount()">Инвентаризация</button>' if can_edit else ""
+    stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)}</div>' if count_date and tab=="moves" else ""
     datalist_opts = "".join(f'<option value="{_esc(n)}">' for n in item_names)
 
     # Таблица остатков с выпадающей строкой прихода/расхода по стрелочке справа
@@ -41,12 +46,10 @@ def render_tech_warehouse_page(
         r_cat = _esc(row["category"])
         r_unit = _esc(row["unit"])
 
-        arrow_td = (
-            f'<td style="text-align:right;width:44px;">'
-            f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>'
-            f'</td>'
-            if can_edit else ""
-        )
+        arrow = f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>' if can_edit else ""
+        cross = (f'<button class="row-del" title="Удалить наименование" data-name="{r_name}" data-cat="{r_cat}" '
+                 f'data-unit="{r_unit}" onclick="removeStock(this,{row["ref"]},{bal},{row["moves"]})">✕</button>') if can_delete else ""
+        arrow_td = f'<td style="text-align:right;white-space:nowrap">{arrow} {cross}</td>' if can_edit or can_delete else ""
 
         stock_rows += f"""
         <tr>
@@ -81,17 +84,19 @@ def render_tech_warehouse_page(
         </tr>"""
 
     if not stock_rows:
-        colspan = 7 if can_edit else 6
+        colspan = 7 if can_edit or can_delete else 6
         stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет данных. Нажми «📥 Импорт Excel» сверху или кнопку «+» снизу.</td></tr>'
 
     # Таблица истории движений
     move_rows = ""
     for m in moves:
         badge = '<span class="chip badge-in">Приход</span>' if m["operation"] == "in" else '<span class="chip badge-out">Расход</span>'
+        if m["archived"]:
+            badge += ' <small>Архив</small>'
         del_btn = (
             f'<form action="/uchet/tech-warehouse/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
             f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
-            if can_delete else ""
+            if can_delete and not m["archived"] and not m["adjustment"] else ""
         )
         move_rows += f"""
         <tr>
@@ -115,7 +120,7 @@ def render_tech_warehouse_page(
       <form action="/uchet/tech-warehouse/import" method="post" enctype="multipart/form-data" class="inline-form">
         <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
         <label class="check-label">
-          <input type="checkbox" name="clear_existing" value="1">
+          <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked)this.checked=confirm(&quot;Архивировать все текущие позиции при импорте?&quot;)">
           Очистить старые данные перед загрузкой
         </label>
         <button type="submit" class="btn btn-primary">Загрузить в базу</button>
@@ -183,7 +188,7 @@ def render_tech_warehouse_page(
     </div>""" if can_edit else ""
 
     if tab == "stock":
-        th_action = '<th style="width:44px;"></th>' if can_edit else ""
+        th_action = '<th style="width:90px;"></th>' if can_edit or can_delete else ""
         table_html = f"""
         <table>
           <thead>
@@ -287,7 +292,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       <h1>Склад ТЭЧ</h1>
       <div class="status">{status_html}</div>
     </div>
-    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}</div>
+    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}</div>
   </div>
 
   <div class="bento-grid">
@@ -310,6 +315,7 @@ tbody tr:last-child td{{border-bottom:none;}}
   </div>
 
   {import_box}
+  {stamp}
 
   <div class="panel">
     <div class="tabs">
@@ -334,6 +340,7 @@ tbody tr:last-child td{{border-bottom:none;}}
 </div>
 
 {fab_and_modal}
+{inventory_ui}
 {drawer_html}
 
 <script>

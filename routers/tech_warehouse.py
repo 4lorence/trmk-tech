@@ -1,5 +1,7 @@
 """Склад ТЭЧ: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
+from fastapi import HTTPException
+from inventory import stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -19,30 +21,6 @@ router = APIRouter(tags=["tech_warehouse"])
 SKIP_SHEETS = {"Лист1"}
 
 
-def _ensure_table(db: sqlite3.Connection) -> None:
-    db.execute("""
-        CREATE TABLE IF NOT EXISTS tech_warehouse_moves (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            category TEXT NOT NULL,
-            month_label TEXT NOT NULL DEFAULT 'Ручной ввод',
-            name TEXT NOT NULL,
-            invoice TEXT DEFAULT '',
-            serial_number TEXT DEFAULT '',
-            unit TEXT DEFAULT 'шт.',
-            qty REAL NOT NULL,
-            operation TEXT NOT NULL DEFAULT 'in',
-            comment TEXT DEFAULT '',
-            user_name TEXT DEFAULT '',
-            created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
-        )
-    """)
-    try:
-        db.execute("ALTER TABLE tech_warehouse_moves ADD COLUMN user_name TEXT DEFAULT ''")
-    except sqlite3.OperationalError:
-        pass
-    db.commit()
-
-
 def _audit(db: sqlite3.Connection, entity_id, action: str, user, details: str) -> None:
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     db.execute(
@@ -54,16 +32,7 @@ def _audit(db: sqlite3.Connection, entity_id, action: str, user, details: str) -
 
 @router.get("/api/export/tech-warehouse")
 def export_tech_warehouse(db: sqlite3.Connection = Depends(get_db)):
-    _ensure_table(db)
-    rows = db.execute("""
-        SELECT name, category, unit,
-            ROUND(SUM(CASE WHEN operation = 'in' THEN qty ELSE 0 END), 2) AS total_in,
-            ROUND(SUM(CASE WHEN operation = 'out' THEN qty ELSE 0 END), 2) AS total_out,
-            ROUND(SUM(CASE WHEN operation = 'in' THEN qty ELSE -qty END), 2) AS balance
-        FROM tech_warehouse_moves
-        GROUP BY name, category, unit
-        ORDER BY category, name COLLATE NOCASE ASC
-    """).fetchall()
+    rows = stock_rows(db)
 
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -100,7 +69,6 @@ def tech_warehouse_page(
     if not user or not user_can(user, "menu.tech_warehouse"):
         return RedirectResponse(url="/registry" if user else "/login", status_code=303)
 
-    _ensure_table(db)
     can_edit = bool(user["role"] == "admin" or user_can(user, "tech_warehouse.edit"))
     can_delete = bool(user["role"] == "admin" or user_can(user, "tech_warehouse.delete"))
     status_html = (
@@ -120,27 +88,19 @@ def tech_warehouse_page(
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
-    stock = db.execute(f"""
-        SELECT name, category, unit,
-            ROUND(SUM(CASE WHEN operation = 'in' THEN qty ELSE 0 END), 2) AS total_in,
-            ROUND(SUM(CASE WHEN operation = 'out' THEN qty ELSE 0 END), 2) AS total_out,
-            ROUND(SUM(CASE WHEN operation = 'in' THEN qty ELSE -qty END), 2) AS balance
-        FROM tech_warehouse_moves {where_sql}
-        GROUP BY name, category, unit
-        ORDER BY name COLLATE NOCASE ASC
-    """, params).fetchall()
+    db.execute("BEGIN")
+    stock = stock_rows(db, category, q)
 
     moves = db.execute(f"""
         SELECT * FROM tech_warehouse_moves {where_sql}
         ORDER BY id DESC LIMIT 250
     """, params).fetchall()
 
-    item_names = [
-        r["name"]
-        for r in db.execute("SELECT DISTINCT name FROM tech_warehouse_moves ORDER BY name COLLATE NOCASE ASC").fetchall()
-    ]
+    item_names = sorted({r[0] for r in db.execute(
+        "SELECT DISTINCT name FROM tech_warehouse_moves WHERE archived=0")}, key=sort_key)
 
     html = render_tech_warehouse_page(
+        count_date=last_count(db),
         stock=stock,
         moves=moves,
         item_names=item_names,
@@ -160,6 +120,7 @@ def tech_warehouse_page(
         drawer_css=DRAWER_CSS,
         drawer_js=DRAWER_JS,
     )
+    db.commit()  # Освобождаем чтение до записи visit_log в middleware.
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
 
 
@@ -180,11 +141,15 @@ def add_tech_move(
     if not user or not (user["role"] == "admin" or user_can(user, "tech_warehouse.edit")):
         return RedirectResponse(url="/uchet/tech-warehouse", status_code=303)
 
-    _ensure_table(db)
     op = operation if operation in ("in", "out") else "in"
     clean_name = name.strip()
     clean_unit = unit.strip() or "шт."
-    clean_qty = abs(qty)
+    clean_qty = amount(qty)
+    if not clean_name or not clean_qty or category not in ("основной", "31.40"):
+        raise HTTPException(422, "Проверьте название, раздел и количество")
+    db.execute("BEGIN IMMEDIATE")
+    if op == "out":
+        require_balance(db, clean_name, category, clean_unit, clean_qty)
     clean_comment = comment.strip()
 
     cur = db.cursor()
@@ -208,8 +173,9 @@ def add_tech_move(
 def delete_tech_move(move_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = get_session_user(request, db)
     if user and (user["role"] == "admin" or user_can(user, "tech_warehouse.delete")):
+        db.execute("BEGIN IMMEDIATE")
         old = db.execute("SELECT * FROM tech_warehouse_moves WHERE id = ?", (move_id,)).fetchone()
-        if old:
+        if old and not old['archived'] and not old['adjustment']:
             db.execute("DELETE FROM tech_warehouse_moves WHERE id = ?", (move_id,))
             op_label = "Приход" if old["operation"] == "in" else "Расход"
             _audit(db, move_id, "delete", user, f"Удалена запись ({op_label}): {old['name']} {old['qty']:g} {old['unit']}")
@@ -228,12 +194,13 @@ async def import_tech_excel(
     if not user or not (user["role"] == "admin" or user_can(user, "tech_warehouse.edit")):
         return RedirectResponse(url="/uchet/tech-warehouse", status_code=303)
 
-    _ensure_table(db)
     content = await file.read()
     wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
 
     if clear_existing == "1":
-        db.execute("DELETE FROM tech_warehouse_moves")
+        if not user_can(user, "tech_warehouse.delete"):
+            raise HTTPException(403,"Нет права на очистку склада")
+        db.execute("UPDATE tech_warehouse_moves SET archived=1 WHERE archived=0")
 
     imported_count = 0
     for sheet_name in wb.sheetnames:
@@ -264,7 +231,21 @@ async def import_tech_excel(
             ))
             imported_count += 1
 
+    if not imported_count:
+        db.rollback()
+        raise HTTPException(422, "Нет строк для импорта. Склад не изменён.")
     clr_txt = " (с очисткой старых)" if clear_existing == "1" else ""
     _audit(db, None, "create", user, f"Импорт Excel «{file.filename}»: {imported_count} строк{clr_txt}")
     db.commit()
     return RedirectResponse(url="/uchet/tech-warehouse", status_code=303)
+
+
+@router.post("/uchet/tech-warehouse/inventory")
+def inventory_action(request: Request, data: dict, db: sqlite3.Connection = Depends(get_db)):
+    user = get_session_user(request, db)
+    required = "tech_warehouse.delete" if data.get("op") == "remove" else "tech_warehouse.edit"
+    if not user_can(user, "menu.tech_warehouse") or not user_can(user, required):
+        raise HTTPException(403, "Недостаточно прав")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        return process(db, user, data, user_can(user,"tech_warehouse.delete"), _audit)

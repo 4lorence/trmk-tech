@@ -113,7 +113,7 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
     # 2.5 Склад ТЭЧ
     if user_can(user, "menu.tech_warehouse"):
         rows = db.execute(
-            "SELECT DISTINCT name, category FROM tech_warehouse_moves WHERE LOWER(name) LIKE ? LIMIT 3",
+            "SELECT DISTINCT name, category FROM tech_warehouse_moves WHERE archived=0 AND LOWER(name) LIKE ? LIMIT 3",
             (f"%{q}%",),
         ).fetchall()
         for r in rows:
