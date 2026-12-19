@@ -41,37 +41,54 @@ function initThemeLabel(){
 
 // Боковое меню
 function toggleDrawer(){
-    document.body.classList.toggle('drawer-open');
+  const visible = document.body.classList.toggle('drawer-open');
+  document.querySelectorAll('[aria-controls="drawer"]').forEach(button => {
+    button.setAttribute('aria-expanded', String(visible));
+  });
+  if (visible) document.querySelector('.drawer-close')?.focus();
 }
 
 // ГЛОБАЛЬНЫЙ ПОИСК
-let searchTimeout = null;
+let globalSearchTimer, searchTrigger;
+let searchVersion = 0;
+const searchHint = '<div class="search-hint">Введите хотя бы 2 символа для поиска</div>';
 
 function openSearch() {
   const modal = document.getElementById('searchModal');
-  if (!modal) return;
+  if (!modal || modal.classList.contains('show')) return;
+  searchTrigger = document.activeElement;
+  if (document.body.classList.contains('drawer-open')) {
+    toggleDrawer();
+    searchTrigger = document.querySelector('.header .burger');
+  }
   modal.classList.add('show');
   const input = document.getElementById('globalSearchInput');
   input.value = '';
-  document.getElementById('searchResults').innerHTML = '';
-  setTimeout(() => input.focus(), 50);
+  document.getElementById('searchResults').innerHTML = searchHint;
+  input.focus();
 }
 
 function closeSearch() {
   const modal = document.getElementById('searchModal');
-  if (modal) modal.classList.remove('show');
+  if (!modal?.classList.contains('show')) return;
+  clearTimeout(globalSearchTimer);
+  searchVersion++;
+  modal.classList.remove('show');
+  searchTrigger?.focus();
 }
 
-async function performSearch(val) {
+async function performSearch(val, version) {
   const resultsDiv = document.getElementById('searchResults');
   if (val.length < 2) {
-    resultsDiv.innerHTML = '';
+    resultsDiv.innerHTML = searchHint;
     return;
   }
 
   try {
     const r = await fetch(`/api/global_search?q=${encodeURIComponent(val)}`);
+    if (!r.ok) throw new Error();
     const data = await r.json();
+    if (version !== searchVersion) return;
 
     if (data.length === 0) {
       resultsDiv.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Ничего не найдено</div>`;
@@ -81,12 +98,12 @@ async function performSearch(val) {
     let html = '';
     data.forEach(item => {
       html += `
-        <a href="${item.link}" class="search-result-item" onclick="closeSearch()">
+        <a href="${esc(item.link)}" class="search-result-item" onclick="closeSearch()">
           <div style="display:flex;align-items:center;gap:12px">
             <div style="font-size:18px">${item.icon}</div>
             <div>
               <div style="font-size:14px;font-weight:500;color:var(--text-primary)">${esc(item.title)}</div>
-              <div style="font-size:11px;color:var(--text-muted)">${item.type}</div>
+              <div style="font-size:11px;color:var(--text-muted)">${esc(item.type)}</div>
             </div>
           </div>
           <div style="color:var(--text-muted);font-size:12px">↵</div>
@@ -94,7 +111,11 @@ async function performSearch(val) {
       `;
     });
     resultsDiv.innerHTML = html;
-  } catch(e) {}
+  } catch(e) {
+    if (version === searchVersion) {
+      resultsDiv.innerHTML = '<div class="search-hint">Поиск временно недоступен. Попробуйте ещё раз.</div>';
+    }
+  }
 }
 
 // Глобальные обработчики
@@ -102,7 +123,7 @@ document.addEventListener('DOMContentLoaded', initThemeLabel);
 
 document.addEventListener('keydown', e => {
   // Открытие поиска по Ctrl+K или Cmd+K
-  if ((e.ctrlKey || e.metaKey) && e.key === 'k') {
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && document.querySelector('#drawer button[onclick="openSearch()"], .find-all') && !document.querySelector('.modal-overlay.show')) {
     e.preventDefault();
     openSearch();
   }
@@ -111,18 +132,29 @@ document.addEventListener('keydown', e => {
     if (document.body.classList.contains('drawer-open')) toggleDrawer();
     closeSearch();
   }
-  // Переход по Enter в поиске
-  if (e.key === 'Enter' && document.getElementById('searchModal')?.classList.contains('show')) {
-    const firstResult = document.querySelector('.search-result-item');
-    if (firstResult) {
-      window.location.href = firstResult.getAttribute('href');
-    }
+  if (e.target.id !== 'globalSearchInput') return;
+  const items = Array.from(document.querySelectorAll('#searchResults a'));
+  if (!items.length) return;
+  const index = items.findIndex(el => el.classList.contains('chosen'));
+  if (e.key === 'Enter') {
+    e.preventDefault();
+    items[Math.max(index, 0)].click();
+  } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
+    e.preventDefault();
+    const next = e.key === 'ArrowDown' ? (index + 1) % items.length :
+        (index <= 0 ? items.length - 1 : index - 1);
+    items[index]?.classList.remove('chosen');
+    items[next].classList.add('chosen');
+    items[next].scrollIntoView({block: 'nearest'});
   }
 });
 
 document.addEventListener('input', e => {
-  if (e.target.id === 'globalSearchInput') {
-    clearTimeout(searchTimeout);
-    searchTimeout = setTimeout(() => performSearch(e.target.value.trim()), 300);
-  }
+  if (e.target.id !== 'globalSearchInput') return;
+  clearTimeout(globalSearchTimer);
+  const version = ++searchVersion;
+  const value = e.target.value.trim();
+  document.getElementById('searchResults').innerHTML = value.length < 2 ?
+      searchHint : '<div class="search-hint">Идёт поиск…</div>';
+  if (value.length >= 2) globalSearchTimer = setTimeout(() => performSearch(value, version), 250);
 });

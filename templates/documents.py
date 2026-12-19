@@ -278,7 +278,7 @@ async function renderTable(schema, container) {
   
   let html = `<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:16px;flex-wrap:wrap;gap:8px">
     <h2 style="font-size:16px;font-weight:600">${esc(schema.title)}</h2>
-    <div style="display:flex;gap:8px">
+    <div style="display:flex;gap:8px;flex-wrap:wrap">
       ${CAN_EDIT ? `<button class="btn btn-ghost" onclick="openSchemaModal()">⚙️ Настроить столбцы</button>` : ''}
       ${CAN_EDIT ? `<button class="btn btn-primary" onclick="addRow()">➕ Добавить строку</button>` : ''}
     </div>

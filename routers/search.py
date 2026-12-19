@@ -1,5 +1,6 @@
 """Глобальный поиск по сайту."""
 import sqlite3
+from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
@@ -97,23 +98,25 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
 
     results = []
     
+    # SQLite LOWER по умолчанию не меняет регистр русских букв.
+    db.create_function("search_lower", 1, lambda value: str(value or "").lower())
     # 1. Закупки
     if user_can(user, "menu.registry"):
-        rows = db.execute("SELECT id, title, status FROM items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (LOWER(title) LIKE ? OR LOWER(COALESCE(comment,'')) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        rows = db.execute("SELECT id, title, status FROM items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (search_lower(title) LIKE ? OR search_lower(COALESCE(comment,'')) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
         for r in rows:
             results.append({"type": "Реестр закупок", "icon": "📋", "title": r["title"], "link": f"/registry#item-{r['id']}"})
 
     # 2. Склад
     if user_can(user, "menu.warehouse"):
-        rows = db.execute("SELECT id, sheet, name, extra FROM warehouse_items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (LOWER(name) LIKE ? OR LOWER(extra) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        rows = db.execute("SELECT id, sheet, name, extra FROM warehouse_items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (search_lower(name) LIKE ? OR search_lower(extra) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
         for r in rows:
             title = f"{r['name']} ({r['extra']})" if r['extra'] else r['name']
-            results.append({"type": "Склад", "icon": "📦", "title": title, "link": f"/uchet/warehouse?sheet={r['sheet']}#wh-{r['id']}"})
+            results.append({"type": "Склад", "icon": "📦", "title": title, "link": f"/uchet/warehouse?sheet={quote(str(r['sheet']), safe='')}#wh-{r['id']}"})
 
     # 2.5 Склад ТЭЧ
     if user_can(user, "menu.tech_warehouse"):
         rows = db.execute(
-            "SELECT DISTINCT name, category FROM tech_warehouse_moves WHERE archived=0 AND LOWER(name) LIKE ? LIMIT 3",
+            "SELECT DISTINCT name, category FROM tech_warehouse_moves WHERE archived=0 AND search_lower(name) LIKE ? LIMIT 3",
             (f"%{q}%",),
         ).fetchall()
         for r in rows:
@@ -121,18 +124,18 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
                 "type": f"Склад ТЭЧ ({r['category']})",
                 "icon": "🛠️",
                 "title": r["name"],
-                "link": f"/uchet/tech-warehouse?q={r['name']}",
+                "link": f"/uchet/tech-warehouse?q={quote(r['name'], safe='')}",
             })
 
     # 3. АКБ
     if user_can(user, "menu.akb"):
-        rows = db.execute("SELECT id, capacity, chemistry FROM batteries WHERE (is_deleted=0 OR is_deleted IS NULL) AND (CAST(capacity AS TEXT) LIKE ? OR LOWER(chemistry) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
+        rows = db.execute("SELECT id, capacity, chemistry FROM batteries WHERE (is_deleted=0 OR is_deleted IS NULL) AND (CAST(capacity AS TEXT) LIKE ? OR search_lower(chemistry) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
         for r in rows:
             results.append({"type": "АКБ", "icon": "🔋", "title": f"АКБ {r['capacity']} {r['chemistry']}", "link": f"/uchet/akb#bat-{r['id']}"})
 
     # 4. Задачи
     if user_can(user, "menu.tasks"):
-        rows = db.execute("SELECT id, title FROM tasks WHERE assigned_to = ? AND LOWER(title) LIKE ? LIMIT 3", (user["username"], f"%{q}%")).fetchall()
+        rows = db.execute("SELECT id, title FROM tasks WHERE assigned_to = ? AND search_lower(title) LIKE ? LIMIT 3", (user["username"], f"%{q}%")).fetchall()
         for r in rows:
             results.append({"type": "Мои задачи", "icon": "✅", "title": r["title"], "link": "/tasks"})
 

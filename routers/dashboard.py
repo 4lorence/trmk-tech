@@ -1,78 +1,79 @@
-"""Главный экран: Дашборд."""
+"""Главная страница с обзором доступных разделов."""
 import sqlite3
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
+from inventory import current_count, last_count
 from security import get_session_user, user_can
-from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
-from templates.dashboard import DASHBOARD_HTML
-from utils import _esc
+from templates.dashboard import chart, dashboard, metric, render_audit
+from templates.shared import inject_pwa
 
 router = APIRouter()
+
 
 @router.get("/", response_class=HTMLResponse)
 def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = get_session_user(request, db)
-    
     if not user:
         return RedirectResponse(url="/registry", status_code=303)
 
-    pending_items = db.execute("SELECT COUNT(*) FROM items WHERE status = 'active' AND (is_deleted=0 OR is_deleted IS NULL)").fetchone()[0]
-    low_warehouse = db.execute("SELECT COUNT(*) FROM warehouse_items WHERE stock_qty < 10 AND (is_deleted=0 OR is_deleted IS NULL)").fetchone()[0]
-    low_batteries = db.execute("SELECT COUNT(*) FROM batteries WHERE quantity < 10 AND (is_deleted=0 OR is_deleted IS NULL)").fetchone()[0]
-    
-    recent_audit = db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 10").fetchall()
+    cards = charts = ""
+    if user_can(user, "menu.registry"):
+        items = dict(db.execute("""
+            SELECT status, COUNT(*) FROM items
+            WHERE is_deleted=0 OR is_deleted IS NULL GROUP BY status
+        """))
+        pending = items.get("active", 0)
+        cards += metric("Закупки", pending, "В ожидании", "/registry", "registry", "blue")
+        charts += chart("Заявки на закупку", "/registry", {
+            "В ожидании": pending,
+            "В архиве": items.get("archived", 0),
+            "Куплено": items.get("purchased", 0),
+        })
 
-    # Данные для графиков
-    items_stats = db.execute("SELECT status, COUNT(*) as c FROM items WHERE is_deleted=0 OR is_deleted IS NULL GROUP BY status").fetchall()
-    item_counts = {'active': 0, 'purchased': 0, 'archived': 0}
-    for row in items_stats: 
-        if row['status'] in item_counts:
-            item_counts[row['status']] = row['c']
+    if user_can(user, "menu.tech_warehouse"):
+        count = db.execute("""
+            SELECT COUNT(*) FROM (
+                SELECT 1 FROM tech_warehouse_moves
+                WHERE archived=0 GROUP BY name, category, unit
+            )
+        """).fetchone()[0]
+        stamp = last_count(db)
+        detail = "Сверка " + stamp[:10] if stamp else "Позиций на учёте"
+        if current_count(db):
+            detail = "Идёт инвентаризация"
+        cards += metric("Склад ТЭЧ", count, detail, "/uchet/tech-warehouse", "warehouse", "mint")
 
-    tasks_stats = db.execute("SELECT status, COUNT(*) as c FROM tasks WHERE assigned_to = ? GROUP BY status", (user['username'],)).fetchall()
-    task_counts = {'todo': 0, 'progress': 0, 'done': 0}
-    for row in tasks_stats: 
-        if row['status'] in task_counts:
-            task_counts[row['status']] = row['c']
+    if user_can(user, "menu.warehouse"):
+        low = db.execute("""
+            SELECT COUNT(*) FROM warehouse_items
+            WHERE stock_qty < 10 AND (is_deleted=0 OR is_deleted IS NULL)
+        """).fetchone()[0]
+        cards += metric("Склад", low, "Позиций менее 10 шт.", "/uchet/warehouse", "warehouse", "gold")
 
-    if user["role"] == "admin":
-        status_html = '<span class="dot admin"></span><span>Режим администратора</span>'
-    else:
-        status_html = f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
+    if user_can(user, "menu.akb"):
+        low = db.execute("""
+            SELECT COUNT(*) FROM batteries
+            WHERE quantity < 10 AND (is_deleted=0 OR is_deleted IS NULL)
+        """).fetchone()[0]
+        cards += metric("АКБ", low, "Типов менее 10 шт.", "/uchet/akb", "akb", "rose")
 
-    html = (
-        DASHBOARD_HTML
-        .replace("__THEME_INIT__", THEME_INIT_SCRIPT)
-        .replace("__THEME_JS__", THEME_JS)
-        .replace("__DRAWER_CSS__", DRAWER_CSS)
-        .replace("__DRAWER_HTML__", build_drawer(user, "dashboard"))
-        .replace("__DRAWER_JS__", DRAWER_JS)
-        .replace("__STATUS_HTML__", status_html)
-        .replace("__PENDING_ITEMS__", str(pending_items))
-        .replace("__LOW_WAREHOUSE__", str(low_warehouse))
-        .replace("__LOW_BATTERIES__", str(low_batteries))
-        .replace("__RECENT_AUDIT__", render_audit(recent_audit))
-        # Передаем данные для графиков
-        .replace("__CHART_ITEMS__", f"[{item_counts['active']}, {item_counts['purchased']}, {item_counts['archived']}]")
-        .replace("__CHART_TASKS__", f"[{task_counts['todo']}, {task_counts['progress']}, {task_counts['done']}]")
-    )
+    if user_can(user, "menu.tasks"):
+        tasks = dict(db.execute("""
+            SELECT status, COUNT(*) FROM tasks WHERE assigned_to = ? GROUP BY status
+        """, (user["username"],)))
+        charts += chart("Мои задачи", "/tasks", {
+            "К выполнению": tasks.get("todo", 0),
+            "В работе": tasks.get("progress", 0),
+            "Выполнено": tasks.get("done", 0),
+        })
+
+    recent = db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 10").fetchall()
+    day = datetime.now()
+    months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
+    date = f"{day.day} {months[day.month - 1]} {day.year}"
+    html = dashboard(user, cards, charts, render_audit(recent), date)
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
-
-def render_audit(rows):
-    if not rows: return '<div style="color:var(--text-muted);padding:10px">Нет недавних действий</div>'
-    html = ""
-    for r in rows:
-        uname = _esc(r["user_name"] or "—")
-        details = _esc(r["details"] or "")
-        dt = _esc(r["created_at"] or "")
-        html += f"""
-        <div style="padding:10px;border-bottom:1px solid var(--border-color);display:flex;flex-direction:column;gap:4px;">
-            <div style="display:flex;justify-content:space-between;font-size:11px;color:var(--text-muted)">
-                <span>👤 {uname}</span>
-                <span>{dt}</span>
-            </div>
-            <div style="font-size:13px;color:var(--text-primary)">{details}</div>
-        </div>"""
-    return html
