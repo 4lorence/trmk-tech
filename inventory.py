@@ -43,18 +43,30 @@ def sort_key(name):
     )
 
 
+def prepare_search(db):
+    db.create_function("tech_fold", 1, lambda s: (s or "").casefold().replace("ё", "е"))
+
+
+MATCH = " OR ".join(
+    f"instr(tech_fold({field}),tech_fold(?))>0"
+    for field in ("name", "invoice", "serial_number", "comment")
+)
+
+
 def stock_rows(db, category="all", q=""):
+    prepare_search(db)
+    having = f" HAVING MAX({MATCH})" if q.strip() else ""
     rows = db.execute(
-        """
+        f"""
         SELECT name, category, unit, MAX(id) AS ref, COUNT(*) AS moves,
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE 0 END),2) AS total_in,
             ROUND(SUM(CASE WHEN operation='out' THEN qty ELSE 0 END),2) AS total_out,
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2) AS balance
         FROM tech_warehouse_moves WHERE archived=0 AND (?='all' OR category=?)
         GROUP BY name, category, unit
-        HAVING MAX(name LIKE ? OR invoice LIKE ? OR serial_number LIKE ? OR comment LIKE ?)
+        {having}
     """,
-        (category, category, *([f"%{q.strip()}%"] * 4)),
+        (category, category, *([q.strip()] * 4 if having else [])),
     )
     return sorted(map(dict, rows), key=lambda r: sort_key(r["name"]))
 
@@ -248,9 +260,11 @@ def process(db, user, data, can_delete, audit):
                 user,
                 prefix + before + describe(r),
             )
+        payload["author"] = user["username"]
         date = datetime.now().strftime("%d.%m.%Y %H:%M")
         db.execute(
-            "UPDATE tech_counts SET state='done',finished=? WHERE id=?", (date, num)
+            "UPDATE tech_counts SET state='done',finished=?,payload=? WHERE id=?",
+            (date, json.dumps(payload, ensure_ascii=False), num),
         )
         audit(db, num, "update", user, prefix + f"завершена, позиций {len(items)}")
         return {"finished": date}

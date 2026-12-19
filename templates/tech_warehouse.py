@@ -30,11 +30,17 @@ def render_tech_warehouse_page(
     drawer_css: str,
     drawer_js: str,
     count_date: str = "",
+    can_count: bool = False,
+    can_report: bool = False,
+    suggestions=(),
 ) -> str:
     from templates.inventory import PANEL
-    inventory_ui = PANEL.replace("ALLOW_DELETE", "true" if can_delete else "false") if can_edit or can_delete else ""
-    inventory_btn = '<button class="btn btn-primary" onclick="openCount()">Инвентаризация</button>' if can_edit else ""
-    stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)}</div>' if count_date and tab=="moves" else ""
+    from templates.stock_search import search_box
+    inventory_ui = PANEL.replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
+    inventory_btn = '<button class="btn btn-primary" onclick="openCount()">Инвентаризация</button>' if can_count else ""
+    reports_btn = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Ведомости</a>' if can_report and count_date else ""
+    latest = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Открыть ведомость</a>' if reports_btn else ""
+    stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)} {latest}</div>' if count_date and tab=="moves" else ""
     datalist_opts = "".join(f'<option value="{_esc(n)}">' for n in item_names)
 
     # Таблица остатков с выпадающей строкой прихода/расхода по стрелочке справа
@@ -292,7 +298,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       <h1>Склад ТЭЧ</h1>
       <div class="status">{status_html}</div>
     </div>
-    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}</div>
+    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}{reports_btn}</div>
   </div>
 
   <div class="bento-grid">
@@ -330,7 +336,7 @@ tbody tr:last-child td{{border-bottom:none;}}
     <form method="get" action="/uchet/tech-warehouse" class="search-row">
       <input type="hidden" name="category" value="{_esc(category)}">
       <input type="hidden" name="tab" value="{_esc(tab)}">
-      <input type="text" name="q" value="{_esc(q)}" placeholder="Поиск по наименованию, накладной, серийнику..." class="search">
+      {search_box(q, suggestions)}
       <button type="submit" class="btn btn-primary">Найти</button>
       {reset_btn}
     </form>
