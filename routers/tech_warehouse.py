@@ -116,8 +116,8 @@ def tech_warehouse_page(
         params.append(category)
     if q.strip():
         like = q.strip()
-        where_clauses.append(f"({MATCH})")
-        params.extend([like, like, like, like])
+        where_clauses.append(f"({MATCH} OR issue_id = ?)")
+        params.extend([like, like, like, like, like.removeprefix("№").strip()])
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
@@ -129,17 +129,33 @@ def tech_warehouse_page(
         position["note"] = notes.get(key(position),"")
     total = len(stock)
     if tab == "moves":
-        total = db.execute(f"SELECT COUNT(*) FROM tech_warehouse_moves {where_sql}", params).fetchone()[0]
+        # У одиночных движений отрицательный ключ, у выдач — общий номер.
+        total = db.execute(f"""
+            SELECT COUNT(DISTINCT COALESCE(issue_id, -id))
+            FROM tech_warehouse_moves {where_sql}
+        """, params).fetchone()[0]
     limit = max(total, 1) if size == "all" else int(size)
     pages = max(1, (total + limit - 1) // limit)
     page = max(1, min(page, pages))
     offset = (page - 1) * limit
     moves = []
     if tab == "moves":
-        moves = db.execute(f"""
-            SELECT * FROM tech_warehouse_moves {where_sql}
-            ORDER BY id DESC LIMIT ? OFFSET ?
-        """, [*params,limit,offset]).fetchall()
+        # Сначала отбираем операции, затем загружаем их целиком, даже при поиске по одной строке.
+        rows = db.execute(f"""
+            WITH selected AS (
+                SELECT COALESCE(issue_id, -id) AS group_id, MAX(id) AS latest
+                FROM tech_warehouse_moves {where_sql}
+                GROUP BY COALESCE(issue_id, -id)
+                ORDER BY latest DESC LIMIT ? OFFSET ?
+            )
+            SELECT m.*, s.group_id FROM selected s
+            JOIN tech_warehouse_moves m ON COALESCE(m.issue_id, -m.id)=s.group_id
+            ORDER BY s.latest DESC, m.id
+        """, [*params, limit, offset])
+        groups = {}
+        for row in rows:
+            groups.setdefault(row["group_id"], []).append(row)
+        moves = list(groups.values())
 
     item_names = sorted({r[0] for r in db.execute(
         "SELECT DISTINCT name FROM tech_warehouse_moves WHERE archived=0")}, key=sort_key)

@@ -1,4 +1,5 @@
 """Инициализация БД и фабрика подключений."""
+import re
 import sqlite3
 import os
 
@@ -6,6 +7,30 @@ from config import DB_NAME, ADMIN_PASSWORD, SEED_BATTERIES, SEED_WAREHOUSE
 from security import pwd_context
 
 os.makedirs("static/uploads", exist_ok=True)
+
+
+def migrate_kiosk_issues(c):
+    """Ранее номер общей выдачи сохранялся только в журнале."""
+    columns = {r[1] for r in c.execute("PRAGMA table_info(tech_warehouse_moves)")}
+    if "issue_id" in columns:
+        return
+    c.execute("SAVEPOINT kiosk_issues")
+    c.execute("ALTER TABLE tech_warehouse_moves ADD COLUMN issue_id INTEGER")
+    c.execute("ALTER TABLE tech_warehouse_moves ADD COLUMN issued_at TEXT")
+    logs = c.execute("""
+        SELECT entity_id, details, created_at FROM audit_log
+        WHERE entity_type='tech_warehouse' AND action='update'
+          AND details LIKE 'Киоск · Выдача №%'
+    """).fetchall()
+    for move_id, details, stamp in logs:
+        match = re.match(r"Киоск · Выдача №([1-9][0-9]*) · Получатель ", details)
+        if match and move_id and int(match[1]) <= move_id:
+            c.execute("""
+                UPDATE tech_warehouse_moves SET issue_id=?, issued_at=?
+                WHERE id=? AND operation='out' AND month_label='Киоск (планшет)'
+            """, (int(match[1]), stamp, move_id))
+    c.execute("CREATE INDEX idx_tech_issue ON tech_warehouse_moves(COALESCE(issue_id, -id))")
+    c.execute("RELEASE kiosk_issues")
 
 
 def init_db() -> None:
@@ -217,6 +242,8 @@ def init_db() -> None:
         try: c.execute("ALTER TABLE audit_log ADD COLUMN old_data TEXT")
         except sqlite3.OperationalError: pass
         c.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC)")
+
+        migrate_kiosk_issues(c)
 
         admin_hash = pwd_context.hash(ADMIN_PASSWORD)
         row = c.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
