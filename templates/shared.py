@@ -3,6 +3,16 @@ from utils import _esc
 from security import user_can
 
 ICONS = {
+    "unit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13H3ZM7 21V11h10v10M7 14h10M7 17h10"/></svg>',
+    "stats": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>',
+    "edit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z"/></svg>',
+    "arrow": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M6 18 18 6M6 6h12v12"/></svg>',
+    "bell": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9M10 21h4"/></svg>',
+    "plus": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M5 12h14"/></svg>',
+    "history": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2 7M3 4v7h6M12 7v5l3 2"/></svg>',
+    "download": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>',
+    "upload": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>',
+    "compact": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16M4 12h10M4 19h16m-2-10 3 3-3 3"/></svg>',
     "home": '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>',
     "search": '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>',
     "registry": '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><path d="M12 11h4"/><path d="M12 16h4"/><path d="M8 11h.01"/><path d="M8 16h.01"/></svg>',
@@ -199,7 +209,7 @@ body.view-mode .fab { display: none !important; }
 }
 """
 
-THEME_INIT_SCRIPT = "(function(){try{var t=localStorage.getItem('theme')||'dark';document.documentElement.setAttribute('data-theme',t);}catch(e){}})();"
+THEME_INIT_SCRIPT = "(function(){try{var t=localStorage.getItem('theme')||'dark';document.documentElement.dataset.theme=t==='auto'?(matchMedia('(prefers-color-scheme: light)').matches?'light':'dark'):t;}catch(e){}})();"
 THEME_JS = ""
 DRAWER_JS = ""
 
@@ -210,9 +220,10 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/static/icon.svg">
-<script>try { if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
-<link rel="stylesheet" href="/static/workspace.css?v=9">
-<script src="/static/js/app.js?v=7" defer></script>
+<script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
+<link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
+<link rel="stylesheet" href="/static/workspace.css?v=12">
+<script src="/static/js/app.js?v=12" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   if ('serviceWorker' in navigator) {
@@ -247,8 +258,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     is_auth = bool(current_user)
 
     if current_user:
-        if is_admin: btn = f'<a href="/logout" class="drawer-admin-btn logout">{ICONS["logout"]} Выйти</a>'
-        else: btn = f'<a href="/logout" class="drawer-admin-btn logout">{ICONS["logout"]} Выйти</a>'
+        btn = f'<a href="/logout" class="drawer-admin-btn logout">{ICONS["logout"]} <span>Выйти</span></a>'
     else: btn = '<a href="/login" class="drawer-admin-btn">Войти</a>'
 
     links = ""
@@ -256,8 +266,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         links += '<div class="drawer-group">Основное</div>'
         if user_can(current_user, "menu.dashboard"):
             links += f'<a href="/" class="drawer-link {"active" if active_page == "dashboard" else ""}"><span class="drawer-icon">{ICONS["home"]}</span><span>Главная</span></a>'
-        if user_can(current_user, "menu.registry"):
-            links += f'<button class="drawer-link" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
+        links += f'<button class="drawer-link" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
         links += '<div class="drawer-group">Учёт</div>'
     
     if not is_auth:
@@ -268,7 +277,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
 
     if is_auth:
         if user_can(current_user, "menu.warehouse"):
-            links += f'<a href="/uchet/warehouse" class="drawer-link {"active" if active_page == "warehouse" else ""}"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад</span></a>'
+            links += f'<a href="/uchet/warehouse" class="drawer-link {"active" if active_page == "warehouse" else ""}"><span class="drawer-icon">{ICONS["unit"]}</span><span>Склад</span></a>'
         if user_can(current_user, "menu.tech_warehouse"):
             links += f'<a href="/uchet/tech-warehouse" class="drawer-link {"active" if active_page == "tech_warehouse" else ""}"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад ТЭЧ</span></a>'
         if user_can(current_user, "menu.akb"):
@@ -285,11 +294,14 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         links += f'<a href="/admin" class="drawer-link {"active" if active_page == "admin" else ""}"><span class="drawer-icon">{ICONS["admin"]}</span><span>Админ-панель</span></a>'
 
     links += '<div class="drawer-divider"></div>'
-    links += f'<button class="drawer-theme-btn" onclick="toggleTheme()"><span class="drawer-icon">{ICONS["theme"]}</span><span id="themeLabel">Тёмная тема</span></button>'
+    links += f"""<button class="drawer-theme-btn" onclick="toggleTheme()" title="Сменить тему">
+        <span class="drawer-icon">{ICONS['theme']}</span><span id="themeLabel">Тёмная тема</span></button>
+        <button class="drawer-theme-btn rail-compact"><span class="drawer-icon">{ICONS['compact']}</span>
+        <span>Компактное меню</span></button>"""
 
     user_block = ""
     if current_user:
-        user_block = f'<div class="drawer-user-name"><b class="avatar">{_esc(current_user["username"][:1].upper())}</b> {_esc(current_user["username"])}</div>'
+        user_block = f'<div class="drawer-user-name"><b class="avatar">{_esc(current_user["username"][:1].upper())}</b> <span>{_esc(current_user["username"])}</span></div>'
 
     draw = f"""
     <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
@@ -315,7 +327,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         ("registry", "/registry", "registry", "Закупки"),
         ("tech_warehouse", "/uchet/tech-warehouse", "warehouse", "ТЭЧ"),
         ("tasks", "/tasks", "tasks", "Задачи"),
-        ("warehouse", "/uchet/warehouse", "warehouse", "Склад"),
+        ("warehouse", "/uchet/warehouse", "unit", "Склад"),
         ("akb", "/uchet/akb", "akb", "АКБ"),
         ("documents", "/documents", "documents", "Документы"),
         ("info", "/info", "info", "Знания"),

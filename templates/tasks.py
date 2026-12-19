@@ -1,13 +1,12 @@
 """Шаблон страницы Задачи."""
 
+from templates.shared import ICONS
+
 TASKS_HTML = r"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#09090b"><title>Задачи</title>
 <script>__THEME_INIT__</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
@@ -105,8 +104,8 @@ __DRAWER_CSS__
 
   <div>
     <div class="tabs">
-      <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">📋 Список задач</button>
-      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')" style="display:none">📊 Сводка по бойцам</button>
+      <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">""" + ICONS["tasks"] + r""" Список задач</button>
+      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')" style="display:none">""" + ICONS["stats"] + r""" Сводка по бойцам</button>
     </div>
     
     <div id="tab-tasks" class="tab-content active">
@@ -217,7 +216,7 @@ function renderTask(t) {
   
   let dueHtml = '';
   if (t.due_date) {
-    dueHtml = `<span style="${isOverdue ? 'color:var(--danger);font-weight:600' : ''}">📅 Срок: <strong>${esc(t.due_date)}</strong></span>`;
+    dueHtml = `<span style="${isOverdue ? 'color:var(--danger);font-weight:600' : ''}">Срок: <strong>${esc(t.due_date)}</strong></span>`;
   }
   
   let overdueBadge = isOverdue ? `<span class="badge-overdue">ПРОСРОЧЕНО</span>` : '';

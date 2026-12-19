@@ -1,11 +1,10 @@
+from templates.shared import ICONS
+
 MAIN_HTML = r"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#09090b"><title>Реестр закупок</title>
 <script>__THEME_INIT__</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
@@ -71,7 +70,7 @@ __DRAWER_CSS__
     <div class="filter-top">
       <input type="text" id="searchField" class="search" placeholder="Поиск…">
       <select id="personFilter" class="select" style="max-width:200px"><option value="">Все заказчики</option></select>
-      <button type="button" class="btn btn-ghost" onclick="exportExcel()" style="white-space:nowrap">📥 Excel</button>
+      <button type="button" class="btn btn-ghost" onclick="exportExcel()" style="white-space:nowrap">""" + ICONS["download"] + r""" Excel</button>
     </div>
     <div class="filter-tabs">
       <button class="filter-btn active" data-filter="all">Все</button>
@@ -375,7 +374,7 @@ function renderAll() {
       <td><div style="font-size:12px;color:var(--text-secondary)">${esc(it.created_by)}</div><div style="font-size:10px;color:var(--text-muted)">${esc(it.created_at)}</div></td>
       <td><div style="font-size:12px;color:var(--text-secondary);max-width:200px;overflow-wrap:anywhere">${it.comment ? esc(it.comment) : '—'}</div></td>
       ${(CAN_EDIT_ITEMS || CAN_DELETE_ITEMS) ? `<td style="text-align:right;white-space:nowrap">
-        ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px 8px;color:var(--text-secondary);border-color:transparent" title="Редактировать">✏️</button>` : ''}
+        ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px 8px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
         ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" onclick="deleteItem(${it.id})" style="padding:4px 8px;color:var(--danger);border-color:transparent">✕</button>` : ''}
       </td>` : ''}
     `; tbody.appendChild(tr);
@@ -396,7 +395,7 @@ function renderAll() {
         <div style="font-size:12px;color:var(--text-secondary)">${esc(it.created_by)} <span style="font-size:10px;color:var(--text-muted)">${esc(it.created_at)}</span></div>
         <div style="display:flex;gap:6px;align-items:center">
           ${statusOptions(it.id, it.status)}
-          ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px;color:var(--text-secondary);border-color:transparent" title="Редактировать">✏️</button>` : ''}
+          ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
           ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">✕</button>` : ''}
         </div>
       </div>

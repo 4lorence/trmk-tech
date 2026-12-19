@@ -42,6 +42,16 @@ def run():
     assert not any(word in page.text for word in ("TRMK", "Склад", "registry", "searchModal"))
     assert login(admin, "admin") == "/"
     assert login(employee, "Reader") == "/"
+    assert guest.get("/api/dashboard/status").status_code == 401
+    assert employee.get("/api/dashboard/status").json() == {"ok": True}
+    limited = employee.get("/").text
+    assert "Движения за 7 дней" in limited and "Склад ТЭЧ" in limited
+    assert all(hidden not in limited for hidden in (
+        "/uchet/warehouse", "/registry#new", "/tasks#new", "Приход ·", "Ведомости", "Первая инвентаризация"
+    ))
+    full = admin.get("/").text
+    assert all(link in full for link in ("/registry#new", "/tasks#new", "/uchet/warehouse#new",
+                                         "/uchet/tech-warehouse#new", "Первая инвентаризация"))
     assert employee.get("/registry").status_code == 403
     assert employee.get("/api/items").status_code == 403
     assert employee.get("/api/documents/schema").status_code == 403

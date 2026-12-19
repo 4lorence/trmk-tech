@@ -1,4 +1,5 @@
 """Страница учёта АКБ."""
+from templates.shared import ICONS
 from utils import _esc, _fmt_num
 
 def _chem_class(chem: str) -> str: return "chem-" + chem.lower()
@@ -97,9 +98,6 @@ AKB_HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#09090b"><title>АКБ на складе</title>
 <script>__THEME_INIT__</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
@@ -218,7 +216,7 @@ __DRAWER_CSS__
   </div>
 
   <details class="mobile-stats" open id="statsDetails">
-    <summary class="stats-summary"><span>📊 Статистика</span> <span>▼</span></summary>
+    <summary class="stats-summary"><span>""" + ICONS["stats"] + r""" Статистика</span> <span>▼</span></summary>
     <div class="bento-grid">
       <div class="bento-hero">
         <div class="bento-hero-label">Всего на складе</div>
@@ -231,7 +229,7 @@ __DRAWER_CSS__
   <div class="filters">
     <input type="text" id="searchField" class="search" placeholder="Поиск…">
     <button type="button" class="btn btn-ghost" onclick="toggleViewMode()" id="viewToggleBtn">👁 Просмотр</button>
-    <a href="/api/export/akb" class="btn btn-ghost">📥 Excel</a>
+    <a href="/api/export/akb" class="btn btn-ghost">""" + ICONS["download"] + r""" Excel</a>
   </div>
 
   __CATEGORY_PANELS__
