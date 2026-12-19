@@ -1,281 +1,290 @@
-"""Страница Киоск (/kiosk) для планшета на входе в склад ТЭЧ."""
+"""Сенсорный киоск выдачи со склада ТЭЧ."""
+from inventory import CATEGORIES
 from utils import _esc
 
 
 def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str:
-    user_btns = "".join(
-        f'<button type="button" class="user-chip" data-user="{_esc(u)}" onclick="selectUser(this)">👤 {_esc(u)}</button>'
-        for u in users_list
-    )
-    if not user_btns:
-        user_btns = '<div style="color:var(--text-muted);font-size:14px;">Нет пользователей. Добавьте бойцов в админ-панели.</div>'
-
+    users = "".join(
+        f'<button type="button" class="user-chip" aria-pressed="false" data-user="{_esc(u)}">{_esc(u)}</button>'
+        for u in sorted(users_list, key=str.casefold)
+    ) or "<small>Добавьте сотрудников в админ-панели.</small>"
+    sections = "".join(f'<option value="{c}">{c.capitalize()}</option>' for c in CATEGORIES)
     return f"""<!DOCTYPE html>
-<html lang="ru"><head>
-<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#09090b"><title>Киоск · Склад ТЭЧ</title>
-<script>{theme_init}</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
-<style>
-*{{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;}}
-body{{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 18px 40px;}}
-.wrap{{max-width:920px;margin:0 auto;display:flex;flex-direction:column;gap:18px;}}
-.kiosk-head{{display:flex;align-items:center;justify-content:space-between;padding:16px 20px;border-radius:var(--radius-lg);background:var(--surface-0);border:1px solid var(--border-color);}}
-.kiosk-title{{display:flex;align-items:center;gap:12px;}}
-.kiosk-logo{{width:44px;height:44px;border-radius:12px;background:var(--accent);color:#fff;display:flex;align-items:center;justify-content:center;font-size:22px;}}
-h1{{font-size:20px;font-weight:700;letter-spacing:-.02em;}}
-.sub{{font-size:13px;color:var(--text-secondary);margin-top:2px;}}
-.card{{background:var(--surface-0);border:1px solid var(--border-color);border-radius:var(--radius-lg);padding:20px;display:flex;flex-direction:column;gap:14px;}}
-.step-label{{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--text-muted);}}
-.search-big{{width:100%;padding:16px 18px;font-size:18px;border-radius:12px;border:1.5px solid var(--border-color);background:var(--bg-base);color:var(--text-primary);outline:none;font-family:inherit;}}
-.search-big:focus{{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-glow);}}
-.results-list{{display:flex;flex-direction:column;gap:8px;max-height:260px;overflow-y:auto;}}
-.item-row{{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:12px;background:var(--surface-1);border:1.5px solid transparent;cursor:pointer;text-align:left;width:100%;color:var(--text-primary);transition:.15s;}}
-.item-row:hover{{background:var(--surface-2);}}
-.item-row.selected{{border-color:var(--accent);background:rgba(99,102,241,0.12);}}
-.item-name{{font-size:16px;font-weight:600;}}
-.item-meta{{font-size:12px;color:var(--text-secondary);margin-top:2px;}}
-.item-bal{{font-family:var(--font-mono);font-size:16px;font-weight:700;white-space:nowrap;padding:6px 10px;border-radius:8px;background:var(--surface-0);border:1px solid var(--border-color);}}
-.selected-box{{display:none;align-items:center;justify-content:space-between;gap:12px;padding:14px 16px;border-radius:12px;background:rgba(99,102,241,0.12);border:1.5px solid var(--accent);}}
-.selected-box.show{{display:flex;}}
-.users-grid{{display:flex;flex-wrap:wrap;gap:10px;}}
-.user-chip{{padding:13px 18px;border-radius:12px;border:1.5px solid var(--border-color);background:var(--surface-1);color:var(--text-primary);font-size:15px;font-weight:600;cursor:pointer;transition:.15s;font-family:inherit;}}
-.user-chip:hover{{background:var(--surface-2);}}
-.user-chip.active{{background:var(--accent);border-color:var(--accent);color:#fff;box-shadow:0 4px 14px -2px var(--accent-glow);}}
-.qty-bar{{display:flex;align-items:center;gap:12px;flex-wrap:wrap;}}
-.qty-btn{{width:56px;height:56px;border-radius:14px;border:1.5px solid var(--border-color);background:var(--surface-1);color:var(--text-primary);font-size:26px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;}}
-.qty-btn:active{{transform:scale(0.95);background:var(--surface-2);}}
-.qty-val{{width:100px;height:56px;text-align:center;font-size:24px;font-weight:700;font-family:var(--font-mono);border-radius:14px;border:1.5px solid var(--border-color);background:var(--bg-base);color:var(--text-primary);outline:none;}}
-.quick-qty{{display:flex;gap:8px;margin-left:auto;flex-wrap:wrap;}}
-.q-chip{{padding:10px 16px;border-radius:10px;border:1px solid var(--border-color);background:var(--surface-1);color:var(--text-secondary);font-size:15px;font-weight:600;font-family:var(--font-mono);cursor:pointer;}}
-.q-chip:active{{background:var(--surface-2);color:var(--text-primary);}}
-.submit-big{{width:100%;padding:20px;border-radius:14px;border:none;background:linear-gradient(135deg,var(--accent),#8b5cf6);color:#fff;font-size:19px;font-weight:700;cursor:pointer;font-family:inherit;box-shadow:0 8px 24px -4px var(--accent-glow);transition:.15s;}}
-.submit-big:disabled{{opacity:0.45;cursor:not-allowed;box-shadow:none;}}
-.submit-big:not(:disabled):active{{transform:scale(0.98);}}
-.banner{{position:fixed;top:20px;left:50%;transform:translateX(-50%) translateY(-100px);padding:16px 26px;border-radius:14px;font-size:16px;font-weight:600;z-index:300;transition:transform .3s ease;box-shadow:0 12px 32px rgba(0,0,0,0.5);}}
-.banner.show{{transform:translateX(-50%) translateY(0);}}
-.banner.ok{{background:#10b981;color:#fff;}}
-.banner.err{{background:#ef4444;color:#fff;}}
-{drawer_css}
-</style>
-</head>
-<body>
-<div id="banner" class="banner"></div>
-<div class="wrap">
-  <div class="kiosk-head">
-    <div class="kiosk-title">
-      <div class="kiosk-logo">📦</div>
-      <div>
-        <h1>Выдача со склада ТЭЧ</h1>
-        <div class="sub">Выберите позицию, кто берёт и количество</div><div class="sub" id="count-date"></div>
-      </div>
-    </div>
-    <button type="button" class="btn btn-ghost" onclick="toggleTheme()" style="padding:10px 14px;font-size:14px;">🌓 Тема</button>
-  </div>
-
-  <div class="card">
-    <div class="step-label">1. Что берёте? (поиск или сканер)</div>
-    <input type="text" id="searchInput" class="search-big" placeholder="Начните вводить название или отсканируйте код..." autocomplete="off" autofocus>
-    <div id="selectedBox" class="selected-box">
-      <div>
-        <div id="selName" class="item-name"></div>
-        <div id="selMeta" class="item-meta"></div>
-      </div>
-      <button type="button" class="btn btn-ghost" onclick="clearItem()">✕ Изменить</button>
-    </div>
-    <div id="resultsList" class="results-list"></div>
-  </div>
-
-  <div class="card">
-    <div class="step-label">2. Кто берёт?</div>
-    <div class="users-grid">{user_btns}</div>
-  </div>
-
-  <div class="card">
-    <div class="step-label">3. Сколько?</div>
-    <div class="qty-bar">
-      <button type="button" class="qty-btn" onclick="stepQty(-1)">−</button>
-      <input type="number" id="qtyInput" class="qty-val" value="1" min="0.01" step="1" inputmode="decimal">
-      <button type="button" class="qty-btn" onclick="stepQty(1)">+</button>
-      <div class="quick-qty">
-        <button type="button" class="q-chip" onclick="setQty(1)">1</button>
-        <button type="button" class="q-chip" onclick="setQty(2)">2</button>
-        <button type="button" class="q-chip" onclick="setQty(5)">5</button>
-        <button type="button" class="q-chip" onclick="setQty(10)">10</button>
-      </div>
-    </div>
-  </div>
-
-  <button type="button" id="submitBtn" class="submit-big" onclick="submitTake()" disabled>Забрал / Списать</button>
+<html lang="ru"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Выдача · Склад ТЭЧ</title>
+<script>{theme_init}</script><style>{drawer_css}{CSS}</style></head>
+<body><main>
+<header><div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13"/></svg></div>
+<div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
+<button id="theme" aria-label="Сменить тему">◐ Тема</button></header>
+<div id="activity" role="status" hidden></div>
+<div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
+<div id="banner" role="status" hidden></div>
+<div class="layout" id="workspace">
+<section class="catalog">
+<h2><span>1</span> Что берёте?</h2>
+<div id="picker">
+<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off">
+<div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
+<small id="matches" aria-live="polite"></small></div>
+<div id="resultsList">Загружаем остатки…</div>
 </div>
+<div id="selectedBox" hidden><div class="grow"><strong id="selName"></strong><small id="selMeta"></small></div>
+<button id="change">Изменить</button></div>
+</section>
+<div class="checkout">
+<section>
+<h2><span>2</span> Кто берёт?</h2>
+<input type="search" id="findUser" placeholder="Найти сотрудника" aria-label="Поиск сотрудника" autocomplete="off" {"hidden" if len(users_list)<=8 else ""}>
+<div class="users-grid">{users}</div><small id="noUsers" hidden>Совпадений нет</small>
+</section>
+<section>
+<h2><span>3</span> Сколько?</h2>
+<div class="qty"><button id="minus" aria-label="Уменьшить количество">−</button>
+<input type="number" id="qtyInput" aria-label="Количество" value="1" min="0.01" step="0.01" inputmode="decimal">
+<button id="plus" aria-label="Увеличить количество">+</button></div>
+<div class="quick">{"".join(f'<button data-qty="{n}">{n}</button>' for n in (1,2,5,10))}</div>
+<p id="remaining" aria-live="polite"></p>
+<button id="submitBtn" disabled>Списать</button>
+</section></div></div></main>
+<script>{JS}</script></body></html>"""
 
-<script>
-let allItems = [];
-let selectedItem = null;
-let selectedUser = "";
 
-function esc(s) {{ return String(s ?? '').replace(/[&<>"']/g, m => ({{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}}[m])); }}
-
-function showBanner(msg, ok=true) {{
-  const b = document.getElementById('banner');
-  b.textContent = msg;
-  b.className = 'banner show ' + (ok ? 'ok' : 'err');
-  clearTimeout(b.timer);
-  b.timer = setTimeout(() => b.classList.remove('show'), 2800);
-}}
-
-function toggleTheme() {{
-  const html = document.documentElement;
-  const next = (html.getAttribute('data-theme') || 'dark') === 'dark' ? 'light' : 'dark';
-  html.setAttribute('data-theme', next);
-  try {{ localStorage.setItem('theme', next); }} catch(e) {{}}
-}}
-
-async function loadItems() {{
-  try {{
-    const r = await fetch('/api/kiosk/items', {{ cache: 'no-store' }});
-    if (!r.ok) throw new Error();
-    const stamp = r.headers.get('X-Inventory-Date');
-    document.getElementById('count-date').textContent = stamp ? 'Последняя инвентаризация · ' + stamp : 'Инвентаризация ещё не проводилась';
-    allItems = await r.json();
-    renderList();
-  }} catch(e) {{
-    showBanner('Ошибка загрузки списка склада', false);
-  }}
-}}
-
-function renderList() {{
-  const list = document.getElementById('resultsList');
-  if (selectedItem) {{ list.innerHTML = ''; return; }}
-  const q = (document.getElementById('searchInput').value || '').trim().toLowerCase();
-  const filtered = allItems.filter(it => !q || it.name.toLowerCase().includes(q) || it.category.toLowerCase().includes(q)).slice(0, 30);
-
-  if (!filtered.length) {{
-    list.innerHTML = '<div style="padding:16px;text-align:center;color:var(--text-muted);font-size:14px;">Ничего не найдено</div>';
-    return;
-  }}
-  list.innerHTML = filtered.map((it, i) => `
-    <button type="button" class="item-row" onclick="pickItem(${{allItems.indexOf(it)}})">
-      <div>
-        <div class="item-name">${{esc(it.name)}}</div>
-        <div class="item-meta">Раздел: ${{esc(it.category)}}</div>
-      </div>
-      <div class="item-bal">${{it.balance}} ${{esc(it.unit)}}</div>
-    </button>
-  `).join('');
-}}
-
-function pickItem(idx) {{
-  selectedItem = allItems[idx];
-  document.getElementById('selName').textContent = selectedItem.name;
-  document.getElementById('selMeta').textContent = `Раздел: ${{selectedItem.category}} · Остаток: ${{selectedItem.balance}} ${{selectedItem.unit}}`;
-  document.getElementById('selectedBox').classList.add('show');
-  document.getElementById('searchInput').value = '';
-  document.getElementById('resultsList').innerHTML = '';
-  updateSubmitState();
-}}
-
-function clearItem() {{
-  selectedItem = null;
-  document.getElementById('selectedBox').classList.remove('show');
-  renderList();
-  document.getElementById('searchInput').focus();
-  updateSubmitState();
-}}
-
-function selectUser(btn) {{
-  document.querySelectorAll('.user-chip').forEach(b => b.classList.remove('active'));
-  btn.classList.add('active');
-  selectedUser = btn.dataset.user;
-  updateSubmitState();
-}}
-
-function stepQty(delta) {{
-  const el = document.getElementById('qtyInput');
-  let v = (parseFloat(el.value) || 0) + delta;
-  if (v < 1) v = 1;
-  el.value = v;
-}}
-
-function setQty(v) {{
-  document.getElementById('qtyInput').value = v;
-}}
-
-function updateSubmitState() {{
-  const btn = document.getElementById('submitBtn');
-  btn.disabled = !(selectedItem && selectedUser);
-}}
-
-document.getElementById('searchInput').addEventListener('input', () => {{
-  if (selectedItem) {{ selectedItem = null; document.getElementById('selectedBox').classList.remove('show'); updateSubmitState(); }}
-  renderList();
-}});
-
-// Поддержка сканера штрих-кодов / QR (сканер вводит текст и жмёт Enter)
-document.getElementById('searchInput').addEventListener('keydown', e => {{
-  if (e.key === 'Enter') {{
-    e.preventDefault();
-    const q = (e.target.value || '').trim().toLowerCase();
-    if (!q) return;
-    const exact = allItems.find(it => it.name.toLowerCase() === q);
-    if (exact) {{ pickItem(allItems.indexOf(exact)); return; }}
-    const matches = allItems.filter(it => it.name.toLowerCase().includes(q));
-    if (matches.length === 1) pickItem(allItems.indexOf(matches[0]));
-  }}
-}});
-
+CSS = """
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{transition:none;margin:0;background:var(--bg-base);color:var(--text-primary);font:16px/1.4 var(--font-sans);--ink:#b6baff;--amber:#ffce80;--green:#57dfb7;--red:#ffa3a3}
+[data-theme=light] body{--ink:#4338ca;--amber:#8b4a04;--green:#047857;--red:#b91c1c;--text-secondary:#52525b}
+main{width:min(1160px,96%);margin:0 auto;padding:24px 0 48px}
+header,.filters,.qty,.quick,#selectedBox,.item-row,h2{display:flex;align-items:center;gap:10px}
+header{margin-bottom:20px;gap:14px}
+.brand,h2 span{display:grid;place-items:center;background:var(--accent-glow);color:var(--ink);border-radius:12px;width:48px;height:48px;flex:none}
+.grow{flex:1;min-width:0;overflow-wrap:anywhere}
+h1,h2,p{margin:0}
+h1{font-size:clamp(20px,3vw,26px);letter-spacing:-.6px}
+h2{font-size:18px;margin-bottom:16px}
+h2 span{width:28px;height:28px;font-size:14px;border-radius:9px}
+small,#remaining{display:block;color:var(--text-secondary);font-size:14px}
+button,input,select{min-height:46px;padding:10px 14px;border-radius:11px;color:inherit;background:var(--surface-1);border:1px solid var(--border-focus);font:inherit;min-width:0}
+button,select{cursor:pointer;touch-action:manipulation}
+button{font-weight:550;overflow-wrap:anywhere}
+button:hover:enabled,button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-glow)}
+button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+:focus-visible{outline:3px solid var(--accent);outline-offset:1px}
+button:disabled{opacity:.55;cursor:default}
+input{width:100%}
+input::placeholder{color:var(--text-secondary)}
+#activity,#offline,#banner{border-radius:12px;padding:13px 16px;margin-bottom:16px;font-weight:600;overflow-wrap:anywhere}
+#activity{color:var(--amber);background:#f59e0b14;border:1px solid #d9902966;border-left:4px solid #e5991e}
+#offline,#banner.error,#remaining.error{color:var(--red)}
+#offline{background:#ef44441a}
+#banner{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(94%,660px);background:var(--surface-0);box-shadow:var(--shadow-lg);border:1px solid currentColor;color:var(--green);z-index:10;pointer-events:none}
+.layout{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
+section{padding:20px;background:var(--surface-0);border:1px solid var(--border-color);border-radius:18px;min-width:0}
+.checkout{display:grid;gap:16px;min-width:0}
+.filters{justify-content:space-between;margin:12px 0}
+.filters select{max-width:70%}
+#matches{text-align:right}
+#resultsList,.users-grid{overflow:auto;padding:4px;scroll-padding:5px}
+#resultsList{max-height:clamp(260px,56vh,680px)}
+.item-row{width:100%;text-align:left;background:transparent;border:0;border-bottom:1px solid var(--border-color);padding:13px 8px;border-radius:0}
+.item-row:hover:enabled{border-radius:10px}
+.balance{font-variant-numeric:tabular-nums;color:var(--green);max-width:40%;text-align:right}
+.item-row:disabled .balance{color:var(--text-secondary)}
+#selectedBox{flex-wrap:wrap;background:var(--surface-1);padding:15px;border-radius:12px}
+#selectedBox .grow{min-width:130px}
+#selName{font-size:20px}
+.users-grid{display:flex;flex-wrap:wrap;gap:8px;max-height:24vh;margin-top:8px}
+.user-chip{flex:auto}
+.qty input{text-align:center;font-size:24px;font-weight:650;height:54px}
+.qty button{font-size:24px;width:62px;flex:none;height:54px;padding:4px}
+.quick{margin-top:10px}
+.quick button{flex:1}
+#remaining{margin:14px 0}
+#submitBtn{background:#5146d9;color:white;font-size:17px;width:100%;min-height:54px;border:none}
+#submitBtn:enabled:hover{background:#4338ca}
+#submitBtn:disabled{background:var(--surface-2);color:var(--text-secondary);opacity:1}
+@media(max-width:760px){
+.layout{grid-template-columns:minmax(0,1fr)}
+main{padding-top:14px;width:94%}section{padding:14px}
+.brand{display:none}header{gap:6px;margin-bottom:12px}
+#theme{padding:8px;font-size:14px}
+#resultsList{max-height:36vh}
+.filters select{font-size:14px;padding:8px}
+}
+"""
+JS = """
 const wishes = ['Хорошего дня!', 'Пусть всё получится с первого раза!', 'Лёгкой смены!', 'Удачи в делах!', 'Пусть сегодня всё идёт по плану!', 'Приятных новостей!', 'Пусть хватит времени и на кофе!'];
 let wishIndex = Math.floor(Math.random()*wishes.length);
-function wish() {{
-  try {{ wishIndex = Number(localStorage.getItem('techWish') ?? wishIndex); }} catch {{}}
+function wish() {
+  try { wishIndex = Number(localStorage.getItem('techWish') ?? wishIndex); } catch {}
   wishIndex = (wishIndex + 1) % wishes.length;
-  try {{ localStorage.setItem('techWish',wishIndex); }} catch {{}}
+  try { localStorage.setItem('techWish',wishIndex); } catch {}
   return wishes[wishIndex];
-}}
-async function submitTake() {{
-  const qty = parseFloat(document.getElementById('qtyInput').value);
-  if (!selectedItem || !selectedUser || !qty || qty <= 0) return;
-
-  const btn = document.getElementById('submitBtn');
-  btn.disabled = true;
-  btn.textContent = 'Сохранение...';
-  try {{
-    const r = await fetch('/api/kiosk/take', {{
-      method: 'POST',
-      headers: {{ 'Content-Type': 'application/json' }},
-      body: JSON.stringify({{
-        name: selectedItem.name,
-        category: selectedItem.category,
-        unit: selectedItem.unit,
-        qty: qty,
-        user_name: selectedUser
-      }})
-    }});
-    if (!r.ok) {{
-      const err = await r.json();
-      clearItem();
-      await loadItems();
-      showBanner(typeof err.detail === 'string' ? err.detail : 'Ошибка списания', false);
-      return;
-    }}
-    showBanner(`✅ Списано: ${{selectedItem.name}} — ${{qty}} ${{selectedItem.unit}} (${{selectedUser}})` + " · " + wish(), true);
-    selectedItem = null;
-    document.getElementById('selectedBox').classList.remove('show');
-    document.getElementById('qtyInput').value = 1;
-    await loadItems();
-    document.getElementById('searchInput').focus();
-  }} catch(e) {{
-    showBanner('Ошибка при списании', false);
-  }} finally {{
-    btn.textContent = 'Забрал / Списать';
-    updateSubmitState();
-  }}
-}}
-
-loadItems();
-setInterval(() => {{ if (!document.hidden) loadItems(); }}, 30000);
-window.addEventListener('focus',loadItems);
-</script>
-</body></html>"""
+}
+const $=id=>document.getElementById(id);
+const search=$('searchInput'),qty=$('qtyInput'),submit=$('submitBtn'),list=$('resultsList');
+const fold=s=>s.trim().toLowerCase().replaceAll('ё','е');
+const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+let items=[],item=null,user='',limit=30,busy=false,online=false;
+let stockVersion=0,statusVersion=0,previousStamp=null,previousCount=null;
+function notify(msg,error=false){
+  const b=$('banner');
+  b.textContent=msg;b.hidden=false;b.classList.toggle('error',error);
+  clearTimeout(b.timer);b.timer=setTimeout(()=>b.hidden=true,3500);
+}
+$('theme').onclick=()=>{
+  const next=document.documentElement.dataset.theme==='light'?'dark':'light';
+  document.documentElement.dataset.theme=next;
+  try{localStorage.setItem('theme',next);}catch{}
+};
+async function readKiosk(url){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+  try{
+    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    if(!response.ok)throw Error();
+    return await response.json();
+  }finally{clearTimeout(timer);}
+}
+async function refreshCount(){
+  const version=++statusVersion;
+  try{
+    const {active,finished}=await readKiosk('/api/kiosk/inventory');
+    if(version!==statusVersion)return;
+    $('activity').hidden=!active;
+    $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
+    $('count-date').textContent=finished?'Последняя инвентаризация · '+finished:'Завершённых инвентаризаций пока нет';
+    if(previousStamp!==null&&(previousStamp!==finished||previousCount!==active?.id))loadItems();
+    previousCount=active?.id;
+    previousStamp=finished;
+  }catch{
+    if(version!==statusVersion)return;
+    $('activity').hidden=false;
+    $('activity').textContent='Не удалось проверить статус инвентаризации';
+    $('count-date').textContent='';
+  }
+}
+function matches(){
+  const section=$('category').value,q=fold(search.value);
+  return items.filter(r=>(!section||r.category===section)&&fold(r.name+' '+r.category).includes(q));
+}
+function render(){
+  $('picker').hidden=!!item;
+  $('selectedBox').hidden=!item;
+  if(item){
+    $('selName').textContent=item.name;
+    $('selMeta').textContent=item.category+' · В наличии '+fmt(item.balance)+' '+item.unit;
+    return;
+  }
+  const found=matches(),top=list.scrollTop;
+  $('matches').textContent='Найдено '+found.length;
+  list.replaceChildren();
+  if(!found.length)list.textContent='Нет совпадений. Проверьте раздел или измените запрос.';
+  for(const r of found.slice(0,limit)){
+    const row=document.createElement('button'),name=document.createElement('span'),
+          category=document.createElement('small'),balance=document.createElement('span');
+    row.className='item-row';name.className='grow';balance.className='balance';
+    name.textContent=r.name;category.textContent=r.category;name.append(category);
+    balance.textContent=r.balance>0?fmt(r.balance)+' '+r.unit:'Нет в наличии';
+    row.disabled=r.balance<=0;row.onclick=()=>pick(r);
+    row.append(name,balance);list.append(row);
+  }
+  if(found.length>limit){
+    const more=document.createElement('button');
+    more.textContent='Показать ещё '+Math.min(30,found.length-limit);
+    more.onclick=()=>{limit+=30;render();};list.append(more);
+  }
+  list.scrollTop=top;
+}
+function update(){
+  const n=qty.valueAsNumber, valid=Number.isFinite(n)&&qty.validity.valid;
+  const over=item&&n>item.balance;
+  const ok=online&&item&&user&&valid&&!over;
+  $('remaining').textContent=!item?'Выберите позицию на складе':!valid?'Введите количество с точностью до сотых':
+    over?'Недостаточно на складе. Доступно '+fmt(item.balance)+' '+item.unit:
+    'Останется '+fmt(Math.round((item.balance-n)*100)/100)+' '+item.unit+(user?' · '+user:' · Выберите сотрудника');
+  $('remaining').classList.toggle('error',!!item&&(!valid||over));
+  submit.disabled=busy||!ok;
+  submit.textContent=busy?'Списываем…':ok?'Списать '+fmt(n)+' '+item.unit:'Списать';
+  document.querySelectorAll('[data-qty]').forEach(b=>b.disabled=!!item&&Number(b.dataset.qty)>item.balance);
+  $('plus').disabled=!!item&&n+1>item.balance;
+  $('minus').disabled=!(n>1);
+}
+function pick(r){
+  item=r;qty.value=r?Math.min(1,r.balance):1;
+  search.blur();render();update();
+  if(!r)search.focus();
+}
+async function loadItems(){
+  const version=++stockVersion;
+  try{
+    const result=await readKiosk('/api/kiosk/items');
+    if(version!==stockVersion)return;
+    if(online&&JSON.stringify(items)===JSON.stringify(result))return;
+    items=result;online=true;
+    if(item){
+      item=items.find(r=>r.name===item.name&&r.category===item.category&&r.unit===item.unit)||null;
+      if(!item)notify('Позиция удалена. Выберите другую.',true);
+    }
+    render();
+  }catch{if(version===stockVersion)online=false;}
+  $('offline').hidden=online;update();
+}
+search.oninput=$('category').onchange=()=>{limit=30;list.scrollTop=0;render();};
+search.onkeydown=e=>{
+  if(e.key!=='Enter'||!fold(search.value))return;
+  e.preventDefault();
+  const found=matches(),exact=found.filter(r=>fold(r.name)===fold(search.value));
+  const options=exact.length?exact:found;
+  if(options.length===1&&options[0].balance>0)pick(options[0]);
+  else if(options.length>1)notify('Несколько совпадений. Выберите нужную строку.');
+};
+$('change').onclick=()=>pick(null);
+const chips=Array.from(document.querySelectorAll('.user-chip'));
+$('findUser').oninput=()=>{
+  user='';
+  chips.forEach(b=>b.setAttribute('aria-pressed','false'));
+  update();
+  chips.forEach(b=>b.hidden=!fold(b.dataset.user).includes(fold($('findUser').value)));
+  $('noUsers').hidden=chips.some(b=>!b.hidden);
+};
+chips.forEach(btn=>btn.onclick=()=>{
+  user=btn.dataset.user;
+  chips.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
+  update();
+});
+qty.oninput=update;
+$('plus').onclick=()=>{qty.value=((Number(qty.value)||0)+1).toFixed(2)*1;update();};
+$('minus').onclick=()=>{qty.value=(Number(qty.value)-1).toFixed(2)*1;update();};
+document.querySelectorAll('[data-qty]').forEach(b=>b.onclick=()=>{qty.value=b.dataset.qty;update();});
+submit.onclick=async()=>{
+  if(busy||submit.disabled)return;
+  const {name,unit,category}=item,n=qty.valueAsNumber;
+  busy=true;$('workspace').inert=true;update();
+  try{
+    const r=await fetch('/api/kiosk/take',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({name,unit,category,qty:n,user_name:user})});
+    if(!r.ok){
+      const err=await r.json();
+      notify(typeof err.detail==='string'?err.detail:'Проверьте данные выдачи',true);
+    }else{
+      notify('Списано · '+name+' — '+fmt(n)+' '+unit+' · '+user+' · '+wish());
+      item=null;qty.value=1;search.value='';limit=30;online=false;
+      list.scrollTop=0;render();
+    }
+  }catch{notify('Нет подтверждения выдачи. Проверьте историю перед повтором.',true);}
+  finally{
+    await loadItems();busy=false;$('workspace').inert=false;update();
+    if(!item&&matchMedia('(pointer:fine)').matches)search.focus();
+  }
+};
+function refresh(){if(!document.hidden){refreshCount();loadItems();}}
+$('retry').onclick=refresh;
+document.addEventListener('visibilitychange',refresh);
+window.addEventListener('focus',refresh);
+setInterval(()=>{if(!document.hidden)refreshCount();},15000);
+setInterval(()=>{if(!document.hidden&&!busy)loadItems();},30000);
+update();refresh();
+"""

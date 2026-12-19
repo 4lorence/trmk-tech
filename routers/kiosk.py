@@ -1,7 +1,7 @@
 """Режим Киоск (/kiosk) для планшета с логированием в audit_log."""
 import sqlite3
 from fastapi import Response
-from inventory import stock_rows, last_count, require_balance, amount
+from inventory import current_count, stock_rows, last_count, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -30,6 +30,19 @@ def kiosk_page(db: sqlite3.Connection = Depends(get_db)):
     users_list = [r["username"] for r in rows]
     html = render_kiosk_page(users_list, THEME_INIT_SCRIPT, DRAWER_CSS)
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
+
+
+@router.get("/api/kiosk/inventory")
+def kiosk_inventory(response: Response, db: sqlite3.Connection = Depends(get_db)):
+    """Киоску нужны только номер пересчёта, имя и дата последней сверки."""
+    response.headers["Cache-Control"] = "no-store"
+    with db:
+        db.execute("BEGIN")
+        row = current_count(db)
+        active = None
+        if row:
+            active = {"id": row["id"], "author": row["username"] or "Пользователь удалён"}
+        return {"active": active, "finished": last_count(db)}
 
 
 @router.get("/api/kiosk/items")

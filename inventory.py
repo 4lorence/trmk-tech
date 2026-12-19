@@ -31,6 +31,13 @@ def migrate_inventory(c):
                  ON tech_counts(state) WHERE state='draft'""")
 
 
+def current_count(db):
+    return db.execute("""
+        SELECT c.id, c.owner, u.username FROM tech_counts c
+        LEFT JOIN users u ON u.id=c.owner WHERE c.state='draft'
+    """).fetchone()
+
+
 def last_count(db):
     row = db.execute(
         "SELECT finished FROM tech_counts WHERE state='done' ORDER BY id DESC LIMIT 1"
