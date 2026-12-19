@@ -1,7 +1,7 @@
 """Склад ТЭЧ: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
 from fastapi import HTTPException
-from inventory import CATEGORIES, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
+from inventory import current_count, CATEGORIES, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -58,10 +58,7 @@ def export_tech_warehouse(db: sqlite3.Connection = Depends(get_db)):
 
 
 def _active_count(db, user):
-    row = db.execute("""
-        SELECT c.id, c.owner, u.username FROM tech_counts c
-        LEFT JOIN users u ON u.id=c.owner WHERE c.state='draft'
-    """).fetchone()
+    row = current_count(db)
     if not row:
         return None
     own = row["owner"] == user["id"]

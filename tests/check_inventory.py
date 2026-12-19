@@ -43,10 +43,15 @@ def run():
                 == 200
             )
         assert [x["name"] for x in stock()] == ["Альбом", "Болт 2", "болт 10", "Ящик"]
+        kiosk_url = "/api/kiosk/inventory"
+        assert client.get(kiosk_url).json() == {"active": None, "finished": ""}
         status_url = path + "/inventory/status"
         assert client.get(status_url).json() is None
         orig = stock()
         d = post("start")
+        kiosk_state = client.get(kiosk_url)
+        assert kiosk_state.headers["cache-control"] == "no-store"
+        assert kiosk_state.json()["active"] == {"id": d["id"], "author": "admin"}
         assert (
             client.get(status_url).json()
             == d["active_count"]
@@ -69,6 +74,7 @@ def run():
         post("save", d, status=422, **item("Папка", -1))
         assert stock() == orig and post("start")["items"] == d["items"]
         post("cancel", d)
+        assert client.get(kiosk_url).json()["active"] is None
         post("start", resume=d["id"], status=409)
         assert client.get(status_url).json() is None
         assert not client.get("/api/kiosk/items").headers["x-inventory-date"]
@@ -105,6 +111,7 @@ def run():
             and not client.get("/api/kiosk/items").headers["x-inventory-date"]
         )
         date = post("finish", d)["finished"]
+        assert client.get(kiosk_url).json() == {"active": None, "finished": date}
         assert client.get(status_url).json() is None
         post("finish", d, status=409)
         assert stock() == [
