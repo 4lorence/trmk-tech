@@ -1,13 +1,11 @@
+from templates.shared import MARK
 """Страница входа."""
 
 LOGIN_HTML = r"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>Вход · Реестр закупок</title>
+<title>Вход · Склад и закупки</title>
 <script>__THEME_INIT__</script>
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{
@@ -57,11 +55,11 @@ h1{font-size:18px;font-weight:700;margin-bottom:6px;letter-spacing:-.02em;color:
 label{display:block;font-size:12px;color:var(--text-secondary);margin-bottom:7px;font-weight:500}
 input{
   width:100%;padding:12px 14px;border-radius:11px;font-size:13.5px;font-family:inherit;
-  color:var(--text-primary);background:var(--input-bg);
-  border:1px solid var(--input-border);outline:none;transition:all .15s var(--ease);
+  color:var(--text-primary);background:var(--surface-1);
+  border:1px solid var(--border-focus);outline:none;transition:all .15s var(--ease);
 }
 input:focus{
-  border-color:var(--input-border-focus);
+  border-color:var(--accent);
   box-shadow:0 0 0 4px rgba(99,102,241,.12);
 }
 .field{margin-bottom:16px}
@@ -95,21 +93,21 @@ __DRAWER_CSS__
 </head>
 <body>
 <script>__THEME_JS__</script>
-<button class="theme-fab" onclick="toggleTheme()" title="Переключить тему">🎨</button>
+<button class="theme-fab" onclick="toggleTheme()" title="Переключить тему">◐</button>
 <form method="POST" action="/login" class="card">
-  <div class="logo">🔐</div>
+  <div class="brand-mark">""" + MARK + """ TRMK TECH</div>
   <h1>Вход в систему</h1>
-  <p class="sub">Реестр закупок</p>
+  <p class="sub">Склад и закупки</p>
   __ERROR__
   <div class="field">
-    <label>Логин</label>
-    <input type="text" name="username" value="admin" required autocomplete="username" autofocus>
+    <label for="login-user">Логин</label>
+    <input type="text" name="username" id="login-user" placeholder="Ваш логин" required autocomplete="username" autofocus>
   </div>
   <div class="field">
-    <label>Пароль</label>
-    <input type="password" name="password" placeholder="••••••••" required autocomplete="current-password">
+    <label for="login-pass">Пароль</label>
+    <input type="password" name="password" id="login-pass" placeholder="••••••••" required autocomplete="current-password">
   </div>
   <button type="submit" class="submit">Войти</button>
-  <a href="/" class="back">← Вернуться в реестр</a>
+  <a href="/registry" class="back">← Вернуться в реестр</a>
 </form>
 </body></html>"""

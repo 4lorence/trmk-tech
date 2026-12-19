@@ -203,12 +203,15 @@ THEME_INIT_SCRIPT = "(function(){try{var t=localStorage.getItem('theme')||'dark'
 THEME_JS = ""
 DRAWER_JS = ""
 
+MARK = '<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#42e5c4"/><path d="M7 9h24l-3 5H17l-7 13H5l7-13H5zM21 17h6l-6 10h-6z" fill="#102238"/></svg>'
+
 PWA_HEAD = """
 <link rel="manifest" href="/static/manifest.json">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/static/icon.svg">
-<script src="/static/js/app.js" defer></script>
+<link rel="stylesheet" href="/static/workspace.css?v=6">
+<script src="/static/js/app.js?v=6" defer></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('/static/sw.js').catch(console.error); });
@@ -221,10 +224,10 @@ SEARCH_MODAL_HTML = """
   <div class="modal search-modal-content">
     <div class="search-header">
       <span style="color:var(--text-muted); display:flex;">""" + ICONS['search'] + """</span>
-      <input type="text" id="globalSearchInput" placeholder="Поиск по закупкам, складу, задачам..." autocomplete="off">
-      <span style="font-size:11px;background:var(--surface-1);padding:2px 6px;border-radius:4px;color:var(--text-muted);white-space:nowrap">Esc</span>
+      <input type="text" id="globalSearchInput" aria-label="Поиск по сайту" placeholder="Поиск по закупкам, складу, задачам..." autocomplete="off">
+      <button class="burger" aria-label="Закрыть поиск" onclick="closeSearch()">✕</button>
     </div>
-    <div class="search-results" id="searchResults">
+    <div class="search-results" id="searchResults" aria-live="polite">
       <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Введите хотя бы 2 символа для поиска</div>
     </div>
   </div>
@@ -232,6 +235,7 @@ SEARCH_MODAL_HTML = """
 """
 
 def inject_pwa(html: str) -> str:
+    html = html.replace('onclick="toggleDrawer()">☰', 'aria-label="Меню" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()">☰')
     html = html.replace("</head>", PWA_HEAD + "</head>")
     html = html.replace("</body>", SEARCH_MODAL_HTML + "</body>")
     return html
@@ -251,7 +255,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         if user_can(current_user, "menu.dashboard"):
             links += f'<a href="/" class="drawer-link {"active" if active_page == "dashboard" else ""}"><span class="drawer-icon">{ICONS["home"]}</span><span>Главная</span></a>'
         if user_can(current_user, "menu.registry"):
-            links += f'<button class="drawer-link" onclick="toggleDrawer(); setTimeout(openSearch, 300);"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск (Ctrl+K)</span></button>'
+            links += f'<button class="drawer-link" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
         links += '<div class="drawer-group">Учёт</div>'
     
     if not is_auth:
@@ -283,14 +287,14 @@ def build_drawer(current_user, active_page: str = "main") -> str:
 
     user_block = ""
     if current_user:
-        user_block = f'<div class="drawer-user-name">👤 {_esc(current_user["username"])}</div>'
+        user_block = f'<div class="drawer-user-name"><b class="avatar">{_esc(current_user["username"][:1].upper())}</b> {_esc(current_user["username"])}</div>'
 
     draw = f"""
-    <aside class="drawer" id="drawer">
+    <aside class="drawer" id="drawer" data-area="{active_page}" aria-label="Навигация">
       <div class="drawer-head">
-        <div class="drawer-logo">{ICONS["warehouse"]}</div>
-        <div><div class="drawer-title">Склад и Закупки</div><div class="drawer-sub">Подразделение</div></div>
-        <button class="drawer-close" onclick="toggleDrawer()">✕</button>
+        {MARK}
+        <div class="drawer-title">TRMK<span>TECH</span></div>
+        <button aria-label="Закрыть меню" class="drawer-close" onclick="toggleDrawer()">✕</button>
       </div>
       <nav class="drawer-nav">{links}</nav>
       <div class="drawer-foot">{user_block}{btn}</div>
@@ -298,25 +302,20 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     <div class="drawer-overlay" onclick="toggleDrawer()"></div>
     """
 
-    bot_links = ""
-    if is_auth and user_can(current_user, "menu.dashboard"): 
-        bot_links += f'<a href="/" class="bottom-nav-item {"active" if active_page == "dashboard" else ""}"><span class="bottom-nav-icon">{ICONS["home"]}</span><span>Главная</span></a>'
-    if user_can(current_user, "menu.registry"):
-        bot_links += f'<a href="/registry" class="bottom-nav-item {"active" if active_page == "registry" else ""}"><span class="bottom-nav-icon">{ICONS["registry"]}</span><span>Реестр</span></a>'
-    if is_auth and user_can(current_user, "menu.warehouse"):
-        bot_links += f'<a href="/uchet/warehouse" class="bottom-nav-item {"active" if active_page == "warehouse" else ""}"><span class="bottom-nav-icon">{ICONS["warehouse"]}</span><span>Склад</span></a>'
-    if is_auth and user_can(current_user, "menu.tech_warehouse"):
-        bot_links += f'<a href="/uchet/tech-warehouse" class="bottom-nav-item {"active" if active_page == "tech_warehouse" else ""}"><span class="bottom-nav-icon">{ICONS["warehouse"]}</span><span>ТЭЧ</span></a>'
-    if is_auth and user_can(current_user, "menu.akb"):
-        bot_links += f'<a href="/uchet/akb" class="bottom-nav-item {"active" if active_page == "akb" else ""}"><span class="bottom-nav-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
-    if is_auth and user_can(current_user, "menu.documents"):
-        bot_links += f'<a href="/documents" class="bottom-nav-item {"active" if active_page == "documents" else ""}"><span class="bottom-nav-icon">{ICONS["documents"]}</span><span>Док-ты</span></a>'
-    if is_auth and user_can(current_user, "menu.tasks"):
-        bot_links += f'<a href="/tasks" class="bottom-nav-item {"active" if active_page == "tasks" else ""}"><span class="bottom-nav-icon">{ICONS["tasks"]}</span><span>Задачи</span></a>'
-    if is_auth and user_can(current_user, "menu.info"):
-        bot_links += f'<a href="/info" class="bottom-nav-item {"active" if active_page == "info" else ""}"><span class="bottom-nav-icon">{ICONS["info"]}</span><span>Знания</span></a>'
-    if is_admin: 
-        bot_links += f'<a href="/admin" class="bottom-nav-item {"active" if active_page == "admin" else ""}"><span class="bottom-nav-icon">{ICONS["admin"]}</span><span>Админ</span></a>'
-
-    bot = f'<nav class="bottom-nav">{bot_links}</nav>'
-    return draw + bot
+    shortcuts = [
+        ("dashboard", "/", "home", "Главная"),
+        ("registry", "/registry", "registry", "Закупки"),
+        ("tech_warehouse", "/uchet/tech-warehouse", "warehouse", "ТЭЧ"),
+        ("tasks", "/tasks", "tasks", "Задачи"),
+        ("warehouse", "/uchet/warehouse", "warehouse", "Склад"),
+        ("akb", "/uchet/akb", "akb", "АКБ"),
+        ("documents", "/documents", "documents", "Документы"),
+        ("info", "/info", "info", "Знания"),
+    ]
+    allowed = [row for row in shortcuts if user_can(current_user, "menu." + row[0])]
+    bottom = ""
+    for section, href, icon, label in allowed[:4]:
+        active = "active" if section == active_page else ""
+        bottom += f'<a href="{href}" class="bottom-nav-item {active}"><span class="bottom-nav-icon">{ICONS[icon]}</span>{label}</a>'
+    more = "active" if active_page not in [r[0] for r in allowed[:4]] else ""
+    return draw + f'<nav class="bottom-nav" aria-label="Быстрый доступ">{bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё</button></nav>'
