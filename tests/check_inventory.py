@@ -102,9 +102,41 @@ def run():
         assert len(stock()) == 3
         assert client.post("/api/kiosk/take", json=take).status_code == 409
         assert "Альбом" in client.get(path + "?tab=moves").text
+        from io import BytesIO
+        from openpyxl import load_workbook
+        from templates.admin import _render_user_row
+
+        reports = path + "/reports"
+        page = client.get(reports)
+        assert page.status_code == 200 and "Сводная ведомость" in page.text
+        assert "Альбом" in page.text and "болт 10" in page.text and "Винт" in page.text
+        xlsx = client.get(reports + "?xlsx=true")
+        sheet = load_workbook(BytesIO(xlsx.content)).active
+        assert sheet["A2"].value == date + " · Тест"
+        assert "Излишек 1" in sheet["A3"].value and "Недостача 1" in sheet["A3"].value
+        lines = {r[0]: r for r in sheet.iter_rows(min_row=5, values_only=True)}
+        assert lines["Ящик"][3:] == (5, 12, 7, "Изменено")
+        assert lines["Бумага"][3:] == (0, 3, 3, "Добавлено")
+        assert lines["болт 10"][3:] == (5, 0, -5, "Удалено")
+        assert client.get(reports + "?number=1").status_code == 404
+        assert "Бумага" in client.get(path, params={"q": "бУм"}).text
+        assert (
+            client.get(path, params={"q": "бУм"}).text.count('class="row-arrow-btn"')
+            == 1
+        )
         actor.update(role="user", permissions='["tech_warehouse.edit"]')
         post("remove", status=403, confirm=True, **args)
+        post("start", status=403)
+        assert client.get(reports).status_code == 403
+        assert 'data-perm="tech_warehouse.inventory"' in _render_user_row(actor)
+        actor["permissions"] = '["tech_warehouse.reports"]'
+        assert client.get(reports).status_code == 200
+        post("start", status=403)
+        actor["permissions"] = '["tech_warehouse.inventory"]'
         d = post("start")
+        actor["permissions"] = '["tech_warehouse.edit"]'
+        post("finish", d, status=403)
+        actor["permissions"] = '["tech_warehouse.inventory"]'
         post("delete", d, status=403, confirm=True, key=next(iter(d["items"])))
         post("cancel", d)
         database.init_db()

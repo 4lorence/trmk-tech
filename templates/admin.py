@@ -55,6 +55,7 @@ def _render_user_row(u) -> str:
 
 ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
+    "view": ("Просмотр", "chip-low"),
     "update": ("Изменение", "chip-med"),
     "create": ("Добавление", "chip-low"),
     "delete": ("Удаление", "chip-crit"),
@@ -320,6 +321,7 @@ __DRAWER_CSS__
         <button class="filter-chip" onclick="setAuditFilter('create', this)">Создание</button>
         <button class="filter-chip" onclick="setAuditFilter('update', this)">Изменение</button>
         <button class="filter-chip" onclick="setAuditFilter('delete', this)">Удаление</button>
+        <button class="filter-chip" onclick="setAuditFilter('view', this)">Просмотр</button>
         <button class="filter-chip" onclick="setAuditFilter('login', this)">Входы</button>
       </div>
 

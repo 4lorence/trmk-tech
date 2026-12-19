@@ -49,6 +49,8 @@ PERMISSION_GROUPS = {
         "items.delete": "Удаление заявок",
     },
     "Склад ТЭЧ": {
+        "tech_warehouse.inventory": "Проведение инвентаризации",
+        "tech_warehouse.reports": "Просмотр и выгрузка ведомостей",
         "tech_warehouse.edit": "Приход, расход и импорт",
         "tech_warehouse.delete": "Удаление записей",
     },

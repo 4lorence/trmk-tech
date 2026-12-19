@@ -1,7 +1,7 @@
 """Склад ТЭЧ: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
 from fastapi import HTTPException
-from inventory import stock_rows, process, last_count, sort_key, amount, require_balance
+from inventory import MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -82,8 +82,8 @@ def tech_warehouse_page(
         where_clauses.append("category = ?")
         params.append(category)
     if q.strip():
-        like = f"%{q.strip()}%"
-        where_clauses.append("(name LIKE ? OR invoice LIKE ? OR serial_number LIKE ? OR comment LIKE ?)")
+        like = q.strip()
+        where_clauses.append(f"({MATCH})")
         params.extend([like, like, like, like])
 
     where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
@@ -99,7 +99,13 @@ def tech_warehouse_page(
     item_names = sorted({r[0] for r in db.execute(
         "SELECT DISTINCT name FROM tech_warehouse_moves WHERE archived=0")}, key=sort_key)
 
+    can_count = user_can(user, "tech_warehouse.inventory")
+    can_report = can_count or user_can(user, "tech_warehouse.reports")
+    suggestions = [r[0] for r in db.execute(
+        "SELECT DISTINCT name FROM tech_warehouse_moves WHERE (? OR archived=0) AND (?='all' OR category=?)",
+        (tab=="moves",category,category))]
     html = render_tech_warehouse_page(
+        can_count=can_count, can_report=can_report, suggestions=sorted(suggestions,key=sort_key),
         count_date=last_count(db),
         stock=stock,
         moves=moves,
@@ -243,9 +249,41 @@ async def import_tech_excel(
 @router.post("/uchet/tech-warehouse/inventory")
 def inventory_action(request: Request, data: dict, db: sqlite3.Connection = Depends(get_db)):
     user = get_session_user(request, db)
-    required = "tech_warehouse.delete" if data.get("op") == "remove" else "tech_warehouse.edit"
+    required = "tech_warehouse.delete" if data.get("op") == "remove" else "tech_warehouse.inventory"
     if not user_can(user, "menu.tech_warehouse") or not user_can(user, required):
         raise HTTPException(403, "Недостаточно прав")
     with db:
         db.execute("BEGIN IMMEDIATE")
         return process(db, user, data, user_can(user,"tech_warehouse.delete"), _audit)
+
+
+@router.get("/uchet/tech-warehouse/reports")
+def count_report(request: Request, number: int = 0, xlsx: bool = False,
+                 db: sqlite3.Connection = Depends(get_db)):
+    from fastapi.responses import Response
+    from inventory_report import statement, page, excel
+    user = get_session_user(request, db)
+    if not user_can(user,"menu.tech_warehouse") or not any(
+        user_can(user,permission) for permission in ("tech_warehouse.inventory","tech_warehouse.reports")
+    ):
+        raise HTTPException(403,"Нет доступа к ведомостям")
+    records=db.execute("SELECT id,finished FROM tech_counts WHERE state='done' ORDER BY id DESC").fetchall()
+    if not records:
+        raise HTTPException(404,"Нет завершённых инвентаризаций")
+    number=number or records[0]["id"]
+    row=db.execute("""SELECT t.*,u.username FROM tech_counts t LEFT JOIN users u ON u.id=t.owner
+                      WHERE t.id=? AND t.state='done'""",(number,)).fetchone()
+    if not row:
+        raise HTTPException(404,"Ведомость не найдена")
+    report=statement(row)
+    headers={"Cache-Control":"no-store"}
+    if xlsx:
+        content=excel(report)
+        headers["Content-Disposition"]=f'attachment; filename="inventory-{number}.xlsx"'
+        response=Response(content,media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",headers=headers)
+    else:
+        response=HTMLResponse(page(report,records,number),headers=headers)
+    with db:
+        action="Выгрузка Excel" if xlsx else "Просмотр"
+        _audit(db,number,"view",user,f"{action} ведомости инвентаризации №{number}")
+    return response
