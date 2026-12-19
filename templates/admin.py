@@ -32,7 +32,7 @@ def _render_user_row(u) -> str:
         checks_html += f'<div class="perm-group-container"><div class="perm-group-title">{group_name}</div><div class="perm-group-checks">'
         for key, label in group_perms.items():
             checked = "checked" if key in perms else ""
-            checks_html += f'<label class="perm-check"><input type="checkbox" data-perm="{key}" {checked} onchange="togglePerm({uid})"> {label}</label>'
+            checks_html += f'<label class="perm-check"><input type="checkbox" data-perm="{key}" {checked} onchange="togglePerm({uid},this)"> {label}</label>'
         checks_html += '</div></div>'
     
     safe_js_name = name.replace("\\", "\\\\").replace("'", "\\'")
@@ -50,7 +50,7 @@ def _render_user_row(u) -> str:
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, '{safe_js_name}')" title="Удалить" style="color:var(--danger)">✕</button>
         </div>
       </summary>
-      <div class="perm-checks">{checks_html}</div>
+      <div class="perm-checks"><small>Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
 ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
@@ -414,11 +414,36 @@ async function confirmRollback() {
   } catch(e) { toast(e.message, 'error'); } finally { btn.disabled = false; btn.textContent = 'Откатить'; closeRollbackModal(); }
 }
 
-async function togglePerm(uid) {
+function applyKioskMode(root) {
+  const box=root.querySelector('[data-perm="kiosk"],[name="perm"][value="kiosk"]');
+  if(!box)return;
+  const role=root.querySelector('[name="role"]');
+  if(role){
+    box.disabled=role.value==='admin';
+    if(box.disabled)box.checked=false;
+    root.querySelector('[name="password"]').required=box.checked;
+  }
+  root.querySelectorAll('input[data-perm],input[name="perm"]').forEach(el=>{
+    if(el!==box)el.disabled=box.checked;
+  });
+  const badge=root.querySelector('.user-info .chip');
+  if(badge)badge.textContent=box.checked?'КИОСК':'USER';
+}
+document.querySelectorAll('details.user-item,form.user-form').forEach(root=>{
+  applyKioskMode(root);
+  if(root.matches('form'))root.addEventListener('change',()=>applyKioskMode(root));
+});
+async function togglePerm(uid,changed) {
   const item = document.querySelector(`[data-uid="${uid}"]`); if (!item) return;
   const checks = item.querySelectorAll('input[data-perm]'); const perms = [];
   checks.forEach(c => { if (c.checked) perms.push(c.dataset.perm); });
-  try { const r = await fetch(`/api/admin/users/${uid}/permissions`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({permissions: perms}) }); if (!r.ok) throw new Error(); toast('Права сохранены', 'success'); } catch(e) { toast('Ошибка', 'error'); }
+  checks.forEach(c=>c.disabled=true);
+  try {
+    const r=await fetch('/api/admin/users/'+uid+'/permissions',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({permissions:perms})});
+    if(!r.ok)throw Error((await r.json()).detail||'Ошибка');
+    toast('Права сохранены','success');
+  }catch(e){changed.checked=!changed.checked;toast(e.message,'error');}
+  finally{checks.forEach(c=>c.disabled=false);applyKioskMode(item);}
 }
 async function deleteUser(uid, name) {
   if (!confirm(`Удалить пользователя "${name}"?`)) return;

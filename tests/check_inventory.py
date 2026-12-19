@@ -17,6 +17,9 @@ def run():
     app = FastAPI()
     app.include_router(wh.router)
     app.include_router(kiosk.router)
+    app.dependency_overrides[kiosk.require_terminal] = lambda: dict(id=3,username="Терминал")
+    with sqlite3.connect(database.DB_NAME) as db:
+        db.execute("INSERT INTO users(username,role,password_hash) VALUES('Тест','user','')")
     client = TestClient(app)
     path = "/uchet/tech-warehouse"
     actor = dict(id=1, username="Тест", role="admin")

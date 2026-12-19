@@ -59,6 +59,20 @@ def render_tech_warehouse_page(
         r_cat = _esc(row["category"])
         r_unit = _esc(row["unit"])
 
+        note = _esc(row.get("note",""))
+        note_html = f'<div class="position-note">{note}</div>'
+        if can_edit:
+            label="Изменить комментарий" if note else "+ Комментарий"
+            note_html += f"""
+            <details class="note-editor"><summary>{label}</summary>
+              <form onsubmit="saveStockNote(event,this)">
+                <input type="hidden" name="ref" value="{row['ref']}">
+                <textarea class="input" aria-label="Комментарий к позиции" name="note" maxlength="1000" rows="3">{note}</textarea>
+                <button class="btn btn-primary btn-sm">Сохранить</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="this.form.reset();this.closest('details').open=false">Отмена</button>
+                <div role="alert"></div>
+              </form>
+            </details>"""
         arrow = f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>' if can_edit else ""
         cross = (f'<button class="row-del" title="Удалить наименование" data-name="{r_name}" data-cat="{r_cat}" '
                  f'data-unit="{r_unit}" onclick="removeStock(this,{row["ref"]},{bal},{row["moves"]})">✕</button>') if can_delete else ""
@@ -66,7 +80,7 @@ def render_tech_warehouse_page(
 
         stock_rows += f"""
         <tr>
-          <td style="font-weight:600;color:var(--text-primary);">{r_name}</td>
+          <td style="font-weight:600;color:var(--text-primary);">{r_name}{note_html}</td>
           <td><span class="chip chip-low">{r_cat}</span></td>
           <td class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
           <td class="tabular" style="color:var(--danger);">-{_fmt(row["total_out"])}</td>
@@ -188,7 +202,11 @@ def render_tech_warehouse_page(
             </div>
           </div>
           <div class="modal-field">
-            <label>Кому выдано / примечание</label>
+            <label>Комментарий к новой позиции</label>
+            <textarea name="item_note" class="input" maxlength="1000" rows="2" placeholder="Например, стеллаж 3, полка 2"></textarea>
+          </div>
+          <div class="modal-field">
+            <label>Кому выдано / примечание к движению</label>
             <input type="text" name="comment" class="input" placeholder="—">
           </div>
           <div class="modal-btns">
@@ -308,6 +326,12 @@ tbody tr:last-child td{{border-bottom:none;}}
   .header-actions .btn{{flex:1;}}
 }}
 {drawer_css}
+.position-note,.note-editor{{font-size:13px;font-weight:400;line-height:1.45;color:var(--text-secondary);white-space:normal}}
+.position-note:not(:empty){{white-space:pre-wrap;overflow-wrap:anywhere;max-width:380px;margin:4px 0}}
+.note-editor summary{{cursor:pointer;padding:4px 0}}
+.note-editor form{{width:min(310px,70vw)}}
+.note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
+.note-editor [role=alert]{{color:var(--danger)}}
 </style>
 </head>
 <body>
@@ -371,6 +395,24 @@ tbody tr:last-child td{{border-bottom:none;}}
 {drawer_html}
 
 <script>
+async function saveStockNote(event,form) {{
+  event.preventDefault();
+  const field=form.elements.note, data=new FormData(form);
+  const editor=form.closest('details'), output=editor.previousElementSibling;
+  data.set('previous',output.textContent);
+  const msg=form.querySelector('[role=alert]');
+  msg.textContent='';
+  form.inert=true;
+  try {{
+    const response=await fetch('/uchet/tech-warehouse/note',{{method:'POST',body:data}});
+    const result=await response.json();
+    if(!response.ok)throw Error(result.detail||'Не удалось сохранить комментарий');
+    field.defaultValue=field.value=output.textContent=result.note;
+    editor.querySelector('summary').textContent=result.note?'Изменить комментарий':'+ Комментарий';
+    editor.open=false;
+  }} catch(e) {{ msg.textContent=e.message; }}
+  finally {{ form.inert=false; }}
+}}
 function toggleBox(id) {{
   const el = document.getElementById(id);
   if (el) el.hidden = !el.hidden;

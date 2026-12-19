@@ -13,6 +13,9 @@ CATEGORIES = ("основной", "31.40", "гуманитарная помощ�
 
 
 def migrate_inventory(c):
+    c.execute("""CREATE TABLE IF NOT EXISTS tech_item_notes(
+        name TEXT NOT NULL, category TEXT NOT NULL, unit TEXT NOT NULL,
+        note TEXT NOT NULL, PRIMARY KEY(name,category,unit))""")
     columns = {r[1] for r in c.execute("PRAGMA table_info(tech_warehouse_moves)")}
     if "user_name" not in columns:
         c.execute(
@@ -65,7 +68,15 @@ MATCH = " OR ".join(
 
 def stock_rows(db, category="all", q=""):
     prepare_search(db)
-    having = f" HAVING MAX({MATCH})" if q.strip() else ""
+    having = (
+        f""" HAVING MAX({MATCH}) OR EXISTS (
+        SELECT 1 FROM tech_item_notes n
+        WHERE n.name=tech_warehouse_moves.name AND n.category=tech_warehouse_moves.category
+          AND n.unit=tech_warehouse_moves.unit AND instr(tech_fold(n.note),tech_fold(?))>0
+    )"""
+        if q.strip()
+        else ""
+    )
     rows = db.execute(
         f"""
         SELECT name, category, unit, MAX(id) AS ref, COUNT(*) AS moves,
@@ -76,7 +87,7 @@ def stock_rows(db, category="all", q=""):
         GROUP BY name, category, unit
         {having}
     """,
-        (category, category, *([q.strip()] * 4 if having else [])),
+        (category, category, *([q.strip()] * 5 if having else [])),
     )
     return sorted(map(dict, rows), key=lambda r: sort_key(r["name"]))
 
@@ -106,7 +117,27 @@ def amount(v):
     return v
 
 
+def notes_by_key(db):
+    return {
+        key(row): row["note"] for row in db.execute("SELECT * FROM tech_item_notes")
+    }
+
+
+def set_note(db, identity, note):
+    if note:
+        db.execute(
+            "INSERT OR REPLACE INTO tech_item_notes(name,category,unit,note) VALUES(?,?,?,?)",
+            (*identity, note),
+        )
+    else:
+        db.execute(
+            "DELETE FROM tech_item_notes WHERE name=? AND category=? AND unit=?",
+            identity,
+        )
+
+
 def archive(db, r):
+    set_note(db, key(r), "")
     db.execute(
         """UPDATE tech_warehouse_moves SET archived=1
                   WHERE archived=0 AND name=? AND category=? AND unit IS ?""",
@@ -247,6 +278,8 @@ def process(db, user, data, can_delete, audit):
         check(
             not (base.keys() - items.keys()) or can_delete, "Нет права удаления.", 403
         )
+        # Сначала сохраняем комментарии для всех переносов, включая обмен названиями.
+        notes = notes_by_key(db)
         for i, old in base.items():
             if i not in items or key(old) != key(items[i]):
                 archive(db, old)
@@ -263,6 +296,8 @@ def process(db, user, data, can_delete, audit):
                 else r["balance"]
             )
             adjustment(db, r, delta, user, before + describe(r))
+            if old and key(old) != key(r) and key(old) in notes:
+                set_note(db, key(r), notes[key(old)])
             audit(
                 db,
                 num,

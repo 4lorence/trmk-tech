@@ -65,9 +65,15 @@ def user_perms_set(user: Optional[dict]) -> set:
         return set()
 
 
+def is_kiosk(user):
+    return bool(user and user.get("role") == "user" and "kiosk" in user_perms_set(user))
+
+
 def user_can(user: Optional[dict], perm: str) -> bool:
     if not user:
         return False
+    if perm == "kiosk" or is_kiosk(user):
+        return perm == "kiosk" and is_kiosk(user)
     if user.get("role") == "admin":
         return True
         

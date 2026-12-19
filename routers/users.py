@@ -46,6 +46,8 @@ async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)
         if not username:
             return RedirectResponse(url="/admin", status_code=303)
             
+        if "kiosk" in perms and (role != "user" or not password):
+            raise HTTPException(422,"Для киоска выберите роль «Пользователь» и укажите пароль")
         perm_json = json.dumps([p for p in perms if p in PERMISSIONS_DEF])
         
         # Bcrypt имеет жесткий лимит в 72 БАЙТА.
@@ -71,6 +73,8 @@ async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)
                 (username, pwd_hash, role),
             )
         db.commit()
+    except HTTPException:
+        raise
     except sqlite3.IntegrityError:
         db.rollback()
         return RedirectResponse(url="/admin", status_code=303)
@@ -91,6 +95,18 @@ def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Requ
     if row["role"] == "admin":
         raise HTTPException(status_code=400, detail="Нельзя менять права администратора")
     clean = [p for p in data.permissions if p in PERMISSIONS_DEF]
+    target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if "kiosk" in clean and not target["password_hash"]:
+        raise HTTPException(422,"Сначала задайте пароль пользователю через кнопку с ключом")
+    if "kiosk" in clean and db.execute("SELECT 1 FROM tech_counts WHERE state='draft' AND owner=?",(user_id,)).fetchone():
+        raise HTTPException(409,"Сначала завершите или отмените инвентаризацию этого пользователя")
+    from security import is_kiosk
+    if is_kiosk(dict(target)) != ("kiosk" in clean):
+        admin = _require_admin(request,db)
+        action = "включён" if "kiosk" in clean else "выключен"
+        db.execute("""INSERT INTO audit_log(entity_type,entity_id,action,user_id,user_name,details,created_at)
+                      VALUES('user',?,'update',?,?,?,?)""",
+                   (user_id,admin["id"],admin["username"],f"Киоск {action} · {target['username']}",datetime.now().strftime("%d.%m.%Y %H:%M")))
     try:
         db.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(clean), user_id))
         db.commit()
@@ -105,6 +121,11 @@ def update_user_password(user_id: int, data: PasswordUpdate, request: Request,
                         db: sqlite3.Connection = Depends(get_db)):
     _require_admin(request, db)
     pwd = (data.password or "").strip()
+    if not pwd:
+        from security import is_kiosk
+        target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if target and is_kiosk(dict(target)):
+            raise HTTPException(422, "Перед удалением пароля отключите режим киоска")
     if pwd and len(pwd) < 4:
         raise HTTPException(status_code=400, detail="Минимум 4 символа")
         
