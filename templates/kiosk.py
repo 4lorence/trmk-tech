@@ -1,6 +1,13 @@
 """Сенсорный киоск выдачи со склада ТЭЧ."""
+from pathlib import Path
+
 from inventory import CATEGORIES
+from templates.shared import MARK, ICONS
 from utils import _esc
+
+
+# Терминалу доступна только страница киоска и его API, включая при первом входе.
+WORKSPACE_CSS = (Path(__file__).resolve().parents[1] / "static" / "workspace.css").read_text(encoding="utf-8")
 
 
 def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str:
@@ -13,38 +20,43 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Выдача · Склад ТЭЧ</title>
-<script>{theme_init}</script><style>{drawer_css}{CSS}</style></head>
+<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
 <body><main>
-<header><div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13"/></svg></div>
+<header>
+<div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
-<button id="theme" aria-label="Сменить тему">◐ Тема</button><a href="/logout" style="color:var(--ink)">Выйти</a></header>
+<button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
+<a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
 <div id="activity" role="status" hidden></div>
 <div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
 <div id="banner" role="status" hidden></div>
 <div class="layout" id="workspace">
 <section class="catalog">
-<h2><span>1</span> Что берёте?</h2>
+<h2><span>1</span> Выберите позицию<button id="reset" hidden>Сбросить</button></h2>
+<div id="selectedBox" hidden><div class="grow"><strong id="selName"></strong><small id="selMeta"></small></div>
+<button id="change">Изменить</button></div>
+
 <div id="picker">
-<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off">
+<div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
 <div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
+<label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small></div>
 <div id="resultsList">Загружаем остатки…</div>
 </div>
-<div id="selectedBox" hidden><div class="grow"><strong id="selName"></strong><small id="selMeta"></small></div>
-<button id="change">Изменить</button></div>
 </section>
 <div class="checkout">
 <section>
-<h2><span>2</span> Кто берёт?</h2>
+<h2><span>2</span> Получатель</h2>
 <input type="search" id="findUser" placeholder="Найти сотрудника" aria-label="Поиск сотрудника" autocomplete="off" {"hidden" if len(users_list)<=8 else ""}>
 <div class="users-grid">{users}</div><small id="noUsers" hidden>Совпадений нет</small>
 </section>
 <section>
-<h2><span>3</span> Сколько?</h2>
+<h2><span>3</span> Количество</h2>
 <div class="qty"><button id="minus" aria-label="Уменьшить количество">−</button>
 <input type="number" id="qtyInput" aria-label="Количество" value="1" min="0.01" step="0.01" inputmode="decimal">
 <button id="plus" aria-label="Увеличить количество">+</button></div>
 <div class="quick">{"".join(f'<button data-qty="{n}">{n}</button>' for n in (1,2,5,10))}</div>
+<div class="summary" hidden><small>К выдаче</small><strong id="review"></strong></div>
 <p id="remaining" aria-live="polite"></p>
 <button id="submitBtn" disabled>Списать</button>
 </section></div></div></main>
@@ -54,23 +66,61 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 CSS = """
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{transition:none;margin:0;background:var(--bg-base);color:var(--text-primary);font:16px/1.4 var(--font-sans);--ink:#b6baff;--amber:#ffce80;--green:#57dfb7;--red:#ffa3a3}
-[data-theme=light] body{--ink:#4338ca;--amber:#8b4a04;--green:#047857;--red:#b91c1c;--text-secondary:#52525b}
-main{width:min(1160px,96%);margin:0 auto;padding:24px 0 48px}
+body{transition:none;margin:0;background:var(--bg-base);color:var(--text-primary);font:16px/1.4 var(--font-sans);--ink:var(--accent);--amber:#ffce80;--green:#57dfb7;--red:#ffa3a3}
+[data-theme=light] body{--ink:var(--accent);--amber:#8b4a04;--green:#047857;--red:#b91c1c;--text-secondary:#52525b}
+main{width:min(1240px,96%);margin:0 auto;padding:24px 0 48px}
 header,.filters,.qty,.quick,#selectedBox,.item-row,h2{display:flex;align-items:center;gap:10px}
 header{margin-bottom:20px;gap:14px}
-.brand,h2 span{display:grid;place-items:center;background:var(--accent-glow);color:var(--ink);border-radius:12px;width:48px;height:48px;flex:none}
+body header a,#theme{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-secondary);text-decoration:none;background:var(--surface-0);border-color:var(--border-color)}
+header a:hover{color:var(--accent)}
+.brand{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.03em;padding-right:20px;border-right:1px solid var(--border-color)}
+.brand span{color:var(--success)}
+.lookup{position:relative}
+.lookup svg{position:absolute;top:50%;left:16px;transform:translateY(-50%);color:var(--text-muted)}
+#searchInput{padding-left:44px;min-height:52px}
+#reset{margin-left:auto;font-size:14px;background:none;border:none;color:var(--accent);padding:4px;min-height:36px}
+.filters{flex-wrap:wrap}
+.filters label{display:flex;align-items:center;gap:7px;min-height:44px;cursor:pointer;font-size:14px}
+#available{width:19px;height:19px;accent-color:#315fd5}
+#matches{margin-left:auto}
+.summary{margin-top:16px;overflow-wrap:anywhere;border-top:1px solid var(--border-color);padding-top:12px}
+.summary strong{display:block;margin-top:3px}
+#banner{line-height:1.55}
+section{box-shadow:var(--shadow-sm)}
+#resultsList:has(.item-row){border-top:1px solid var(--border-color)}
+#resultsList .balance{font-size:15px;border-radius:9px;padding:6px 10px;background:#16b99014}
+#resultsList .item-row:disabled .balance{background:var(--surface-2)}
+#resultsList small{margin-top:3px;font-weight:400;text-transform:capitalize;color:var(--text-muted)}
+#resultsList .item-row[aria-pressed=true]{border-radius:11px}
+.quick button[aria-pressed=true]{background:var(--accent-glow)}
+#selectedBox{margin-bottom:12px;border:1px solid var(--accent)}
+.catalog:has(#selectedBox:not([hidden])) #resultsList{max-height:clamp(180px,41vh,520px)}
+@media(max-width:980px){.brand b{display:none}.brand{border:0;padding:0}}
+@media(max-width:760px){
+  header a span{display:none}
+  body header a,#theme{width:42px;padding:4px;flex:none}
+  #count-date{font-size:12px}
+  .catalog:has(#selectedBox:not([hidden])) #picker{display:none}
+  #selectedBox{margin-bottom:0;scroll-margin-top:12px}
+  .filters select{flex:1}
+  .filters #matches{flex-basis:100%;text-align:left}
+  h2{flex-wrap:wrap}
+  #reset{font-size:13px}
+}
+@media(max-width:380px){header h1{font-size:17px}.catalog h2{font-size:16px;gap:6px}}
+
+h2 span{display:grid;place-items:center;background:var(--accent-glow);color:var(--ink);border-radius:12px;width:48px;height:48px;flex:none}
 .grow{flex:1;min-width:0;overflow-wrap:anywhere}
 h1,h2,p{margin:0}
 h1{font-size:clamp(20px,3vw,26px);letter-spacing:-.6px}
 h2{font-size:18px;margin-bottom:16px}
 h2 span{width:28px;height:28px;font-size:14px;border-radius:9px}
 small,#remaining{display:block;color:var(--text-secondary);font-size:14px}
-button,input,select{min-height:46px;padding:10px 14px;border-radius:11px;color:inherit;background:var(--surface-1);border:1px solid var(--border-focus);font:inherit;min-width:0}
+button,input:not([type=checkbox]),select,header a{min-height:46px;padding:10px 14px;border-radius:11px;color:inherit;background:var(--surface-1);border:1px solid var(--border-focus);font:inherit;min-width:0}
 button,select{cursor:pointer;touch-action:manipulation}
 button{font-weight:550;overflow-wrap:anywhere}
 button:hover:enabled,button[aria-pressed=true]{border-color:var(--accent);background:var(--accent-glow)}
-button[aria-pressed=true]{color:var(--ink);box-shadow:inset 0 0 0 1px var(--accent)}
+button[aria-pressed=true]{color:var(--text-primary);box-shadow:inset 0 0 0 1px var(--accent)}
 :focus-visible{outline:3px solid var(--accent);outline-offset:1px}
 button:disabled{opacity:.55;cursor:default}
 input{width:100%}
@@ -97,13 +147,16 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 #selName{font-size:20px}
 .users-grid{display:flex;flex-wrap:wrap;gap:8px;max-height:24vh;margin-top:8px}
 .user-chip{flex:auto}
+.user-chip[aria-pressed=true]::before{content:'✓ ';color:var(--success)}
+#resultsList .item-row[aria-pressed=true] small{color:var(--text-secondary)}
+#resultsList .item-row:disabled{opacity:.72}
 .qty input{text-align:center;font-size:24px;font-weight:650;height:54px}
 .qty button{font-size:24px;width:62px;flex:none;height:54px;padding:4px}
 .quick{margin-top:10px}
 .quick button{flex:1}
 #remaining{margin:14px 0}
-#submitBtn{background:#5146d9;color:white;font-size:17px;width:100%;min-height:54px;border:none}
-#submitBtn:enabled:hover{background:#4338ca}
+#submitBtn{background:#315fd5;color:white;font-size:17px;width:100%;min-height:54px;border:none}
+#submitBtn:enabled:hover{background:#234ec0}
 #submitBtn:disabled{background:var(--surface-2);color:var(--text-secondary);opacity:1}
 @media(max-width:760px){
 .layout{grid-template-columns:minmax(0,1fr)}
@@ -169,15 +222,14 @@ async function refreshCount(){
 }
 function matches(){
   const section=$('category').value,q=fold(search.value);
-  return items.filter(r=>(!section||r.category===section)&&fold(r.name+' '+r.category).includes(q));
+  return items.filter(r=>(!$('available').checked||r.balance>0)&&(!section||r.category===section)&&fold(r.name+' '+r.category).includes(q));
 }
 function render(){
-  $('picker').hidden=!!item;
+
   $('selectedBox').hidden=!item;
   if(item){
     $('selName').textContent=item.name;
     $('selMeta').textContent=item.category+' · В наличии '+fmt(item.balance)+' '+item.unit;
-    return;
   }
   const found=matches(),top=list.scrollTop;
   $('matches').textContent='Найдено '+found.length;
@@ -189,6 +241,7 @@ function render(){
     row.className='item-row';name.className='grow';balance.className='balance';
     name.textContent=r.name;category.textContent=r.category;name.append(category);
     balance.textContent=r.balance>0?fmt(r.balance)+' '+r.unit:'Нет в наличии';
+    row.setAttribute('aria-pressed',String(r===item));
     row.disabled=r.balance<=0;row.onclick=()=>pick(r);
     row.append(name,balance);list.append(row);
   }
@@ -205,18 +258,30 @@ function update(){
   const ok=online&&item&&user&&valid&&!over;
   $('remaining').textContent=!item?'Выберите позицию на складе':!valid?'Введите количество с точностью до сотых':
     over?'Недостаточно на складе. Доступно '+fmt(item.balance)+' '+item.unit:
-    'Останется '+fmt(Math.round((item.balance-n)*100)/100)+' '+item.unit+(user?' · '+user:' · Выберите сотрудника');
+    'Останется '+fmt(Math.round((item.balance-n)*100)/100)+' '+item.unit;
   $('remaining').classList.toggle('error',!!item&&(!valid||over));
+  $('reset').hidden=!(item||user||search.value||$('category').value||$('available').checked||$('findUser').value||n!==1);
+  $('review').parentElement.hidden=!item;
+  $('review').textContent=item?item.name+' · '+(user||'Выберите получателя'):'';
   submit.disabled=busy||!ok;
   submit.textContent=busy?'Списываем…':ok?'Списать '+fmt(n)+' '+item.unit:'Списать';
-  document.querySelectorAll('[data-qty]').forEach(b=>b.disabled=!!item&&Number(b.dataset.qty)>item.balance);
+  document.querySelectorAll('[data-qty]').forEach(b=>{
+    b.disabled=!!item&&Number(b.dataset.qty)>item.balance;
+    b.setAttribute('aria-pressed',String(n===Number(b.dataset.qty)));
+  });
   $('plus').disabled=!!item&&n+1>item.balance;
   $('minus').disabled=!(n>1);
 }
 function pick(r){
   item=r;qty.value=r?Math.min(1,r.balance):1;
+  if(!r){search.value='';limit=30;}
   search.blur();render();update();
-  if(!r)search.focus();
+  if(!r){list.scrollTop=0;search.focus();}
+  else if(matchMedia('(max-width:760px)').matches)$('selectedBox').scrollIntoView({block:'start'});
+  else if(matchMedia('(pointer:fine)').matches) {
+    const next=user?qty:!$('findUser').hidden?$('findUser'):chips[0];
+    next?.focus({preventScroll:true});
+  }
 }
 async function loadItems(){
   const version=++stockVersion;
@@ -233,7 +298,11 @@ async function loadItems(){
   }catch{if(version===stockVersion)online=false;}
   $('offline').hidden=online;update();
 }
-search.oninput=$('category').onchange=()=>{limit=30;list.scrollTop=0;render();};
+search.oninput=$('category').onchange=$('available').onchange=()=>{
+  // Новый поиск отменяет прежний выбор, чтобы не списать другую позицию.
+  if(item){item=null;qty.value=1;}
+  limit=30;list.scrollTop=0;render();update();
+};
 search.onkeydown=e=>{
   if(e.key!=='Enter'||!fold(search.value))return;
   e.preventDefault();
@@ -260,6 +329,14 @@ qty.oninput=update;
 $('plus').onclick=()=>{qty.value=((Number(qty.value)||0)+1).toFixed(2)*1;update();};
 $('minus').onclick=()=>{qty.value=(Number(qty.value)-1).toFixed(2)*1;update();};
 document.querySelectorAll('[data-qty]').forEach(b=>b.onclick=()=>{qty.value=b.dataset.qty;update();});
+function resetIssue(){
+  item=null;qty.value=1;search.value='';limit=30;
+  $('category').value='';$('available').checked=false;
+  $('findUser').value='';$('findUser').oninput();
+  list.scrollTop=0;render();update();
+  if(matchMedia('(max-width:760px)').matches)window.scrollTo(0,0);
+}
+$('reset').onclick=()=>{resetIssue();search.focus();};
 submit.onclick=async()=>{
   if(busy||submit.disabled)return;
   const {name,unit,category}=item,n=qty.valueAsNumber;
@@ -273,8 +350,7 @@ submit.onclick=async()=>{
       notify(typeof err.detail==='string'?err.detail:'Проверьте данные выдачи',true);
     }else{
       notify('Списано · '+name+' — '+fmt(n)+' '+unit+' · '+user+' · '+wish());
-      item=null;qty.value=1;search.value='';limit=30;online=false;
-      list.scrollTop=0;render();
+      online=false;resetIssue();
     }
   }catch{notify('Нет подтверждения выдачи. Проверьте историю перед повтором.',true);}
   finally{

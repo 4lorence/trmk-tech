@@ -158,3 +158,64 @@ document.addEventListener('input', e => {
       searchHint : '<div class="search-hint">Идёт поиск…</div>';
   if (value.length >= 2) globalSearchTimer = setTimeout(() => performSearch(value, version), 250);
 });
+
+// Автоскрытие действует только на широких экранах.
+function setupRail() {
+  const panel = document.getElementById('drawer');
+  const edge = document.querySelector('.rail-edge');
+  const pin = panel?.querySelector('.rail-pin');
+  if (!pin || !edge) return;
+  const root = document.documentElement;
+  const desktop = matchMedia('(min-width:1100px)');
+  const automatic = () => root.classList.contains('auto-rail');
+  let timer;
+
+  function reveal(open) {
+    clearTimeout(timer);
+    document.body.classList.toggle('rail-open', open);
+    edge.setAttribute('aria-expanded', String(open));
+  }
+  function sync() {
+    reveal(false);
+    const title = automatic() ? 'Закрепить меню' : 'Скрыть меню';
+    pin.title = title;
+    pin.setAttribute('aria-label', title);
+    if (desktop.matches && document.body.classList.contains('drawer-open')) toggleDrawer();
+  }
+  function leave(e) {
+    if (e.pointerType !== 'mouse') return;
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      if (!panel.matches(':focus-within,:hover') && !edge.matches(':hover')) reveal(false);
+    }, 250);
+  }
+  pin.onclick = () => {
+    root.classList.toggle('auto-rail');
+    try { localStorage.setItem('autoRail', automatic() ? '1' : '0'); } catch {}
+    sync();
+    if (automatic()) edge.focus({preventScroll:true});
+  };
+  edge.onpointerenter = e => {
+    clearTimeout(timer);
+    if (e.pointerType === 'mouse') timer = setTimeout(() => reveal(true), 100);
+  };
+  edge.onclick = () => { reveal(true); pin.focus({preventScroll:true}); };
+  panel.addEventListener('pointerenter', () => clearTimeout(timer));
+  panel.addEventListener('pointerleave', leave);
+  edge.addEventListener('pointerleave', leave);
+  document.addEventListener('pointerdown', e => {
+    if (!panel.contains(e.target) && !edge.contains(e.target)) reveal(false);
+  });
+  document.addEventListener('focusin', e => {
+    if (!panel.contains(e.target) && e.target !== edge) reveal(false);
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape' && document.body.classList.contains('rail-open')) {
+      reveal(false);
+      edge.focus({preventScroll:true});
+    }
+  });
+  desktop.addEventListener('change', sync);
+  sync();
+}
+document.addEventListener('DOMContentLoaded', setupRail);

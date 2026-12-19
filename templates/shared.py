@@ -210,8 +210,9 @@ PWA_HEAD = """
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <link rel="apple-touch-icon" href="/static/icon.svg">
-<link rel="stylesheet" href="/static/workspace.css?v=6">
-<script src="/static/js/app.js?v=6" defer></script>
+<script>try { if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
+<link rel="stylesheet" href="/static/workspace.css?v=7">
+<script src="/static/js/app.js?v=7" defer></script>
 <script>
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('/static/sw.js').catch(console.error); });
@@ -290,10 +291,16 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         user_block = f'<div class="drawer-user-name"><b class="avatar">{_esc(current_user["username"][:1].upper())}</b> {_esc(current_user["username"])}</div>'
 
     draw = f"""
+    <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
     <aside class="drawer" id="drawer" data-area="{active_page}" aria-label="Навигация">
       <div class="drawer-head">
         {MARK}
         <div class="drawer-title">TRMK<span>TECH</span></div>
+        <button class="rail-pin" aria-label="Скрыть меню" title="Скрыть меню">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="16" rx="3"/><path d="M9 4v16M17 9l-3 3 3 3"/>
+          </svg>
+        </button>
         <button aria-label="Закрыть меню" class="drawer-close" onclick="toggleDrawer()">✕</button>
       </div>
       <nav class="drawer-nav">{links}</nav>
