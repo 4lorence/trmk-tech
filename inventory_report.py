@@ -7,7 +7,7 @@ from html import escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
-from inventory import sort_key, key
+from inventory import sort_key, key, read_draft
 from stock_config import TECH
 
 HEADERS = (
@@ -22,8 +22,10 @@ HEADERS = (
 STATES = ("Добавлено", "Удалено", "Изменено", "Без изменений")
 
 
-def statement(record):
-    data = json.loads(record["payload"])
+def statement(record, draft=False):
+    data = read_draft(record["payload"]) if draft else json.loads(record["payload"])
+    checked = set(data.get("checked", []))
+    pending = set(data.get("review", []))
     before, after = data["base"], data["items"]
     rows = []
     for i in dict.fromkeys([*before, *after]):
@@ -48,15 +50,18 @@ def statement(record):
                 return f"{a[k]} → {b[k]}"
             return r[k]
 
-        rows.append(
-            (field("name"), field("category"), field("unit"), start, end, delta, status)
-        )
+        row = (field("name"), field("category"), field("unit"), start, end, delta, status)
+        if draft:
+            check = ("Удалено" if not b else "Перепроверить" if i in pending else
+                     "Проверено" if i in checked else "Не проверено")
+            row += (check,)
+        rows.append(row)
     rows.sort(key=lambda row: sort_key(row[0].split(" → ")[-1]))
-    counts = Counter(r[-1] for r in rows)
+    counts = Counter(r[6] for r in rows)
     stats = [("До", len(before)), ("После", len(after))] + [
         (s, counts[s]) for s in STATES
     ]
-    deltas = [r[5] for r in rows if r[-1] == "Изменено" and r[5] is not None]
+    deltas = [r[5] for r in rows if r[6] == "Изменено" and r[5] is not None]
     stats.extend(
         [
             ("Излишек", sum(d > 0 for d in deltas)),
@@ -66,6 +71,9 @@ def statement(record):
     author = (
         data.get("author") or record["username"] or f"Пользователь №{record['owner']}"
     )
+    if draft:
+        return (f"Черновик инвентаризации №{record['id']} · Остатки не проведены",
+                f"Версия {record['version']} · {author}", stats, rows)
     return (
         f"Сводная ведомость №{record['id']}",
         f"{record['finished']} · {author}",
@@ -74,7 +82,7 @@ def statement(record):
     )
 
 
-def excel(report, store=TECH):
+def excel(report, store=TECH, draft=False):
     title, meta, stats, rows = report
     wb = Workbook()
     ws = wb.active
@@ -82,11 +90,11 @@ def excel(report, store=TECH):
     for line in (title, meta, "   ·   ".join(f"{k} {v}" for k, v in stats)):
         ws.append([line])
         ws.merge_cells(
-            start_row=ws.max_row, end_row=ws.max_row, start_column=1, end_column=7
+            start_row=ws.max_row, end_row=ws.max_row, start_column=1, end_column=8 if draft else 7
         )
     ws["A3"].alignment = Alignment(wrap_text=True, vertical="center")
     ws.row_dimensions[3].height = 36
-    ws.append(HEADERS)
+    ws.append(HEADERS + (("Проверка",) if draft else ()))
     for row in rows:
         ws.append(row)
     for line in ws:
@@ -101,7 +109,9 @@ def excel(report, store=TECH):
     for col, w in zip("ABCDEFG", (48, 22, 14, 14, 14, 14, 22)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "D5"
-    ws.auto_filter.ref = f"A4:G{ws.max_row}"
+    if draft:
+        ws.column_dimensions["H"].width = 22
+    ws.auto_filter.ref = f"A4:{'H' if draft else 'G'}{ws.max_row}"
     ws.print_title_rows = "1:4"
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.orientation = "landscape"

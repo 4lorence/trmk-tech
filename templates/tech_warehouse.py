@@ -84,7 +84,7 @@ def render_tech_warehouse_page(
     def options(current):
         return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{category_label(cat)}</option>' for cat in store.categories)
 
-    inventory_ui = PANEL.replace("STORE_PATH", path).replace("STORE_SIZE-count", "techCountSize" if store == TECH else "warehouseCountSize").replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
+    inventory_ui = PANEL.replace("STORE_TITLE", store.title).replace("STORE_PATH", path).replace("STORE_SIZE-count", "techCountSize" if store == TECH else "warehouseCountSize").replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
     inventory_btn = '<button class="btn btn-primary" id="openInventory" onclick="openCount()">Инвентаризация</button>' if can_count else ""
     reports_btn = f'<a class="btn btn-ghost" href="{path}/reports">Ведомости</a>' if can_report and count_date else ""
     latest = f'<a class="btn btn-ghost" href="{path}/reports">Открыть ведомость</a>' if reports_btn else ""

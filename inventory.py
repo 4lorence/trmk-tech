@@ -169,6 +169,67 @@ def editable(r):
     return {field: r[field] for field in ("name", "category", "unit", "balance")}
 
 
+def draft_view(num, version, payload, readonly=False):
+    # Не передаём второй снимок в браузер при каждом нажатии.
+    return dict(id=num, version=version, readonly=readonly,
+                can_undo=bool(payload.get("undo")) and not readonly,
+                **{k: v for k, v in payload.items() if k != "undo"})
+
+
+def read_draft(raw):
+    payload = json.loads(raw)
+    if "checked" not in payload:
+        # Старые черновики читаются без миграции и без записи при открытии.
+        base = payload["base"]
+        pending = set(payload["review"])
+        payload["checked"] = [
+            i for i, row in payload["items"].items()
+            if i not in pending and (i not in base or editable(base[i]) != row)
+        ]
+        payload["legacy"] = True
+    return payload
+
+
+def refresh_draft(payload, current):
+    """Сохранённый факт остаётся в черновике, даже если изменился учёт."""
+    base, items = payload["base"], payload["items"]
+    checked, pending = set(payload["checked"]), set(payload["review"])
+    old_keys = {key(r): i for i, r in base.items()}
+    updated, review, verified, matched = {}, [], [], set()
+    for i, row in current.items():
+        old = old_keys.get(key(row))
+        if old is None:
+            updated[i] = editable(row)
+            review.append(i)
+            continue
+        matched.add(old)
+        if base[old] != row:
+            # При повторном обновлении не затираем уже отмеченные расхождения.
+            keep = old in items and (old in checked or old in pending or items[old] != editable(base[old]))
+            updated[i] = items[old] if keep else editable(row)
+            review.append(i)
+        elif old in items:
+            updated[i] = items[old]
+            if old in pending:
+                review.append(i)
+            elif old in checked:
+                verified.append(i)
+    for i, row in items.items():
+        if i not in base:
+            updated[i] = row
+            if i in pending:
+                review.append(i)
+            elif i in checked:
+                verified.append(i)
+        elif i not in matched and (i in checked or i in pending or row != editable(base[i])):
+            # На складе позицию удалили. Не теряем внесённые данные и не
+            # восстанавливаем её автоматически без проверки сотрудником.
+            new_id = uuid4().hex
+            updated[new_id] = row
+            review.append(new_id)
+    payload.update(base=current, items=updated, review=review, checked=verified)
+
+
 def process(db, user, data, can_delete, audit, store=TECH):
     """Вызывается внутри BEGIN IMMEDIATE. Черновик имеет одного редактора."""
     op = data.get("op")
@@ -194,34 +255,62 @@ def process(db, user, data, can_delete, audit, store=TECH):
         check(op == "start", "Инвентаризация уже закрыта. Обновите страницу.")
         base = snapshot(db, store=store)
         payload = dict(
-            base=base, items={k: editable(r) for k, r in base.items()}, review=[]
+            base=base, items={k: editable(r) for k, r in base.items()}, review=[],
+            checked=[], saved_at=datetime.now().strftime("%d.%m.%Y %H:%M:%S")
         )
         num = db.execute(
             f"INSERT INTO {store.counts}(owner,state,payload) VALUES(?,'draft',?)",
             (uid, json.dumps(payload, ensure_ascii=False)),
         ).lastrowid
         audit(db, num, "create", user, f"Начата инвентаризация №{num}")
-        return dict(id=num, version=1, **payload)
+        return draft_view(num, 1, payload)
 
     num, version = draft["id"], draft["version"]
     own = draft["owner"] == uid
     check(own or user["role"] == "admin", "Другой сотрудник проводит инвентаризацию.")
-    payload = json.loads(draft["payload"])
+    payload = read_draft(draft["payload"])
     base, items, review = payload["base"], payload["items"], payload["review"]
     if op == "start":
-        return dict(id=num, version=version, readonly=not own, **payload)
+        return draft_view(num, version, payload, not own)
     check(
         num == data.get("id") and version == data.get("version"),
         "Черновик изменён в другой вкладке. Откройте его заново.",
     )
     prefix = f"Инвентаризация №{num} · "
+    if op == "preview":
+        from inventory_report import HEADERS, statement
+        _, _, stats, rows = statement(dict(draft, username=user["username"]))
+        return dict(headers=HEADERS, stats=stats, rows=rows,
+                    stale=snapshot(db, store=store) != base)
     if op == "cancel":
         db.execute(f"UPDATE {store.counts} SET state='cancelled' WHERE id=?", (num,))
         audit(db, num, "update", user, prefix + "отменена")
         return {"ok": True}
     check(own, "Редактировать может только автор.", 403)
     k = str(data.get("key", ""))
-    if op == "save":
+    checked = payload["checked"]
+    if op in ("save", "mark", "refresh", "delete"):
+        # Один уровень отмены. Предыдущий снимок не содержит цепочки undo.
+        payload.pop("undo", None)
+        # Строки заменяются целиком. Для обычной правки достаточно копии
+        # словаря и списков, а при сверке заменяется весь снимок.
+        payload["undo"] = dict(payload, items=items.copy(), checked=checked.copy(), review=review.copy())
+    if op == "undo":
+        check(payload.get("undo"), "Нет действия для отмены.")
+        payload = payload["undo"]
+        check(can_delete or not (payload["base"].keys() - payload["items"].keys()),
+              "Для восстановления удалений требуется право удаления.", 403)
+        note = "отменено последнее изменение"
+    elif op == "mark":
+        check(k in items and k not in review, "Сначала перепроверьте и сохраните количество.")
+        if k in checked:
+            checked.remove(k)
+            note = "снята отметка "
+        else:
+            checked.append(k)
+            note = "проверено "
+        note += describe(items[k])
+    elif op == "save":
         name, unit, cat = data.get("name"), data.get("unit"), data.get("category")
         check(
             all(isinstance(x, str) and x.strip() for x in (name, unit, cat))
@@ -241,7 +330,10 @@ def process(db, user, data, can_delete, audit, store=TECH):
             "Такая позиция уже есть.",
         )
         before = describe(items[k]) + " → " if k else "добавлено "
-        items[k or uuid4().hex] = new
+        k = k or uuid4().hex
+        items[k] = new
+        if k not in checked:
+            checked.append(k)
         if k in review:
             review.remove(k)
         note = before + describe(new)
@@ -253,25 +345,13 @@ def process(db, user, data, can_delete, audit, store=TECH):
         )
         check(k in items)
         note = "удалено " + describe(items.pop(k))
+        if k in checked:
+            checked.remove(k)
         if k in review:
             review.remove(k)
     elif op == "refresh":
-        current = snapshot(db, store=store)
-        # Сопоставление по тройке, поскольку при списании меняется MAX(id).
-        old_keys = {key(r): i for i, r in base.items()}
-        updated, pending = {}, []
-        for i, r in current.items():
-            old = old_keys.get(key(r))
-            if old is None or base[old] != r:
-                updated[i] = editable(r)
-                pending.append(i)
-            elif old in items:
-                updated[i] = items[old]
-                if old in review:
-                    pending.append(i)
-        updated.update((i, r) for i, r in items.items() if i not in base)
-        payload.update(base=current, items=updated, review=pending)
-        note = f"обновление остатков, перепроверить {len(pending)}"
+        refresh_draft(payload, snapshot(db, store=store))
+        note = f"обновление остатков, перепроверить {len(payload['review'])}"
     elif op == "finish":
         check(not review, "Перепроверьте отмеченные позиции.")
         check(
@@ -318,6 +398,7 @@ def process(db, user, data, can_delete, audit, store=TECH):
                 user,
                 prefix + before + describe(r),
             )
+        payload.pop("undo", None)
         payload["author"] = user["username"]
         date = datetime.now().strftime("%d.%m.%Y %H:%M")
         db.execute(
@@ -328,12 +409,13 @@ def process(db, user, data, can_delete, audit, store=TECH):
         return {"finished": date}
     else:
         raise HTTPException(400, "Неизвестная операция")
+    payload["saved_at"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")
     db.execute(
         f"UPDATE {store.counts} SET payload=?,version=version+1 WHERE id=?",
         (json.dumps(payload, ensure_ascii=False), num),
     )
     audit(db, num, "update", user, prefix + "черновик · " + note)
-    return dict(id=num, version=version + 1, **payload)
+    return draft_view(num, version + 1, payload)
 
 
 def require_balance(db, name, category, unit, qty, store=TECH):
