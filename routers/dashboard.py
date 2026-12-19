@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
+from stock_config import UNIT
 from inventory import current_count, last_count
 from security import get_session_user, user_can
 from templates.dashboard import chart, dashboard, metric, shortcut
@@ -47,16 +48,22 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
             detail = "Идёт инвентаризация"
         cards += metric("Склад ТЭЧ", count, detail, "/uchet/tech-warehouse", "warehouse", "mint")
 
-        links += shortcut("История движений", "/uchet/tech-warehouse?tab=moves", "warehouse")
+        links += shortcut("История движений ТЭЧ", "/uchet/tech-warehouse?tab=moves", "warehouse")
         if stamp and (user_can(user, "tech_warehouse.inventory") or user_can(user, "tech_warehouse.reports")):
-            links += shortcut("Ведомости", "/uchet/tech-warehouse/reports", "registry")
+            links += shortcut("Ведомости ТЭЧ", "/uchet/tech-warehouse/reports", "registry")
 
     if user_can(user, "menu.warehouse"):
-        low = db.execute("""
-            SELECT COUNT(*) FROM warehouse_items
-            WHERE stock_qty < 10 AND (is_deleted=0 OR is_deleted IS NULL)
+        count = db.execute("""
+            SELECT COUNT(*) FROM (SELECT 1 FROM unit_moves WHERE archived=0 GROUP BY name, category, unit)
         """).fetchone()[0]
-        cards += metric("Склад", low, "Позиций менее 10 шт.", "/uchet/warehouse", "warehouse", "gold")
+        stamp = last_count(db, UNIT)
+        detail = "Сверка " + stamp[:10] if stamp else "Нужна первая инвентаризация"
+        if current_count(db, UNIT):
+            detail = "Идёт инвентаризация"
+        cards += metric("Склад", count, detail, UNIT.path, "warehouse", "gold")
+        links += shortcut("Движения склада", UNIT.path + "?tab=moves", "warehouse")
+        if stamp and (user_can(user, "warehouse.inventory") or user_can(user, "warehouse.reports")):
+            links += shortcut("Ведомости склада", UNIT.path + "/reports", "registry")
 
     if user_can(user, "menu.akb"):
         low = db.execute("""

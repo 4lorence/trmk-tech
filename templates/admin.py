@@ -53,7 +53,7 @@ def _render_user_row(u) -> str:
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
-ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
+ENTITY_LABELS = {"battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
     "view": ("Просмотр", "chip-low"),
     "update": ("Изменение", "chip-med"),
@@ -74,7 +74,7 @@ def _render_audit_rows(rows) -> str:
         dt = _esc(r.get("created_at") or "")
         
         rollback_btn = ""
-        if r.get("old_data") and r.get("action") not in ("create", "login"):
+        if r.get("entity_type") != "warehouse_item" and r.get("old_data") and r.get("action") not in ("create", "login"):
             rollback_btn = f'<button class="btn btn-ghost btn-sm" onclick="rollbackAudit({r["id"]})" title="Откатить">↺</button>'
             
         html += f"""
@@ -515,7 +515,7 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
             entity_label = ENTITY_LABELS.get(r.get("entity_type"), r.get("entity_type"))
             
             rollback_btn = ""
-            if r.get("old_data") and r.get("action") not in ("create", "login"):
+            if r.get("entity_type") != "warehouse_item" and r.get("old_data") and r.get("action") not in ("create", "login"):
                 rollback_btn = f'<button class="btn btn-ghost btn-sm" onclick="rollbackAudit({r["id"]})" style="margin-top:6px">↺ Откатить</button>'
                 
             audit_cards += f"""

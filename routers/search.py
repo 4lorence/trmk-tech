@@ -4,6 +4,8 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
+from stock_config import UNIT
+from inventory import stock_rows
 from database import get_db
 from security import get_session_user, user_can
 from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
@@ -28,11 +30,9 @@ def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(
             if q in (r["title"] or "").lower() or q in (r["comment"] or "").lower():
                 items.append(r)
         
-        all_warehouse = db.execute("SELECT id, sheet, name, extra, stock_qty, tech_qty, note FROM warehouse_items WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
-        for r in (all_warehouse if user_can(user, "menu.warehouse") else []):
-            if q in (r["name"] or "").lower() or q in (r["extra"] or "").lower() or q in (r["note"] or "").lower():
-                warehouse.append(r)
-        
+        if user_can(user, "menu.warehouse"):
+            warehouse = stock_rows(db, q=q, store=UNIT)
+
         all_batteries = db.execute("SELECT id, capacity, chemistry, quantity, note FROM batteries WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
         for r in (all_batteries if user_can(user, "menu.akb") else []):
             cap_str = str(r["capacity"]).lower()
@@ -48,10 +48,9 @@ def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(
                 title = _esc(r["title"])
                 meta = f"Заказчик: {_esc(r['created_by'])} · Статус: {_esc(r['status'])}"
             elif type_ == "warehouse":
-                link = f"/uchet/warehouse?sheet={r['sheet']}#wh-{r['id']}"
-                title = f"{_esc(r['name'])} ({_esc(r['extra'])})" if r['extra'] else _esc(r['name'])
-                total = (r["tech_qty"] or 0) + (r["stock_qty"] or 0)
-                meta = f"ТЭЧ: {r['tech_qty']} · Склад: {r['stock_qty']} · Всего: {total} шт"
+                link = f"/uchet/warehouse?category={quote(r['category'])}&amp;q={quote(r['name'],safe='')}"
+                title = _esc(r["name"])
+                meta = f"{_esc(r['category'])} · Остаток: {r['balance']:g} {_esc(r['unit'])}"
             else:
                 link = f"/uchet/akb#bat-{r['id']}"
                 title = f"АКБ {r['capacity']} {r['chemistry']}"
@@ -108,10 +107,9 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
 
     # 2. Склад
     if user_can(user, "menu.warehouse"):
-        rows = db.execute("SELECT id, sheet, name, extra FROM warehouse_items WHERE (is_deleted=0 OR is_deleted IS NULL) AND (search_lower(name) LIKE ? OR search_lower(extra) LIKE ?) LIMIT 3", (f"%{q}%", f"%{q}%")).fetchall()
-        for r in rows:
-            title = f"{r['name']} ({r['extra']})" if r['extra'] else r['name']
-            results.append({"type": "Склад", "icon": "📦", "title": title, "link": f"/uchet/warehouse?sheet={quote(str(r['sheet']), safe='')}#wh-{r['id']}"})
+        for r in stock_rows(db, q=q, store=UNIT)[:3]:
+            results.append({"type": f"Склад ({r['category']})", "icon": "📦", "title": r["name"],
+                            "link": f"/uchet/warehouse?category={quote(r['category'])}&q={quote(r['name'],safe='')}"})
 
     # 2.5 Склад ТЭЧ
     if user_can(user, "menu.tech_warehouse"):

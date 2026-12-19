@@ -33,6 +33,52 @@ def migrate_kiosk_issues(c):
     c.execute("RELEASE kiosk_issues")
 
 
+def migrate_unit_stock(c):
+    """Один раз копируем каталог с нулевым остатком. Старые таблицы остаются архивом."""
+    from config import WAREHOUSE_SHEET_LABELS
+
+    if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='unit_moves'").fetchone():
+        return
+    c.execute("SAVEPOINT unit_stock")
+    c.execute("""CREATE TABLE unit_moves (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, category TEXT NOT NULL, month_label TEXT NOT NULL DEFAULT 'Ручной ввод',
+        name TEXT NOT NULL, invoice TEXT DEFAULT '', serial_number TEXT DEFAULT '', unit TEXT NOT NULL DEFAULT 'шт.',
+        qty REAL NOT NULL, operation TEXT NOT NULL DEFAULT 'in', comment TEXT DEFAULT '', user_name TEXT DEFAULT '',
+        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, archived INTEGER NOT NULL DEFAULT 0,
+        adjustment INTEGER NOT NULL DEFAULT 0, issue_id INTEGER, issued_at TEXT, legacy_id INTEGER UNIQUE
+    )""")
+    c.execute("CREATE INDEX unit_balance ON unit_moves(archived, name, category, unit)")
+    c.execute("""CREATE TABLE unit_notes(name TEXT, category TEXT, unit TEXT, note TEXT,
+                 PRIMARY KEY(name,category,unit))""")
+    c.execute("""CREATE TABLE unit_photos(name TEXT, category TEXT, unit TEXT, filename TEXT,
+                 PRIMARY KEY(name,category,unit))""")
+    c.execute("""CREATE TABLE unit_counts(id INTEGER PRIMARY KEY AUTOINCREMENT, owner INTEGER NOT NULL,
+                 version INTEGER NOT NULL DEFAULT 1, state TEXT NOT NULL, finished TEXT, payload TEXT NOT NULL)""")
+    c.execute("CREATE UNIQUE INDEX one_unit_count ON unit_counts(state) WHERE state='draft'")
+    used = set()
+    rows = c.execute("""SELECT id,sheet,name,extra,note,image_path FROM warehouse_items
+                        WHERE COALESCE(is_deleted,0)=0 ORDER BY id""").fetchall()
+    for old_id, sheet, name, extra, note, photo in rows:
+        category = WAREHOUSE_SHEET_LABELS.get(sheet, {}).get("short", "Прочее")
+        name = name.strip() or f"Позиция №{old_id}"
+        extra = (extra or "").strip()
+        if extra and extra.casefold() not in name.casefold():
+            name += f" ({extra})"
+        while (category, name) in used:
+            name += f" №{old_id}"
+        used.add((category, name))
+        c.execute("""INSERT INTO unit_moves(category,name,qty,month_label,adjustment,legacy_id)
+                     VALUES(?,?,0,'Начальный каталог',1,?)""", (category, name, old_id))
+        if note:
+            c.execute("INSERT INTO unit_notes VALUES(?,?,'шт.',?)", (name, category, note))
+        if photo:
+            c.execute("INSERT INTO unit_photos VALUES(?,?,'шт.',?)", (name, category, photo))
+    c.execute("""INSERT INTO audit_log(entity_type,action,user_name,details,created_at)
+                 VALUES('warehouse','create','Система',?,strftime('%d.%m.%Y %H:%M','now','localtime'))""",
+              (f"Создан каталог склада с нулевыми остатками. Позиций: {len(rows)}",))
+    c.execute("RELEASE unit_stock")
+
+
 def init_db() -> None:
     with sqlite3.connect(DB_NAME, check_same_thread=False) as conn:
         c = conn.cursor()
@@ -261,6 +307,7 @@ def init_db() -> None:
                 order += 10
                 c.execute("INSERT INTO warehouse_items (sheet, name, extra, tech_qty, stock_qty, display_order) VALUES (?, ?, ?, ?, ?, ?)", (sheet, name, extra, tech, stock, order))
 
+        migrate_unit_stock(c)
         conn.commit()
 
 

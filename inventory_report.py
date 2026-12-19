@@ -8,6 +8,7 @@ from html import escape
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
 from inventory import sort_key, key
+from stock_config import TECH
 
 HEADERS = (
     "Наименование",
@@ -73,11 +74,11 @@ def statement(record):
     )
 
 
-def excel(report):
+def excel(report, store=TECH):
     title, meta, stats, rows = report
     wb = Workbook()
     ws = wb.active
-    ws.title = "Склад ТЭЧ"
+    ws.title = store.title
     for line in (title, meta, "   ·   ".join(f"{k} {v}" for k, v in stats)):
         ws.append([line])
         ws.merge_cells(
@@ -111,7 +112,7 @@ def excel(report):
     return buf.getvalue()
 
 
-def page(report, records, current):
+def page(report, records, current, store=TECH):
     title, meta, stats, rows = report
     options = "".join(
         f'<option value="{r["id"]}" {"selected" if r["id"] == current else ""}>№{r["id"]} · {escape(r["finished"])}</option>'
@@ -139,7 +140,7 @@ def page(report, records, current):
             + "</tr>"
         )
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · ТЭЧ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · {store.title}</title>
 <style>
 body{{font:15px system-ui;color:#183149;background:#f4f7fa;margin:3vw auto;padding:0 16px;max-width:1180px}}
 nav,.metrics{{display:flex;flex-wrap:wrap;gap:10px;align-items:center}}
@@ -155,10 +156,10 @@ small{{display:block;margin:12px 0}}footer{{margin-top:42px}}
 @page{{size:A4 landscape;margin:12mm}}
 @media print{{nav,label{{display:none}}body{{background:white;font-size:10pt;padding:0;margin:0}}.wrap{{overflow:visible}}th,td{{color:black;background:white;min-width:0;padding:5px}}tr,footer{{break-inside:avoid}}}}
 </style>
-<nav><a href="/uchet/tech-warehouse?tab=moves">← История движений</a>
+<nav><a href="{store.path}?tab=moves">← История движений</a>
 <select aria-label="Выбрать ведомость" onchange="location.search='?number='+this.value">{options}</select>
 <a href="?number={current}&xlsx=true">Скачать Excel</a><button onclick="window.print()">Печать / PDF</button></nav>
-<h1>{title}</h1><p>Склад ТЭЧ · {escape(meta)}</p><section class="metrics">{metrics}</section>
+<h1>{title}</h1><p>{store.title} · {escape(meta)}</p><section class="metrics">{metrics}</section>
 <p><label><input type="checkbox" id="changes"> Только изменения</label> <span id="shown">Все строки · {len(rows)}</span></p>
 <div class="wrap"><table><thead><tr>{"".join("<th>" + v + "</th>" for v in HEADERS)}</tr></thead><tbody>{"".join(lines)}</tbody></table></div>
 <small>Излишек и недостача указаны в позициях из числа изменённых. Стрелка показывает прежнее и новое значение. При смене единицы разница не рассчитывается. Итоги и Excel охватывают всю ведомость.</small>

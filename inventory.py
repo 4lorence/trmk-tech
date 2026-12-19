@@ -7,9 +7,10 @@ from datetime import datetime
 from uuid import uuid4
 
 from fastapi import HTTPException
+from stock_config import TECH, UNIT
 
 
-CATEGORIES = ("основной", "31.40", "гуманитарная помощь")
+CATEGORIES = TECH.categories
 
 
 def migrate_inventory(c):
@@ -34,16 +35,16 @@ def migrate_inventory(c):
                  ON tech_counts(state) WHERE state='draft'""")
 
 
-def current_count(db):
-    return db.execute("""
-        SELECT c.id, c.owner, u.username FROM tech_counts c
+def current_count(db, store=TECH):
+    return db.execute(f"""
+        SELECT c.id, c.owner, u.username FROM {store.counts} c
         LEFT JOIN users u ON u.id=c.owner WHERE c.state='draft'
     """).fetchone()
 
 
-def last_count(db):
+def last_count(db, store=TECH):
     row = db.execute(
-        "SELECT finished FROM tech_counts WHERE state='done' ORDER BY id DESC LIMIT 1"
+        f"SELECT finished FROM {store.counts} WHERE state='done' ORDER BY id DESC LIMIT 1"
     ).fetchone()
     return row[0] if row else ""
 
@@ -66,13 +67,13 @@ MATCH = " OR ".join(
 )
 
 
-def stock_rows(db, category="all", q=""):
+def stock_rows(db, category="all", q="", store=TECH):
     prepare_search(db)
     having = (
         f""" HAVING MAX({MATCH}) OR EXISTS (
-        SELECT 1 FROM tech_item_notes n
-        WHERE n.name=tech_warehouse_moves.name AND n.category=tech_warehouse_moves.category
-          AND n.unit=tech_warehouse_moves.unit AND instr(tech_fold(n.note),tech_fold(?))>0
+        SELECT 1 FROM {store.notes} n
+        WHERE n.name={store.moves}.name AND n.category={store.moves}.category
+          AND n.unit={store.moves}.unit AND instr(tech_fold(n.note),tech_fold(?))>0
     )"""
         if q.strip()
         else ""
@@ -83,7 +84,7 @@ def stock_rows(db, category="all", q=""):
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE 0 END),2) AS total_in,
             ROUND(SUM(CASE WHEN operation='out' THEN qty ELSE 0 END),2) AS total_out,
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2) AS balance
-        FROM tech_warehouse_moves WHERE archived=0 AND (?='all' OR category=?)
+        FROM {store.moves} WHERE archived=0 AND (?='all' OR category=?)
         GROUP BY name, category, unit
         {having}
     """,
@@ -117,52 +118,54 @@ def amount(v):
     return v
 
 
-def notes_by_key(db):
+def notes_by_key(db, store=TECH):
     return {
-        key(row): row["note"] for row in db.execute("SELECT * FROM tech_item_notes")
+        key(row): row["note"] for row in db.execute(f"SELECT * FROM {store.notes}")
     }
 
 
-def set_note(db, identity, note):
+def set_note(db, identity, note, store=TECH):
     if note:
         db.execute(
-            "INSERT OR REPLACE INTO tech_item_notes(name,category,unit,note) VALUES(?,?,?,?)",
+            f"INSERT OR REPLACE INTO {store.notes}(name,category,unit,note) VALUES(?,?,?,?)",
             (*identity, note),
         )
     else:
         db.execute(
-            "DELETE FROM tech_item_notes WHERE name=? AND category=? AND unit=?",
+            f"DELETE FROM {store.notes} WHERE name=? AND category=? AND unit=?",
             identity,
         )
 
 
-def archive(db, r):
-    set_note(db, key(r), "")
+def archive(db, r, store=TECH):
+    set_note(db, key(r), "", store=store)
+    if store == UNIT:
+        db.execute("DELETE FROM unit_photos WHERE name=? AND category=? AND unit=?", key(r))
     db.execute(
-        """UPDATE tech_warehouse_moves SET archived=1
+        f"""UPDATE {store.moves} SET archived=1
                   WHERE archived=0 AND name=? AND category=? AND unit IS ?""",
         key(r),
     )
 
 
-def adjustment(db, r, delta, user, note):
+def adjustment(db, r, delta, user, note, store=TECH):
     db.execute(
-        """INSERT INTO tech_warehouse_moves
+        f"""INSERT INTO {store.moves}
         (name,category,unit,qty,operation,month_label,comment,user_name,adjustment)
         VALUES(?,?,?,?,?,'Инвентаризация',?,?,1)""",
         (*key(r), abs(delta), "in" if delta >= 0 else "out", note, user["username"]),
     )
 
 
-def snapshot(db):
-    return {str(r["ref"]): r for r in stock_rows(db)}
+def snapshot(db, store=TECH):
+    return {str(r["ref"]): r for r in stock_rows(db, store=store)}
 
 
 def editable(r):
     return {field: r[field] for field in ("name", "category", "unit", "balance")}
 
 
-def process(db, user, data, can_delete, audit):
+def process(db, user, data, can_delete, audit, store=TECH):
     """Вызывается внутри BEGIN IMMEDIATE. Черновик имеет одного редактора."""
     op = data.get("op")
     uid = user["id"]
@@ -172,25 +175,25 @@ def process(db, user, data, can_delete, audit):
             "Требуется подтверждение удаления.",
             403,
         )
-        row = snapshot(db).get(str(data.get("ref")))
+        row = snapshot(db, store=store).get(str(data.get("ref")))
         check(
             row
             and row["balance"] == data.get("balance")
             and row["moves"] == data.get("moves")
         )
-        archive(db, row)
+        archive(db, row, store=store)
         audit(db, row["ref"], "delete", user, "Удалено наименование " + describe(row))
         return {"ok": True}
 
-    draft = db.execute("SELECT * FROM tech_counts WHERE state='draft'").fetchone()
+    draft = db.execute(f"SELECT * FROM {store.counts} WHERE state='draft'").fetchone()
     if not draft:
         check(op == "start", "Инвентаризация уже закрыта. Обновите страницу.")
-        base = snapshot(db)
+        base = snapshot(db, store=store)
         payload = dict(
             base=base, items={k: editable(r) for k, r in base.items()}, review=[]
         )
         num = db.execute(
-            "INSERT INTO tech_counts(owner,state,payload) VALUES(?,'draft',?)",
+            f"INSERT INTO {store.counts}(owner,state,payload) VALUES(?,'draft',?)",
             (uid, json.dumps(payload, ensure_ascii=False)),
         ).lastrowid
         audit(db, num, "create", user, f"Начата инвентаризация №{num}")
@@ -209,7 +212,7 @@ def process(db, user, data, can_delete, audit):
     )
     prefix = f"Инвентаризация №{num} · "
     if op == "cancel":
-        db.execute("UPDATE tech_counts SET state='cancelled' WHERE id=?", (num,))
+        db.execute(f"UPDATE {store.counts} SET state='cancelled' WHERE id=?", (num,))
         audit(db, num, "update", user, prefix + "отменена")
         return {"ok": True}
     check(own, "Редактировать может только автор.", 403)
@@ -218,7 +221,7 @@ def process(db, user, data, can_delete, audit):
         name, unit, cat = data.get("name"), data.get("unit"), data.get("category")
         check(
             all(isinstance(x, str) and x.strip() for x in (name, unit, cat))
-            and cat in CATEGORIES,
+            and cat in store.categories,
             "Проверьте название, раздел и единицу.",
             422,
         )
@@ -249,7 +252,7 @@ def process(db, user, data, can_delete, audit):
         if k in review:
             review.remove(k)
     elif op == "refresh":
-        current = snapshot(db)
+        current = snapshot(db, store=store)
         # Сопоставление по тройке, поскольку при списании меняется MAX(id).
         old_keys = {key(r): i for i, r in base.items()}
         updated, pending = {}, []
@@ -268,7 +271,7 @@ def process(db, user, data, can_delete, audit):
     elif op == "finish":
         check(not review, "Перепроверьте отмеченные позиции.")
         check(
-            snapshot(db) == base,
+            snapshot(db, store=store) == base,
             "Склад изменился. Нажмите «Обновить остатки» и перепроверьте отмеченные позиции.",
         )
         check(
@@ -279,10 +282,11 @@ def process(db, user, data, can_delete, audit):
             not (base.keys() - items.keys()) or can_delete, "Нет права удаления.", 403
         )
         # Сначала сохраняем комментарии для всех переносов, включая обмен названиями.
-        notes = notes_by_key(db)
+        notes = notes_by_key(db, store=store)
+        photos = photos_by_key(db) if store == UNIT else {}
         for i, old in base.items():
             if i not in items or key(old) != key(items[i]):
-                archive(db, old)
+                archive(db, old, store=store)
             if i not in items:
                 audit(db, num, "delete", user, prefix + "удалено " + describe(old))
         for i, r in items.items():
@@ -295,9 +299,11 @@ def process(db, user, data, can_delete, audit):
                 if old and key(old) == key(r)
                 else r["balance"]
             )
-            adjustment(db, r, delta, user, before + describe(r))
+            adjustment(db, r, delta, user, before + describe(r), store=store)
             if old and key(old) != key(r) and key(old) in notes:
-                set_note(db, key(r), notes[key(old)])
+                set_note(db, key(r), notes[key(old)], store=store)
+            if old and key(old) != key(r) and key(old) in photos:
+                db.execute("INSERT OR REPLACE INTO unit_photos VALUES(?,?,?,?)", (*key(r), photos[key(old)]))
             audit(
                 db,
                 num,
@@ -308,7 +314,7 @@ def process(db, user, data, can_delete, audit):
         payload["author"] = user["username"]
         date = datetime.now().strftime("%d.%m.%Y %H:%M")
         db.execute(
-            "UPDATE tech_counts SET state='done',finished=?,payload=? WHERE id=?",
+            f"UPDATE {store.counts} SET state='done',finished=?,payload=? WHERE id=?",
             (date, json.dumps(payload, ensure_ascii=False), num),
         )
         audit(db, num, "update", user, prefix + f"завершена, позиций {len(items)}")
@@ -316,20 +322,24 @@ def process(db, user, data, can_delete, audit):
     else:
         raise HTTPException(400, "Неизвестная операция")
     db.execute(
-        "UPDATE tech_counts SET payload=?,version=version+1 WHERE id=?",
+        f"UPDATE {store.counts} SET payload=?,version=version+1 WHERE id=?",
         (json.dumps(payload, ensure_ascii=False), num),
     )
     audit(db, num, "update", user, prefix + "черновик · " + note)
     return dict(id=num, version=version + 1, **payload)
 
 
-def require_balance(db, name, category, unit, qty):
+def require_balance(db, name, category, unit, qty, store=TECH):
     bal = db.execute(
-        """SELECT ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2)
-                        FROM tech_warehouse_moves WHERE archived=0 AND name=? AND category=? AND unit=?""",
+        f"""SELECT ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2)
+                        FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=?""",
         (name, category, unit),
     ).fetchone()[0]
     check(
         bal is not None and bal >= qty,
         "Позиция удалена или недостаточно остатка. Проверьте склад.",
     )
+
+
+def photos_by_key(db):
+    return {key(row): row["filename"] for row in db.execute("SELECT * FROM unit_photos")}

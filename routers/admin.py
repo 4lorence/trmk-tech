@@ -93,18 +93,14 @@ def rollback_audit(log_id: int, request: Request, db: sqlite3.Connection = Depen
     if not log or not log["old_data"]:
         raise HTTPException(status_code=400, detail="Нет данных для отката")
 
+    if log["entity_type"] == "warehouse_item":
+        raise HTTPException(409, "Старая версия склада доступна только для просмотра")
     old = json.loads(log["old_data"])
     entity_id = log["entity_id"]
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
 
     try:
-        if log["entity_type"] == "warehouse_item":
-            db.execute("""
-                UPDATE warehouse_items SET 
-                name=?, extra=?, tech_qty=?, stock_qty=?, note=?, is_deleted=0, updated_at=?, updated_by=? 
-                WHERE id=?
-            """, (old.get("name",""), old.get("extra",""), old.get("tech_qty",0), old.get("stock_qty",0), old.get("note",""), now, user["username"], entity_id))
-        elif log["entity_type"] == "battery":
+        if log["entity_type"] == "battery":
             db.execute("""
                 UPDATE batteries SET 
                 capacity=?, chemistry=?, category=?, quantity=?, note=?, is_deleted=0, updated_at=?, updated_by=? 

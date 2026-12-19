@@ -1,6 +1,6 @@
 """Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
 from urllib.parse import urlencode
-from inventory import CATEGORIES
+from stock_config import TECH, UNIT
 from utils import _esc, _fmt_num
 
 
@@ -12,15 +12,15 @@ def _fmt(v) -> str:
         return str(v)
 
 
-def _delete_move(m, can_delete):
+def _delete_move(m, can_delete, path):
     return (
-        f'<form action="/uchet/tech-warehouse/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
+        f'<form action="{path}/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
         f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
         if can_delete and not m["archived"] and not m["adjustment"] else ""
     )
 
 
-def _issue_row(group, can_delete):
+def _issue_row(group, can_delete, path):
     first = group[0]
     totals = {}
     lines = []
@@ -31,7 +31,7 @@ def _issue_row(group, can_delete):
         lines.append(f"""
             <li><div><strong>{_esc(m["name"])}</strong>
             <small>{_esc(m["category"])}{archived}</small></div>
-            <b>{_fmt(m["qty"])} {_esc(unit)}</b>{_delete_move(m, can_delete)}</li>""")
+            <b>{_fmt(m["qty"])} {_esc(unit)}</b>{_delete_move(m, can_delete, path)}</li>""")
     amounts = " · ".join(f"{_fmt(n)} {_esc(unit)}" for unit, n in totals.items())
     return f"""<tr class="issue-row"><td colspan="9">
         <details class="issue">
@@ -63,6 +63,7 @@ def render_tech_warehouse_page(
     theme_js: str,
     drawer_css: str,
     drawer_js: str,
+    store=TECH, can_create=True,
     count_date: str = "",
     active_count=None,
     can_count: bool = False,
@@ -72,14 +73,22 @@ def render_tech_warehouse_page(
 ) -> str:
     from templates.inventory import PANEL, status_banner
     from templates.stock_search import search_box
-    def options(current):
-        return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{cat.capitalize()}</option>' for cat in CATEGORIES)
+    path = store.path
+    def category_label(cat):
+        return cat.capitalize() if store == TECH else cat
 
-    inventory_ui = PANEL.replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
+    def options(current):
+        return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{category_label(cat)}</option>' for cat in store.categories)
+
+    inventory_ui = PANEL.replace("STORE_PATH", path).replace("STORE_SIZE-count", "techCountSize" if store == TECH else "warehouseCountSize").replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
     inventory_btn = '<button class="btn btn-primary" id="openInventory" onclick="openCount()">Инвентаризация</button>' if can_count else ""
-    reports_btn = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Ведомости</a>' if can_report and count_date else ""
-    latest = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Открыть ведомость</a>' if reports_btn else ""
+    reports_btn = f'<a class="btn btn-ghost" href="{path}/reports">Ведомости</a>' if can_report and count_date else ""
+    latest = f'<a class="btn btn-ghost" href="{path}/reports">Открыть ведомость</a>' if reports_btn else ""
     stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)} {latest}</div>' if count_date and tab=="moves" else ""
+    archive_link = '<a class="btn btn-ghost" href="/uchet/warehouse/legacy">Архив до перехода</a>' if store == UNIT else ""
+    first_count = ""
+    if store == UNIT and not count_date and not active_count:
+        first_count = '<div class="panel">Начальные остатки равны нулю. Проведите первую инвентаризацию, чтобы внести фактическое количество.</div>'
     datalist_opts = "".join(f'<option value="{_esc(n)}">' for n in item_names)
 
     # Таблица остатков с выпадающей строкой прихода/расхода по стрелочке справа
@@ -91,6 +100,10 @@ def render_tech_warehouse_page(
         r_cat = _esc(row["category"])
         r_unit = _esc(row["unit"])
 
+        photo = ""
+        if store == UNIT:
+            from templates.warehouse import photo_html
+            photo = photo_html(row, can_edit)
         note = _esc(row.get("note",""))
         note_html = f'<div class="position-note">{note}</div>'
         if can_edit:
@@ -105,6 +118,8 @@ def render_tech_warehouse_page(
                 <div role="alert"></div>
               </form>
             </details>"""
+        if photo:
+            note_html = f'<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">{note_html}{photo}</div>'
         arrow = f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>' if can_edit else ""
         cross = (f'<button class="row-del" title="Удалить наименование" data-name="{r_name}" data-cat="{r_cat}" '
                  f'data-unit="{r_unit}" onclick="removeStock(this,{row["ref"]},{bal},{row["moves"]})">✕</button>') if can_delete else ""
@@ -125,7 +140,7 @@ def render_tech_warehouse_page(
             stock_rows += f"""
         <tr id="row-menu-{idx}" class="row-menu" style="display:none;background:var(--surface-1);">
           <td colspan="7" style="padding:12px 14px;border-left:2px solid var(--accent);">
-            <form action="/uchet/tech-warehouse/move" method="post" class="inline-edit-form">
+            <form action="{path}/move" method="post" class="inline-edit-form">
               <input type="hidden" name="name" value="{r_name}">
               <input type="hidden" name="category" value="{r_cat}">
               <input type="hidden" name="unit" value="{r_unit}">
@@ -144,19 +159,19 @@ def render_tech_warehouse_page(
 
     if not stock_rows:
         colspan = 7 if can_edit or can_delete else 6
-        stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет данных. Нажми «📥 Импорт Excel» сверху или кнопку «+» снизу.</td></tr>'
+        stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет подходящих позиций.</td></tr>'
 
     # Таблица истории движений
     move_rows = ""
     for group in moves:
         m = group[0]
         if m["issue_id"] is not None:
-            move_rows += _issue_row(group, can_delete)
+            move_rows += _issue_row(group, can_delete, path)
             continue
         badge = '<span class="chip badge-in">Приход</span>' if m["operation"] == "in" else '<span class="chip badge-out">Расход</span>'
         if m["archived"]:
             badge += ' <small>Архив</small>'
-        del_btn = _delete_move(m, can_delete)
+        del_btn = _delete_move(m, can_delete, path)
         move_rows += f"""
         <tr>
           <td style="color:var(--text-muted);white-space:nowrap;font-size:12px;">{_esc(m["category"])}<br>{_esc(m["month_label"])}</td>
@@ -172,11 +187,12 @@ def render_tech_warehouse_page(
     if not move_rows:
         move_rows = '<tr><td colspan="9" class="empty">История операций пуста.</td></tr>'
 
-    import_btn = '<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">📥 Импорт Excel</button>' if can_edit else ""
-    import_box = """
+    allow_import = can_edit and can_create
+    import_btn = '<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">📥 Импорт Excel</button>' if allow_import else ""
+    import_box = f"""
     <div id="import-box" class="panel" hidden>
       <div class="panel-title">Импорт из Excel (.xlsx)</div>
-      <form action="/uchet/tech-warehouse/import" method="post" enctype="multipart/form-data" class="inline-form">
+      <form action="{path}/import" method="post" enctype="multipart/form-data" class="inline-form">
         <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
         <label class="check-label">
           <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked)this.checked=confirm(&quot;Архивировать все текущие позиции при импорте?&quot;)">
@@ -184,15 +200,15 @@ def render_tech_warehouse_page(
         </label>
         <button type="submit" class="btn btn-primary">Загрузить в базу</button>
       </form>
-    </div>""" if can_edit else ""
+    </div>""" if allow_import else ""
 
     fab_and_modal = f"""
     <button class="fab" onclick="openAddModal()" title="Добавить позицию">+</button>
 
     <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
       <div class="modal">
-        <h3>Новая операция (Склад ТЭЧ)</h3>
-        <form action="/uchet/tech-warehouse/move" method="post">
+        <h3>Новая операция ({store.title})</h3>
+        <form action="{path}/move" method="post">
           <div class="modal-field">
             <label>Наименование *</label>
             <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
@@ -247,7 +263,7 @@ def render_tech_warehouse_page(
           </div>
         </form>
       </div>
-    </div>""" if can_edit else ""
+    </div>""" if can_create else ""
 
     if tab == "stock":
         th_action = '<th style="width:90px;"></th>' if can_edit or can_delete else ""
@@ -288,12 +304,12 @@ def render_tech_warehouse_page(
     def link(label, css="btn btn-ghost", **changes):
         args = dict(category=category, tab=tab, q=q, size=size)
         args.update(changes)
-        return f'<a class="{css}" href="/uchet/tech-warehouse?{_esc(urlencode(args))}">{label}</a>'
+        return f'<a class="{css}" href="{path}?{_esc(urlencode(args))}">{label}</a>'
 
     reset_btn = link("Сброс",q="") if q else ""
     section_tabs = "".join(
-        link("Все разделы" if cat=="all" else cat.capitalize(), "tab active" if category==cat else "tab", category=cat)
-        for cat in ("all", *CATEGORIES)
+        link("Все разделы" if cat=="all" else category_label(cat), "tab active" if category==cat else "tab", category=cat)
+        for cat in ("all", *store.categories)
     )
     stock_tab = link(f"Остатки ({total_positions})","tab active" if tab=="stock" else "tab",tab="stock")
     history_tab = link("История движений","tab active" if tab=="moves" else "tab",tab="moves")
@@ -306,7 +322,7 @@ def render_tech_warehouse_page(
     return f"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<meta name="theme-color" content="#09090b"><title>Склад ТЭЧ</title>
+<meta name="theme-color" content="#09090b"><title>{store.title}</title>
 <script>{theme_init}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -403,13 +419,14 @@ tbody tr:last-child td{{border-bottom:none;}}
     <button class="burger" onclick="toggleDrawer()">☰</button>
     <div class="logo">🛠️</div>
     <div>
-      <h1>Склад ТЭЧ</h1>
+      <h1>{store.title}</h1>
       <div class="status">{status_html}</div>
     </div>
-    <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}{reports_btn}</div>
+    <div class="header-actions"><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}{reports_btn}{archive_link}</div>
   </div>
 
-  {status_banner(active_count)}
+  {first_count}
+  {status_banner(active_count, path)}
   <div class="bento-grid">
     <div class="bento-stat">
       <div class="bento-stat-label">Позиций</div>
@@ -437,7 +454,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       {section_tabs}<span style="flex:1;"></span>{stock_tab}{history_tab}
     </div>
 
-    <form method="get" action="/uchet/tech-warehouse" class="search-row">
+    <form method="get" action="{path}" class="search-row">
       <input type="hidden" name="category" value="{_esc(category)}">
       <input type="hidden" name="tab" value="{_esc(tab)}">
       {search_box(q, suggestions)}
@@ -466,7 +483,7 @@ async function saveStockNote(event,form) {{
   msg.textContent='';
   form.inert=true;
   try {{
-    const response=await fetch('/uchet/tech-warehouse/note',{{method:'POST',body:data}});
+    const response=await fetch('{path}/note',{{method:'POST',body:data}});
     const result=await response.json();
     if(!response.ok)throw Error(result.detail||'Не удалось сохранить комментарий');
     field.defaultValue=field.value=output.textContent=result.note;
