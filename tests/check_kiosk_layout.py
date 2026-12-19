@@ -1,0 +1,63 @@
+"""Проверка панели выдачи в Playwright Chromium без запуска сервера и рабочей БД."""
+
+import os
+import sys
+import tempfile
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+
+def run():
+    from templates.kiosk import render_kiosk_page
+    from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT
+
+    html = render_kiosk_page(
+        [f"Сотрудник {i}" for i in range(25)], THEME_INIT_SCRIPT, DRAWER_CSS
+    )
+    items = [
+        dict(name=f"Позиция {i}", category="основной", unit="шт.", balance=5)
+        for i in range(25)
+    ]
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = browser.new_page()
+        page.route("**/kiosk", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
+        page.route("**/api/kiosk/items", lambda route: route.fulfill(json=items))
+        page.route("**/api/kiosk/inventory", lambda route: route.fulfill(
+            json={"active": {"id": 1, "author": "Сотрудник"}, "finished": ""}
+        ))
+        for width, height in [(1366, 768), (820, 1024), (390, 844), (320, 620), (740, 360)]:
+            page.set_viewport_size({"width": width, "height": height})
+            page.goto("http://kiosk.test/kiosk")
+            page.wait_for_selector(".item-row")
+            submit = page.locator("#submitBtn")
+            initial = submit.bounding_box()
+            assert submit.is_disabled()
+            page.locator(".user-chip").first.click()
+            page.locator(".item-row").evaluate_all("rows => rows.slice(0,18).forEach(row => row.click())")
+            assert page.locator(".cart-line").count() == 18
+            assert submit.is_enabled()
+            page.locator(".stepper input").last.fill("6")
+            assert submit.is_disabled()
+            page.click("#jump")
+            assert page.locator(".cart-line.invalid").evaluate(
+                "el => el.getBoundingClientRect().bottom <= document.querySelector('footer').getBoundingClientRect().top + 1"
+            )
+            page.locator(".remove-line").last.click()
+            assert submit.is_enabled()
+            box = submit.bounding_box()
+            assert abs(box["y"] - initial["y"]) < 1 and box["y"] + box["height"] <= height
+            assert page.evaluate("""['main','.layout','#basket','footer'].every(selector=>{
+                const el=document.querySelector(selector);
+                return el.scrollWidth <= el.clientWidth+1;
+            })""")
+        browser.close()
+    print("OK: kiosk layout, long cart, quantity validation")
+
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        run()

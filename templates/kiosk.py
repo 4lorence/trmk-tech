@@ -18,10 +18,10 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
     sections = "".join(f'<option value="{c}">{c.capitalize()}</option>' for c in CATEGORIES)
     return f"""<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Выдача · Склад ТЭЧ</title>
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
-<body><main>
+<body><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
@@ -29,7 +29,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
 <div id="activity" role="status" hidden></div>
 <div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
-<div id="banner" role="status" hidden></div>
+
 <div class="layout" id="workspace">
 <section class="catalog">
 <h2><span>1</span> Выберите позицию<button id="reset" hidden>Сбросить</button></h2>
@@ -38,32 +38,85 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
 <label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small></div>
-<button id="jump" hidden></button><div id="resultsList">Загружаем остатки…</div>
+<div id="resultsList">Загружаем остатки…</div>
 </div>
 </section>
 <div class="checkout" id="checkout">
-<section>
+<section id="recipient">
 <h2><span>2</span> Получатель</h2>
 <input type="search" id="findUser" placeholder="Найти сотрудника" aria-label="Поиск сотрудника" autocomplete="off" {"hidden" if len(users_list)<=8 else ""}>
 <div class="users-grid">{users}</div><small id="noUsers" hidden>Совпадений нет</small>
 </section>
-<section>
-<h2><span>3</span> Корзина <b id="cartCount" aria-live="polite">0</b></h2>
+<section id="cartPanel">
+<h2><span>3</span> Корзина <b id="cartCount" aria-live="polite">0</b>
+<button id="back">↑ Добавить ещё</button></h2>
 <small id="emptyCart">Нажмите на позицию в списке, чтобы добавить её. Повторное нажатие увеличит количество.</small>
-<div id="basket"></div>
-<button id="back">↑ Добавить ещё</button>
-<p id="remaining" aria-live="polite"></p>
+<div id="basket" role="region" aria-label="Позиции в корзине"></div>
+</section></div></div></div></main>
+<footer>
+<div id="banner" role="status" hidden></div>
+<div class="issue-bar">
+<button id="jump"><span id="jumpLabel">К выбору позиций</span>
+<span id="remaining" aria-live="polite"></span></button>
 <button id="submitBtn" disabled>Списать</button>
-</section></div></div></main>
+</div>
+</footer>
 <script>{JS}</script></body></html>"""
 
 
 CSS = """
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{transition:none;margin:0;background:var(--bg-base);color:var(--text-primary);font:16px/1.4 var(--font-sans);--ink:var(--accent);--amber:#ffce80;--green:#57dfb7;--red:#ffa3a3}
+body{transition:none;margin:0;padding:0;display:grid;grid-template-rows:minmax(0,1fr) auto;height:100vh;height:100dvh;overflow:hidden;background:var(--bg-base);color:var(--text-primary);font:16px/1.4 var(--font-sans);--ink:var(--accent);--amber:#ffce80;--green:#57dfb7;--red:#ffa3a3}
 [data-theme=light] body{--ink:var(--accent);--amber:#8b4a04;--green:#047857;--red:#b91c1c;--text-secondary:#52525b}
-main{width:min(1240px,96%);margin:0 auto;padding:24px 0 48px}
+main{overflow:auto;min-width:0;scroll-padding:12px}
+.page,.issue-bar{width:min(1240px,96%);margin:0 auto}
+.page{padding:18px 0}
+footer{position:relative;background:var(--surface-0);border-top:1px solid var(--border-color);box-shadow:0 -4px 20px #0001;padding:10px 0 calc(10px + env(safe-area-inset-bottom))}
+.issue-bar{display:grid;align-items:center;gap:14px;grid-template-columns:minmax(0,1fr) min(40%,360px)}
+#jump{display:flex;align-items:center;gap:14px;min-width:0;height:54px;padding:0 12px;text-align:left;background:transparent;border-color:transparent}
+#jump:hover{background:var(--surface-1)}
+#jumpLabel{color:var(--accent);font-weight:650;flex:none}
+#remaining{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#remaining.error{color:var(--danger)}
+#back{display:none}
+.catalog h2{min-height:36px}
+#resultsList,.users-grid,#basket{scrollbar-gutter:stable}
+#basket{overflow:auto;scroll-padding:6px;overflow-anchor:none}
+#basket input:focus-visible{outline-offset:-2px}
+#basket .remove-line:focus-visible{outline-offset:-3px}
+#cartPanel{min-width:0}
+@media(min-width:761px) and (min-height:620px){
+  .page{height:100%;display:flex;flex-direction:column}
+  .page>header,.page>#activity,.page>#offline{flex:none}
+  .page .layout{flex:1;min-height:365px;align-items:stretch}
+  .catalog,#picker,#cartPanel{display:flex;flex-direction:column;min-height:0}
+  #picker{flex:1}
+  #picker .lookup,#picker .filters,.catalog h2,#cartPanel h2{flex:none}
+  #picker #resultsList{max-height:none;min-height:86px}
+  .layout .checkout{min-height:0;grid-template-rows:auto minmax(0,1fr)}
+  #recipient .users-grid{max-height:clamp(62px,calc(34dvh - 130px),180px)}
+  .layout section{padding:14px 16px}
+  .layout h2{margin-bottom:10px}
+  #cartPanel #basket{min-height:0}
+  #emptyCart{overflow:auto}
+}
+@media(max-width:760px),(max-height:619px){
+  #back{display:block;margin-left:auto;padding:6px;min-height:40px;color:var(--accent);font-size:14px}
+  #basket{overflow:visible}
+  #cartPanel{scroll-margin:10px}
+}
+@media(max-width:760px){
+  .issue-bar{width:94%;grid-template-columns:minmax(0,1fr) min(46%,210px);gap:8px}
+  #jump{flex-direction:column;align-items:flex-start;justify-content:center;gap:2px;padding:0 3px;font-size:14px}
+  #remaining{max-width:100%;font-size:13px}
+  #jumpLabel{font-size:14px;white-space:nowrap}
+  footer #submitBtn{font-size:15px;padding-inline:5px}
+}
+@media(max-height:480px){
+  footer{padding-block:5px}
+  footer #submitBtn,#jump{min-height:46px;height:46px}
+}
 header,.filters,.item-row,h2{display:flex;align-items:center;gap:10px}
 header{margin-bottom:20px;gap:14px}
 body header a,#theme{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-secondary);text-decoration:none;background:var(--surface-0);border-color:var(--border-color)}
@@ -117,7 +170,7 @@ input::placeholder{color:var(--text-secondary)}
 #activity{color:var(--amber);background:#f59e0b14;border:1px solid #d9902966;border-left:4px solid #e5991e}
 #offline,#banner.error,#remaining.error{color:var(--red)}
 #offline{background:#ef44441a}
-#banner{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);width:min(94%,660px);background:var(--surface-0);box-shadow:var(--shadow-lg);border:1px solid currentColor;color:var(--green);z-index:10;pointer-events:none}
+#banner{position:absolute;bottom:100%;margin-bottom:6px;max-height:35dvh;overflow:auto;left:50%;transform:translateX(-50%);width:min(94%,660px);background:var(--surface-0);box-shadow:var(--shadow-lg);border:1px solid currentColor;color:var(--green);z-index:10;pointer-events:none}
 .layout{display:grid;grid-template-columns:1.35fr 1fr;gap:16px;align-items:start}
 section{padding:20px;background:var(--surface-0);border:1px solid var(--border-color);border-radius:18px;min-width:0}
 .checkout{display:grid;gap:16px;min-width:0}
@@ -134,7 +187,7 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 .user-chip{flex:auto}
 .user-chip[aria-pressed=true]::before{content:'✓ ';color:var(--success)}
 #resultsList .item-row:disabled{opacity:.72}
-#remaining{margin:14px 0;overflow-wrap:anywhere}
+
 #cartCount{background:var(--accent-glow);color:var(--accent);border-radius:16px;font-size:15px;padding:4px 10px}
 .cart-line{border-top:1px solid var(--border-color);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px}
 .cart-line small{font-size:13px}
@@ -146,23 +199,19 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 .stepper input::-webkit-inner-spin-button{appearance:none}
 .remove-line{background:transparent;border-color:transparent}
 .line-note{grid-column:1/-1}
-#jump,#back{display:none}
+
 #checkout{scroll-margin:12px}
 #resultsList .item-row[aria-pressed=true] small{color:var(--success)}
 @media(max-width:1100px){
   .cart-line{grid-template-columns:minmax(0,1fr)}
   .stepper input{flex:1}
 }
-@media(max-width:760px){
-  #jump,#back{display:block;width:100%;margin:10px 0;color:var(--accent)}
-  #jump{background:var(--accent-glow)}
-}
 #submitBtn{background:#315fd5;color:white;font-size:17px;width:100%;min-height:54px;border:none}
 #submitBtn:enabled:hover{background:#234ec0}
 #submitBtn:disabled{background:var(--surface-2);color:var(--text-secondary);opacity:1}
 @media(max-width:760px){
 .layout{grid-template-columns:minmax(0,1fr)}
-main{padding-top:14px;width:94%}section{padding:14px}
+.page{padding-top:14px;width:94%}section{padding:14px}
 .brand{display:none}header{gap:6px;margin-bottom:12px}
 #theme{padding:8px;font-size:14px}
 #resultsList{max-height:36vh}
@@ -256,7 +305,7 @@ function make(tag,text,cls){
   if(cls)node.className=cls;
   return node;
 }
-function add(r){
+function add(r,fromCatalog=true){
   if(busy||!online)return;
   const key=keyOf(r),line=cart.get(key);
   if(line){
@@ -277,16 +326,17 @@ function add(r){
     plus.setAttribute('aria-label','Увеличить · '+r.name);
     remove.setAttribute('aria-label','Убрать · '+r.name);
     minus.onclick=()=>{input.value=Math.round((input.valueAsNumber-1)*100)/100;update();};
-    plus.onclick=()=>add(cart.get(key).record);
+    plus.onclick=()=>add(cart.get(key).record,false);
     remove.onclick=()=>{cart.delete(key);row.remove();update();};
     const controls=make('div','','stepper'),note=make('small','','line-note');
     controls.append(minus,input,plus,remove);
     row.append(title,controls,note);
     $('basket').prepend(row);
+    $('basket').scrollTop=0;
     cart.set(key,{record:r,input,minus,plus,note,row});
   }
   update();
-  if(fold(search.value)){search.value='';limit=30;list.scrollTop=0;render();}
+  if(fromCatalog&&fold(search.value)){search.value='';limit=30;list.scrollTop=0;render();}
 }
 function update(){
   let valid=online&&cart.size>0;
@@ -309,12 +359,16 @@ function update(){
     row.querySelector('small').textContent=row.dataset.section+(line?' · В корзине: '+(line.input.value||'—'):'');
   }
   $('cartCount').textContent=String(cart.size);
-  $('jump').hidden=!cart.size;
-  $('jump').textContent='К корзине ('+cart.size+') ↓';
+  $('jumpLabel').textContent=!online?'Повторить ↻':!cart.size?'К выбору ↑':!valid?'Исправить ↑':
+    !user?'Получатель ↑':'Корзина · '+cart.size+' ↑';
+  $('jump').disabled=busy;
   $('emptyCart').hidden=!!cart.size;
   $('reset').hidden=!(cart.size||user||search.value||$('category').value||$('available').checked||$('findUser').value);
-  $('remaining').textContent=!online?'Ожидаем обновления остатков':!cart.size?'':!valid?'Проверьте выделенные позиции':
-    user?'Получатель · '+user:'Выберите получателя';
+  const status=$('remaining');
+  status.textContent=!online?'Нет связи':cart.size&&!valid?'Проверьте количество':
+    user?user:cart.size?'Выберите сотрудника':'Корзина пуста';
+  status.title=status.textContent;
+  status.classList.toggle('error',!online||!!cart.size&&!valid);
   submit.disabled=busy||!valid||!user;
   submit.textContent=busy?'Списываем…':cart.size?'Списать ('+cart.size+')':'Списать';
 }
@@ -342,7 +396,12 @@ search.onkeydown=e=>{
   if(options.length===1&&options[0].balance>0)add(options[0]);
   else if(options.length>1)notify('Несколько совпадений. Выберите нужную строку.');
 };
-$('jump').onclick=()=>$('checkout').scrollIntoView();
+$('jump').onclick=()=>{
+  if(!online)return refresh();
+  const invalid=$('basket').querySelector('.invalid');
+  const target=!cart.size?$('picker'):invalid||(!user?$('recipient'):$('cartPanel'));
+  target.scrollIntoView({block:invalid?'center':'start'});
+};
 $('back').onclick=()=>{search.focus({preventScroll:true});$('picker').scrollIntoView();};
 const chips=Array.from(document.querySelectorAll('.user-chip'));
 $('findUser').oninput=()=>{
@@ -350,7 +409,7 @@ $('findUser').oninput=()=>{
   chips.forEach(b=>b.setAttribute('aria-pressed','false'));
   update();
   chips.forEach(b=>b.hidden=!fold(b.dataset.user).includes(fold($('findUser').value)));
-  $('noUsers').hidden=chips.some(b=>!b.hidden);
+  $('noUsers').hidden=!chips.length||chips.some(b=>!b.hidden);
 };
 chips.forEach(btn=>btn.onclick=()=>{
   user=btn.dataset.user;
@@ -362,7 +421,7 @@ function resetIssue(){
   $('category').value='';$('available').checked=false;
   $('findUser').value='';$('findUser').oninput();
   list.scrollTop=0;render();update();
-  if(matchMedia('(max-width:760px)').matches)window.scrollTo(0,0);
+  $('screen').scrollTop=0;
 }
 $('reset').onclick=()=>{
   if(cart.size&&!confirm('Очистить корзину и сбросить получателя?'))return;
@@ -390,7 +449,7 @@ submit.onclick=async()=>{
   }catch{notify('Нет подтверждения выдачи. Проверьте историю перед повтором.',true);}
   finally{
     await loadItems();busy=false;$('workspace').inert=false;update();
-    if(!cart.size&&matchMedia('(pointer:fine)').matches)search.focus();
+    if(!cart.size&&matchMedia('(pointer:fine)').matches)search.focus({preventScroll:true});
   }
 };
 function refresh(){if(!document.hidden){refreshCount();loadItems();}}
