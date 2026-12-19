@@ -79,13 +79,29 @@ def user_can(user: Optional[dict], perm: str) -> bool:
         
     perms = user_perms_set(user)
     
-    # Защита для меню: если ни одно право меню не задано, показываем всё
-    if perm.startswith("menu."):
-        if not any(p.startswith("menu.") for p in perms):
-            return True
-        return perm in perms
-        
+    if perm == "menu.documents" and "docs.view" not in perms:
+        return False
+    if perm == "menu.info" and "info.view" not in perms:
+        return False
     return perm in perms
+
+
+SECTIONS = {
+    "/": "menu.dashboard",
+    "/registry": "menu.registry",
+    "/uchet/tech-warehouse": "menu.tech_warehouse",
+    "/uchet/warehouse": "menu.warehouse",
+    "/uchet/akb": "menu.akb",
+    "/documents": "menu.documents",
+    "/tasks": "menu.tasks",
+    "/info": "menu.info",
+}
+
+
+def landing_page(user):
+    if is_kiosk(user):
+        return "/kiosk"
+    return next((url for url, perm in SECTIONS.items() if user_can(user, perm)), "/no-access")
 
 
 def require_perm(request: Request, db: sqlite3.Connection, perm: str) -> dict:

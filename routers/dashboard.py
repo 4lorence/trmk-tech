@@ -71,7 +71,12 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
             "Выполнено": tasks.get("done", 0),
         })
 
-    recent = db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 10").fetchall()
+    if user["role"] == "admin":
+        recent = db.execute("SELECT * FROM audit_log ORDER BY id DESC LIMIT 10").fetchall()
+    else:
+        recent = db.execute(
+            "SELECT * FROM audit_log WHERE user_id=? ORDER BY id DESC LIMIT 10", (user["id"],)
+        ).fetchall()
     day = datetime.now()
     months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
     date = f"{day.day} {months[day.month - 1]} {day.year}"

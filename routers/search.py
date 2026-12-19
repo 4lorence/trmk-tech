@@ -24,17 +24,17 @@ def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(
     
     if len(q) >= 2:
         all_items = db.execute("SELECT id, title, created_by, status, comment FROM items WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
-        for r in all_items:
+        for r in (all_items if user_can(user, "menu.registry") else []):
             if q in (r["title"] or "").lower() or q in (r["comment"] or "").lower():
                 items.append(r)
         
         all_warehouse = db.execute("SELECT id, sheet, name, extra, stock_qty, tech_qty, note FROM warehouse_items WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
-        for r in all_warehouse:
+        for r in (all_warehouse if user_can(user, "menu.warehouse") else []):
             if q in (r["name"] or "").lower() or q in (r["extra"] or "").lower() or q in (r["note"] or "").lower():
                 warehouse.append(r)
         
         all_batteries = db.execute("SELECT id, capacity, chemistry, quantity, note FROM batteries WHERE is_deleted=0 OR is_deleted IS NULL").fetchall()
-        for r in all_batteries:
+        for r in (all_batteries if user_can(user, "menu.akb") else []):
             cap_str = str(r["capacity"]).lower()
             if q in cap_str or q in (r["chemistry"] or "").lower() or q in (r["note"] or "").lower():
                 batteries.append(r)

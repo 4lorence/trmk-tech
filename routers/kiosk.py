@@ -24,12 +24,20 @@ def require_terminal(request: Request):
 router = APIRouter(tags=["kiosk"], dependencies=[Depends(require_terminal)])
 
 
-class KioskTake(BaseModel):
+class TakeLine(BaseModel):
     name: str
     category: str = "основной"
     unit: str = "шт."
     qty: float
+
+
+class KioskTake(TakeLine):
     user_name: str
+
+
+class Basket(BaseModel):
+    user_name: str
+    items: list[TakeLine]
 
 
 @router.get("/kiosk", response_class=HTMLResponse)
@@ -77,44 +85,61 @@ def kiosk_take(
     terminal=Depends(require_terminal),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    name = data.name.strip()
-    uname = data.user_name.strip()
-    unit = data.unit.strip() or "шт."
-    qty = amount(data.qty)
-    if not name or not uname or qty <= 0:
-        raise HTTPException(status_code=400, detail="Некорректные данные")
+    return issue(db, terminal, data.user_name, [data])
 
-    db.execute("BEGIN IMMEDIATE")
-    recipient = db.execute(
-        "SELECT username,role,permissions FROM users WHERE username=? AND role='user'",
-        (uname,),
-    ).fetchone()
-    if not recipient or is_kiosk(dict(recipient)):
-        raise HTTPException(422, "Выберите сотрудника из списка")
-    require_balance(db, name, data.category, unit, qty)
-    cur = db.cursor()
-    cur.execute(
-        """
-        INSERT INTO tech_warehouse_moves
-        (category, month_label, name, invoice, serial_number, unit, qty, operation, comment, user_name)
-        VALUES (?, 'Киоск (планшет)', ?, '', '', ?, ?, 'out', ?, ?)
-    """,
-        (data.category, name, unit, qty, f"Взял: {uname}", uname),
-    )
 
-    now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    cur.execute(
-        "INSERT INTO audit_log (entity_type, entity_id, action, user_id, user_name, details, created_at) "
-        "VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (
-            "tech_warehouse",
-            cur.lastrowid,
-            "update",
-            terminal["id"],
-            terminal["username"],
-            f"Киоск · Получатель {uname} — Расход [{data.category}]: {name} -{qty:g} {unit}",
-            now,
-        ),
-    )
-    db.commit()
-    return {"status": "ok"}
+@router.post("/api/kiosk/basket")
+def kiosk_basket(
+    data: Basket,
+    terminal=Depends(require_terminal),
+    db: sqlite3.Connection = Depends(get_db),
+):
+    return issue(db, terminal, data.user_name, data.items)
+
+
+def issue(db, terminal, username, lines):
+    uname = username.strip()
+    if not lines:
+        raise HTTPException(422, "Корзина пуста")
+    positions = {}
+    for line in lines:
+        key = (line.name.strip(), line.category, line.unit.strip() or "шт.")
+        qty = amount(line.qty)
+        if not key[0] or qty <= 0 or key in positions:
+            raise HTTPException(422, "Проверьте количество и повторы позиций")
+        positions[key] = qty
+
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        recipient = db.execute(
+            "SELECT username,role,permissions FROM users WHERE username=? AND role='user'",
+            (uname,),
+        ).fetchone()
+        if not recipient or is_kiosk(dict(recipient)):
+            raise HTTPException(422, "Выберите сотрудника из списка")
+
+        for (name, category, unit), qty in positions.items():
+            try:
+                require_balance(db, name, category, unit, qty)
+            except HTTPException as error:
+                raise HTTPException(error.status_code, f"{name} ({category}): {error.detail}") from error
+
+        now = datetime.now().strftime("%d.%m.%Y %H:%M")
+        first_id = None
+        for (name, category, unit), qty in positions.items():
+            cur = db.execute(
+                """INSERT INTO tech_warehouse_moves
+                (category, month_label, name, invoice, serial_number, unit, qty, operation, comment, user_name)
+                VALUES (?, 'Киоск (планшет)', ?, '', '', ?, ?, 'out', ?, ?)""",
+                (category, name, unit, qty, f"Взял: {uname}", uname),
+            )
+            first_id = first_id or cur.lastrowid
+            db.execute(
+                """INSERT INTO audit_log
+                (entity_type, entity_id, action, user_id, user_name, details, created_at)
+                VALUES ('tech_warehouse', ?, 'update', ?, ?, ?, ?)""",
+                (cur.lastrowid, terminal["id"], terminal["username"],
+                 f"Киоск · Выдача №{first_id} · Получатель {uname} — Расход [{category}]: {name} -{qty:g} {unit}",
+                 now),
+            )
+    return {"status": "ok", "count": len(positions), "id": first_id}

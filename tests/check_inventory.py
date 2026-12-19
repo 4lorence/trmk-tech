@@ -156,19 +156,19 @@ def run():
             client.get(path, params={"q": "бУм"}).text.count('class="row-arrow-btn"')
             == 1
         )
-        actor.update(role="user", permissions='["tech_warehouse.edit"]')
+        actor.update(role="user", permissions='["menu.tech_warehouse","tech_warehouse.edit"]')
         post("remove", status=403, confirm=True, **args)
         post("start", status=403)
         assert client.get(reports).status_code == 403
         assert 'data-perm="tech_warehouse.inventory"' in _render_user_row(actor)
-        actor["permissions"] = '["tech_warehouse.reports"]'
+        actor["permissions"] = '["menu.tech_warehouse","tech_warehouse.reports"]'
         assert client.get(reports).status_code == 200
         post("start", status=403)
-        actor["permissions"] = '["tech_warehouse.inventory"]'
+        actor["permissions"] = '["menu.tech_warehouse","tech_warehouse.inventory"]'
         d = post("start")
-        actor["permissions"] = '["tech_warehouse.edit"]'
+        actor["permissions"] = '["menu.tech_warehouse","tech_warehouse.edit"]'
         post("finish", d, status=403)
-        actor["permissions"] = '["tech_warehouse.inventory"]'
+        actor["permissions"] = '["menu.tech_warehouse","tech_warehouse.inventory"]'
         post("delete", d, status=403, confirm=True, key=next(iter(d["items"])))
         post("cancel", d)
         database.init_db()

@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import database
-from security import get_session_user, is_kiosk
+from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
 from routers.auth import router as auth_router
@@ -144,11 +144,30 @@ async def track_visits(request: Request, call_next):
 
 # ============================================================
 
+# Страницы и их данные подчиняются одним и тем же разрешениям.
+SECTION_PATHS = {
+    **SECTIONS,
+    "/api/items": "menu.registry",
+    "/api/export/items": "menu.registry",
+    "/api/warehouse": "menu.warehouse",
+    "/api/export/warehouse": "menu.warehouse",
+    "/api/export/tech-warehouse": "menu.tech_warehouse",
+    "/api/batteries": "menu.akb",
+    "/api/export/akb": "menu.akb",
+    "/api/documents": "menu.documents",
+    "/api/info": "menu.info",
+    "/api/tasks": "menu.tasks",
+    "/static/uploads/documents": "menu.documents",
+    "/static/uploads/info": "menu.info",
+    "/static/uploads": "menu.warehouse",
+}
+
+
 @app.middleware("http")
-async def kiosk_access(request: Request, call_next):
+async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
-    if path == "/logout":
-        return await call_next(request)
+    resource = path.startswith(("/api/", "/static/"))
+    page = request.method == "GET" and not resource
     user = None
     if request.cookies.get("session"):
         db = sqlite3.connect(DB_NAME)
@@ -157,19 +176,37 @@ async def kiosk_access(request: Request, call_next):
             user = get_session_user(request, db)
         finally:
             db.close()
-    terminal = is_kiosk(user)
-    kiosk_path = path == "/kiosk" or path.startswith("/api/kiosk/")
-    if terminal and not kiosk_path:
-        if request.method == "GET" and not path.startswith(("/api/", "/static/")):
-            return RedirectResponse("/kiosk", status_code=303)
-        return JSONResponse({"detail":"Доступен только киоск"}, status_code=403)
-    if kiosk_path and not terminal:
-        if path == "/kiosk" and not user:
-            return RedirectResponse("/login", status_code=303)
-        return JSONResponse({"detail":"Требуется учётная запись киоска"}, status_code=403 if user else 401)
-    if terminal:
-        request.state.kiosk_user = user
-    return await call_next(request)
+
+    if path == "/logout":
+        return await call_next(request)
+    if not user:
+        if path != "/login":
+            if page:
+                return RedirectResponse("/login", status_code=303)
+            return JSONResponse({"detail": "Требуется вход"}, status_code=401)
+    else:
+        kiosk_path = path == "/kiosk" or path.startswith("/api/kiosk/")
+        if is_kiosk(user):
+            if not kiosk_path:
+                if page:
+                    return RedirectResponse("/kiosk", status_code=303)
+                return JSONResponse({"detail": "Доступен только киоск"}, status_code=403)
+            request.state.kiosk_user = user
+        elif kiosk_path:
+            return JSONResponse({"detail": "Требуется учётная запись киоска"}, status_code=403)
+        elif path == "/" and not user_can(user, "menu.dashboard"):
+            return RedirectResponse(landing_page(user), status_code=303)
+        else:
+            required = next((perm for prefix, perm in SECTION_PATHS.items()
+                             if path == prefix or path.startswith(prefix + "/")), None)
+            admin_only = path in ("/admin", "/docs", "/redoc", "/openapi.json") or path.startswith("/api/admin/")
+            if (admin_only and user["role"] != "admin") or (required and not user_can(user, required)):
+                return JSONResponse({"detail": "Нет доступа к разделу"}, status_code=403)
+
+    response = await call_next(request)
+    if not path.startswith("/static/") or path.startswith("/static/uploads/"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
 
 
 app.include_router(auth_router)

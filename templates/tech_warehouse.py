@@ -304,7 +304,14 @@ h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
 .inline-form{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}}
 .inline-edit-form{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}}
 .check-label{{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-secondary);cursor:pointer;}}
-.search-row{{display:flex;gap:8px;margin-bottom:14px;flex-wrap:wrap;}}
+@media(max-width:760px){{
+  .search-row .btn{{flex:auto}}
+  .search-row .page-size{{margin-left:auto}}
+}}
+.search-row .page-size{{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-size:14px;color:var(--text-secondary)}}
+.search-row .page-size select{{width:92px}}
+.search-row .btn,.search-row .search,.search-row .page-size select{{height:42px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}}
+.search-row{{display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap;}}
 .search-row .search{{flex:1;min-width:200px;}}
 .table-wrap{{overflow-x:auto;border:1px solid var(--border-color);border-radius:var(--radius-sm);}}
 table{{width:100%;min-width:680px;border-collapse:collapse;font-size:13px;}}
@@ -382,7 +389,7 @@ tbody tr:last-child td{{border-bottom:none;}}
       {search_box(q, suggestions)}
       <button type="submit" class="btn btn-primary">Найти</button>
       {reset_btn}
-      <label>На странице <select class="select" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
+      <label class="page-size">На странице <select class="select" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
     </form>
 
     {nav}

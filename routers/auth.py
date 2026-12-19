@@ -5,27 +5,29 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
-from security import is_kiosk, get_session_user, make_session, pwd_context
+from security import landing_page, get_session_user, make_session, pwd_context
 from templates.login import LOGIN_HTML
-from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, THEME_JS, inject_pwa
-from utils import _esc
 
 router = APIRouter()
 
 
 @router.get("/login", response_class=HTMLResponse)
 def login_page(request: Request, error: str = "", db: sqlite3.Connection = Depends(get_db)):
-    if get_session_user(request, db):
-        return RedirectResponse(url="/", status_code=303)
-    err_block = f'<div class="err">{_esc(error)}</div>' if error else ""
-    html = (
-        LOGIN_HTML
-        .replace("__THEME_INIT__", THEME_INIT_SCRIPT)
-        .replace("__THEME_JS__", THEME_JS)
-        .replace("__DRAWER_CSS__", DRAWER_CSS)
-        .replace("__ERROR__", err_block)
-    )
-    return HTMLResponse(content=inject_pwa(html))
+    user = get_session_user(request, db)
+    if user:
+        return RedirectResponse(landing_page(user), status_code=303)
+    error_html = '<p role="alert">Неверный логин или пароль</p>' if error else ""
+    return HTMLResponse(LOGIN_HTML.replace("__ERROR__", error_html))
+
+
+@router.get("/no-access", response_class=HTMLResponse)
+def no_access(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    destination = landing_page(get_session_user(request, db))
+    if destination != "/no-access":
+        return RedirectResponse(destination, status_code=303)
+    return ('<html lang="ru"><meta name="viewport" content="width=device-width">'
+            '<p>Нет доступных разделов. Обратитесь к администратору.</p>'
+            '<a href="/logout">Выйти</a></html>')
 
 
 @router.post("/login")
@@ -49,7 +51,7 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     )
     db.commit()
 
-    resp = RedirectResponse(url="/kiosk" if is_kiosk(dict(user)) else "/", status_code=303)
+    resp = RedirectResponse(url=landing_page(dict(user)), status_code=303)
     resp.set_cookie("session", make_session(user["id"]), max_age=86400 * 30, httponly=True, samesite="lax")
     return resp
 

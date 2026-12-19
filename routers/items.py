@@ -109,7 +109,8 @@ def update_item(item_id: int, data: ItemUpdate, request: Request, db: sqlite3.Co
 
 
 @router.patch("/api/items/{item_id}/status")
-def change_status(item_id: int, data: StatusUpdate, db: sqlite3.Connection = Depends(get_db)):
+def change_status(item_id: int, data: StatusUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "items.edit")
     if data.status not in ("active", "purchased", "archived"):
         raise HTTPException(status_code=400, detail="Некорректный статус")
     db.execute("UPDATE items SET status = ? WHERE id = ?", (data.status, item_id))

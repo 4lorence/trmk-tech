@@ -232,6 +232,7 @@ function badgeFor(u) {
 }
 function statusClass(s) { return s === 'purchased' ? 'opacity:.5' : s === 'archived' ? 'opacity:.3' : ''; }
 function statusOptions(id, current) {
+  if (!CAN_EDIT_ITEMS) return current === 'purchased' ? 'Куплено' : current === 'archived' ? 'Архив' : 'В ожидании';
   return `<select class="select" style="padding:4px 24px 4px 8px;font-size:12px;max-width:110px" onchange="setStatus(${id}, this.value)">
     <option value="active" ${current==='active'?'selected':''}>В ожидании</option>
     <option value="purchased" ${current==='purchased'?'selected':''}>Куплено</option>
