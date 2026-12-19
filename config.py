@@ -34,6 +34,7 @@ CHEMISTRIES = ["LiPO", "LiHV", "LiON", "Si-C"]
 ALLOWED_CATEGORIES = {"regular", "gum", "dop", "exchange", "not_bg", "not_bg_dop"}
 
 PERMISSION_GROUPS = {
+    "Режим работы": {"kiosk": "Киоск — только выдача со склада ТЭЧ"},
     "Доступ к меню": {
         "menu.dashboard": "Главная",
         "menu.registry": "Реестр закупок",

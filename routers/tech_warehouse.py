@@ -1,6 +1,7 @@
 """Склад ТЭЧ: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
 from fastapi import HTTPException
+from inventory import key, notes_by_key, set_note
 from inventory import current_count, CATEGORIES, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
@@ -123,6 +124,9 @@ def tech_warehouse_page(
     db.execute("BEGIN")
     stock = stock_rows(db, category, q)
 
+    notes = notes_by_key(db)
+    for position in stock:
+        position["note"] = notes.get(key(position),"")
     total = len(stock)
     if tab == "moves":
         total = db.execute(f"SELECT COUNT(*) FROM tech_warehouse_moves {where_sql}", params).fetchone()[0]
@@ -176,6 +180,36 @@ def tech_warehouse_page(
     return response
 
 
+def _write_note(db,user,ref,identity,old,new):
+    new = new.strip()
+    if len(new)>1000:
+        raise HTTPException(422,"Максимум 1000 символов")
+    if old!=new:
+        set_note(db,identity,new)
+        name,category,unit=identity
+        _audit(db,ref,"update",user,f"Комментарий [{category}] {name} ({unit}): {old or '—'} → {new or '—'}")
+
+
+@router.post("/uchet/tech-warehouse/note")
+def save_note(request: Request, ref: int = Form(...), note: str = Form(""),
+              previous: str = Form(""), db: sqlite3.Connection = Depends(get_db)):
+    user = get_session_user(request, db)
+    if not user_can(user,"menu.tech_warehouse") or not user_can(user,"tech_warehouse.edit"):
+        raise HTTPException(403,"Нет права редактировать склад")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT name,category,unit FROM tech_warehouse_moves WHERE id=? AND archived=0",(ref,)).fetchone()
+        if not row:
+            raise HTTPException(409,"Позиция изменилась. Обновите страницу.")
+        identity=key(row)
+        old=notes_by_key(db).get(identity,"")
+        if old!=previous.replace("\r\n","\n"):
+            raise HTTPException(409,"Комментарий уже изменён. Обновите страницу перед сохранением.")
+        new=note.replace("\r\n","\n").strip()
+        _write_note(db,user,ref,identity,old,new)
+    return {"note": new}
+
+
 @router.post("/uchet/tech-warehouse/move")
 def add_tech_move(
     request: Request,
@@ -187,6 +221,7 @@ def add_tech_move(
     invoice: str = Form(""),
     serial_number: str = Form(""),
     comment: str = Form(""),
+    item_note: str = Form(""),
     db: sqlite3.Connection = Depends(get_db),
 ):
     user = get_session_user(request, db)
@@ -203,6 +238,9 @@ def add_tech_move(
     if op == "out":
         require_balance(db, clean_name, category, clean_unit, clean_qty)
     clean_comment = comment.strip()
+    identity=(clean_name,category,clean_unit)
+    if item_note.strip() and db.execute("SELECT 1 FROM tech_warehouse_moves WHERE archived=0 AND name=? AND category=? AND unit=?",identity).fetchone():
+        raise HTTPException(409,"Позиция уже существует. Измените комментарий в её строке. Движение не проведено.")
 
     cur = db.cursor()
     cur.execute("""
@@ -213,6 +251,8 @@ def add_tech_move(
         category, clean_name, invoice.strip(), serial_number.strip(),
         clean_unit, clean_qty, op, clean_comment, user["username"],
     ))
+    if item_note.strip():
+        _write_note(db,user,cur.lastrowid,identity,"",item_note.replace("\r\n","\n"))
     op_label = "Приход" if op == "in" else "Расход"
     sign = "+" if op == "in" else "-"
     note_part = f" ({clean_comment})" if clean_comment else ""
@@ -229,6 +269,8 @@ def delete_tech_move(move_id: int, request: Request, db: sqlite3.Connection = De
         old = db.execute("SELECT * FROM tech_warehouse_moves WHERE id = ?", (move_id,)).fetchone()
         if old and not old['archived'] and not old['adjustment']:
             db.execute("DELETE FROM tech_warehouse_moves WHERE id = ?", (move_id,))
+            if not db.execute("SELECT 1 FROM tech_warehouse_moves WHERE archived=0 AND name=? AND category=? AND unit=?",key(old)).fetchone():
+                set_note(db,key(old),"")
             op_label = "Приход" if old["operation"] == "in" else "Расход"
             _audit(db, move_id, "delete", user, f"Удалена запись ({op_label}): {old['name']} {old['qty']:g} {old['unit']}")
             db.commit()
@@ -253,6 +295,7 @@ async def import_tech_excel(
         if not user_can(user, "tech_warehouse.delete"):
             raise HTTPException(403,"Нет права на очистку склада")
         db.execute("UPDATE tech_warehouse_moves SET archived=1 WHERE archived=0")
+        db.execute("DELETE FROM tech_item_notes")
 
     imported_count = 0
     for sheet_name in wb.sheetnames:

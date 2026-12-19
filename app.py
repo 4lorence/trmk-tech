@@ -15,7 +15,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import database
-from security import get_session_user
+from security import get_session_user, is_kiosk
+from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
 from routers.auth import router as auth_router
 from routers.dashboard import router as dashboard_router
@@ -142,6 +143,34 @@ async def track_visits(request: Request, call_next):
     return response
 
 # ============================================================
+
+@app.middleware("http")
+async def kiosk_access(request: Request, call_next):
+    path = request.url.path.rstrip("/") or "/"
+    if path == "/logout":
+        return await call_next(request)
+    user = None
+    if request.cookies.get("session"):
+        db = sqlite3.connect(DB_NAME)
+        try:
+            db.row_factory = sqlite3.Row
+            user = get_session_user(request, db)
+        finally:
+            db.close()
+    terminal = is_kiosk(user)
+    kiosk_path = path == "/kiosk" or path.startswith("/api/kiosk/")
+    if terminal and not kiosk_path:
+        if request.method == "GET" and not path.startswith(("/api/", "/static/")):
+            return RedirectResponse("/kiosk", status_code=303)
+        return JSONResponse({"detail":"Доступен только киоск"}, status_code=403)
+    if kiosk_path and not terminal:
+        if path == "/kiosk" and not user:
+            return RedirectResponse("/login", status_code=303)
+        return JSONResponse({"detail":"Требуется учётная запись киоска"}, status_code=403 if user else 401)
+    if terminal:
+        request.state.kiosk_user = user
+    return await call_next(request)
+
 
 app.include_router(auth_router)
 app.include_router(dashboard_router)

@@ -194,7 +194,7 @@ def init_db() -> None:
             all_menus = ["menu.dashboard", "menu.registry", "menu.warehouse", "menu.akb", "menu.documents", "menu.tasks", "menu.info"]
             for u in users_to_migrate:
                 perms = json.loads(u[1] or "[]")
-                if not any(p.startswith("menu.") for p in perms):
+                if "kiosk" not in perms and not any(p.startswith("menu.") for p in perms):
                     perms.extend(all_menus)
                     c.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(perms), u[0]))
         except Exception:

@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
-from security import get_session_user, make_session, pwd_context
+from security import is_kiosk, get_session_user, make_session, pwd_context
 from templates.login import LOGIN_HTML
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, THEME_JS, inject_pwa
 from utils import _esc
@@ -49,13 +49,13 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     )
     db.commit()
 
-    resp = RedirectResponse(url="/", status_code=303)
+    resp = RedirectResponse(url="/kiosk" if is_kiosk(dict(user)) else "/", status_code=303)
     resp.set_cookie("session", make_session(user["id"]), max_age=86400 * 30, httponly=True, samesite="lax")
     return resp
 
 
 @router.get("/logout")
 def logout():
-    resp = RedirectResponse(url="/", status_code=303)
+    resp = RedirectResponse(url="/login", status_code=303)
     resp.delete_cookie("session")
     return resp

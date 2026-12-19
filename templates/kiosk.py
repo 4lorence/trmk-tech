@@ -17,7 +17,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <body><main>
 <header><div class="brand"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true"><path d="M3 7l9-5 9 5v10l-9 5-9-5zM3 7l9 5 9-5M12 12v10M7.5 4.5l9 5V13"/></svg></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
-<button id="theme" aria-label="Сменить тему">◐ Тема</button></header>
+<button id="theme" aria-label="Сменить тему">◐ Тема</button><a href="/logout" style="color:var(--ink)">Выйти</a></header>
 <div id="activity" role="status" hidden></div>
 <div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
 <div id="banner" role="status" hidden></div>
@@ -144,6 +144,7 @@ async function readKiosk(url){
   const timer=setTimeout(()=>controller.abort(),10000);
   try{
     const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    if([401,403].includes(response.status))location.replace('/login');
     if(!response.ok)throw Error();
     return await response.json();
   }finally{clearTimeout(timer);}
@@ -266,6 +267,7 @@ submit.onclick=async()=>{
   try{
     const r=await fetch('/api/kiosk/take',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({name,unit,category,qty:n,user_name:user})});
+    if([401,403].includes(r.status))location.replace('/login');
     if(!r.ok){
       const err=await r.json();
       notify(typeof err.detail==='string'?err.detail:'Проверьте данные выдачи',true);
