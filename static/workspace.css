@@ -158,3 +158,17 @@ body form.card:has(.brand-mark){padding:32px;border-radius:22px;border:1px solid
 .search-hint{padding:22px;text-align:center;color:var(--text-muted);font-size:14px}
 .search-header input{min-width:0}
 .search-result-item{overflow-wrap:anywhere}
+
+.rail-edge,.rail-pin{display:none}
+@media screen and (min-width:1100px){
+  #drawer .drawer-head{gap:9px;padding-inline:15px}
+  .rail-pin{display:grid;place-items:center;margin-left:auto;border:0;border-radius:9px;background:var(--surface-1);color:var(--text-secondary);width:34px;height:36px;cursor:pointer}
+  .rail-pin:hover{background:var(--surface-2);color:white}
+  .auto-rail .rail-pin svg{transform:scaleX(-1)}
+  .auto-rail body:has(#drawer){padding-left:var(--gap)}
+  .auto-rail body #drawer{transform:translateX(-100%);visibility:hidden;transition:transform .18s ease,visibility .18s}
+  .auto-rail body.rail-open #drawer{transform:none;visibility:visible;box-shadow:12px 0 40px #020b2040}
+  .auto-rail .rail-edge{display:flex;position:fixed;inset:0 auto 0 0;width:8px;align-items:center;padding:0;border:0;background:none;z-index:44;cursor:pointer}
+  .rail-edge span{flex:none;width:23px;padding:12px 0;border-radius:0 10px 10px 0;background:#101f36;color:#68ebd0;font-size:24px;box-shadow:0 2px 8px #0002}
+}
+@media print{body:has(#drawer){padding:0!important}}
