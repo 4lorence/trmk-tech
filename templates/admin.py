@@ -50,7 +50,7 @@ def _render_user_row(u) -> str:
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, '{safe_js_name}')" title="Удалить" style="color:var(--danger)">✕</button>
         </div>
       </summary>
-      <div class="perm-checks"><small>Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
+      <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
 ENTITY_LABELS = {"battery": "АКБ", "warehouse_item": "Склад", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}

@@ -1,7 +1,6 @@
 """Инициализация БД и фабрика подключений."""
 import sqlite3
 import os
-import json
 
 from config import DB_NAME, ADMIN_PASSWORD, SEED_BATTERIES, SEED_WAREHOUSE
 from security import pwd_context
@@ -188,17 +187,6 @@ def init_db() -> None:
         for col, definition in [("permissions", "TEXT NOT NULL DEFAULT '[]'"), ("created_at", "TEXT")]:
             try: c.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
             except sqlite3.OperationalError: pass
-
-        try:
-            users_to_migrate = c.execute("SELECT id, permissions FROM users WHERE role != 'admin'").fetchall()
-            all_menus = ["menu.dashboard", "menu.registry", "menu.warehouse", "menu.akb", "menu.documents", "menu.tasks", "menu.info"]
-            for u in users_to_migrate:
-                perms = json.loads(u[1] or "[]")
-                if "kiosk" not in perms and not any(p.startswith("menu.") for p in perms):
-                    perms.extend(all_menus)
-                    c.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(perms), u[0]))
-        except Exception:
-            pass
 
         for col, definition in [("is_deleted", "INTEGER DEFAULT 0"), ("url", "TEXT DEFAULT ''"), ("reject_reason", "TEXT DEFAULT ''")]:
             try: c.execute(f"ALTER TABLE items ADD COLUMN {col} {definition}")

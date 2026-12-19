@@ -214,6 +214,7 @@ PWA_HEAD = """
 <link rel="stylesheet" href="/static/workspace.css?v=7">
 <script src="/static/js/app.js?v=7" defer></script>
 <script>
+  window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => { navigator.serviceWorker.register('/static/sw.js').catch(console.error); });
   }
