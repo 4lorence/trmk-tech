@@ -32,18 +32,19 @@ def render_tech_warehouse_page(
     drawer_css: str,
     drawer_js: str,
     count_date: str = "",
+    active_count=None,
     can_count: bool = False,
     can_report: bool = False,
     suggestions=(),
     page=1, pages=1, size="20", total=0,
 ) -> str:
-    from templates.inventory import PANEL
+    from templates.inventory import PANEL, status_banner
     from templates.stock_search import search_box
     def options(current):
         return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{cat.capitalize()}</option>' for cat in CATEGORIES)
 
     inventory_ui = PANEL.replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
-    inventory_btn = '<button class="btn btn-primary" onclick="openCount()">Инвентаризация</button>' if can_count else ""
+    inventory_btn = '<button class="btn btn-primary" id="openInventory" onclick="openCount()">Инвентаризация</button>' if can_count else ""
     reports_btn = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Ведомости</a>' if can_report and count_date else ""
     latest = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Открыть ведомость</a>' if reports_btn else ""
     stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)} {latest}</div>' if count_date and tab=="moves" else ""
@@ -323,6 +324,7 @@ tbody tr:last-child td{{border-bottom:none;}}
     <div class="header-actions"><a href="/api/export/tech-warehouse" class="btn btn-ghost">📤 Excel</a>{import_btn}{inventory_btn}{reports_btn}</div>
   </div>
 
+  {status_banner(active_count)}
   <div class="bento-grid">
     <div class="bento-stat">
       <div class="bento-stat-label">Позиций</div>

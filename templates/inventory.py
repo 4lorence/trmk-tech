@@ -16,6 +16,7 @@ PANEL = """
 <dialog id="countBox" aria-labelledby="countTitle">
 <div class="bar"><h2 class="grow" id="countTitle">Инвентаризация</h2>
 <button class="btn btn-ghost" onclick="document.getElementById('countBox').close()">Закрыть черновик</button></div>
+<div class="active-count" role="status" id="countActivity" hidden></div>
 <p class="small" id="countHelp">Фильтры меняют только список. Завершение применит черновик ко всем разделам.</p>
 <p id="countLoading" role="status" hidden>Загружаем остатки…</p>
 <div id="countContent" hidden>
@@ -71,6 +72,10 @@ async function send(op, data={}) {
     if(op==='finish') return location.assign('/uchet/tech-warehouse?tab=moves');
     const focusKey=op==='save'?(data.key||Object.keys(result.items).find(k=>!draft.items[k])):null;
     draft=result;
+    if(op==='start'){
+      box.dataset.countId=String(result.id);
+      window.setCountStatus(result.active_count);
+    }
     sorted=Object.keys(draft.items).sort((a,b)=>order.compare(draft.items[a].name,draft.items[b].name));
     form.hidden=true;
     if(op==='start'||op==='refresh'){
@@ -87,7 +92,7 @@ async function send(op, data={}) {
     el('Content').hidden=false;
     draw(focusKey);
   } catch(e) {
-    if(op==='start'){box.close();alert(e.message);}
+    if(op==='start'){box.close();window.syncCountStatus();alert(e.message);}
     else if(box.open) el('Error').textContent=e.message;
     else alert(e.message);
   } finally {busy=false;el('Loading').hidden=true;}
@@ -96,7 +101,9 @@ window.openCount=()=>{
   if(busy)return;
   el('Content').hidden=true;el('Loading').hidden=false;
   el('Title').textContent='Инвентаризация';
-  box.showModal();send('start');
+  el('Activity').hidden=true;
+  delete box.dataset.countId;
+  box.showModal();send('start',{resume:window.activeCountId});
 };
 window.removeStock=(b,ref,balance,moves)=>{
   const d=b.dataset;
@@ -120,7 +127,7 @@ function draw(focusKey=null){
   const removed=Object.keys(base).filter(k=>!items[k]).length;
   const changed=keys.filter(k=>base[k]&&Object.keys(items[k]).some(f=>items[k][f]!==base[k][f])).length;
   el('Summary').textContent='Всего '+keys.length+' · Добавлено '+added+' · Изменено '+changed+' · Удалено '+removed+' · Перепроверить '+review.length;
-  el('Title').textContent='Инвентаризация №'+draft.id+(readonly?' · чужой черновик':'');
+  el('Title').textContent='Инвентаризация №'+draft.id+(readonly?' · просмотр':'');
   for(const id of ['Finish','Add','Refresh']){
     el(id).hidden=!!readonly;
     el(id).disabled=!form.hidden;
@@ -193,3 +200,69 @@ el('Refresh').onclick=()=>{
 })();
 </script>
 """
+
+
+def status_banner(active):
+    import json
+    initial = json.dumps(active, ensure_ascii=False).replace("<", "\\u003c")
+    return """
+<style>
+.active-count{display:flex;align-items:center;gap:10px;background:var(--surface-1);
+ border:1px solid #d9902977;border-left:4px solid #dd941d;border-radius:10px;
+ padding:12px 14px;font-weight:600;overflow-wrap:anywhere;color:var(--text-primary)}
+.active-count[hidden]{display:none}
+.active-count::before{content:'';flex:none;width:9px;height:9px;border-radius:50%;
+ background:#e9a326;box-shadow:0 0 0 4px #e9a32622}
+#countActivity{margin-bottom:10px}
+</style>
+<div id="activeCountBanner" class="active-count" role="status" hidden></div>
+<script>
+(()=>{
+ const banner=document.getElementById('activeCountBanner');
+ const btn=document.getElementById('openInventory');
+ const box=document.getElementById('countBox');
+ const inside=document.getElementById('countActivity');
+ let revision=0;
+ window.setCountStatus=active=>{
+   revision++;
+   window.activeCountId=active?.id??null;
+   const title=active?'Идёт инвентаризация №'+active.id+' · Инициатор — '+active.author:'';
+   banner.hidden=!active;
+   if(banner.textContent!==title)banner.textContent=title;
+   if(btn){
+     btn.disabled=!!active&&!active.can_open;
+     btn.textContent=!active?'Инвентаризация':active.own?'Продолжить инвентаризацию':
+       active.can_open?'Открыть инвентаризацию':'Идёт инвентаризация';
+   }
+   if(box?.open && box.dataset.countId){
+     if(String(active?.id)!==box.dataset.countId){
+       box.close();
+       alert('Инвентаризация закрыта в другом окне. Обновите страницу для просмотра остатков.');
+     }else{
+       inside.hidden=false;
+       if(inside.textContent!==title)inside.textContent=title;
+     }
+   }
+ };
+ window.syncCountStatus=async()=>{
+   if(document.hidden)return;
+   const token=++revision;
+   try{
+     const response=await fetch('/uchet/tech-warehouse/inventory/status',{cache:'no-store'});
+     if(!response.ok)throw Error();
+     const current=await response.json();
+     if(token===revision)window.setCountStatus(current);
+   }catch{
+     if(token!==revision)return;
+     banner.hidden=false;
+     banner.textContent='Не удалось обновить статус инвентаризации';
+     if(box?.open)inside.textContent=banner.textContent;
+   }
+ };
+ window.setCountStatus(""" + initial + """);
+ setInterval(window.syncCountStatus,15000);
+ document.addEventListener('visibilitychange',window.syncCountStatus);
+ window.addEventListener('focus',window.syncCountStatus);
+ window.addEventListener('pageshow',e=>{if(e.persisted)window.syncCountStatus();});
+})();
+</script>"""

@@ -43,13 +43,34 @@ def run():
                 == 200
             )
         assert [x["name"] for x in stock()] == ["Альбом", "Болт 2", "болт 10", "Ящик"]
+        status_url = path + "/inventory/status"
+        assert client.get(status_url).json() is None
         orig = stock()
         d = post("start")
+        assert (
+            client.get(status_url).json()
+            == d["active_count"]
+            == dict(id=d["id"], author="Тест", own=True, can_open=True)
+        )
+        other = dict(
+            id=999,
+            username="Другой",
+            role="user",
+            permissions='["menu.tech_warehouse","tech_warehouse.inventory"]',
+        )
+        with patch.object(wh, "get_session_user", return_value=other):
+            state = client.get(status_url).json()
+            assert state["id"] == d["id"] and not state["own"] and not state["can_open"]
+            post("start", status=409)
+            other["permissions"] = '["menu.warehouse"]'
+            assert client.get(status_url).status_code == 403
         d = post("save", d, **item("Бумага", 3))
         post("save", d, status=409, **item("Бумага", 4))
         post("save", d, status=422, **item("Папка", -1))
         assert stock() == orig and post("start")["items"] == d["items"]
         post("cancel", d)
+        post("start", resume=d["id"], status=409)
+        assert client.get(status_url).json() is None
         assert not client.get("/api/kiosk/items").headers["x-inventory-date"]
         d = post("start")
         d = post("save", d, key="1", **item("Ящик", 12))
@@ -84,6 +105,7 @@ def run():
             and not client.get("/api/kiosk/items").headers["x-inventory-date"]
         )
         date = post("finish", d)["finished"]
+        assert client.get(status_url).json() is None
         post("finish", d, status=409)
         assert stock() == [
             item("Альбом", 4),

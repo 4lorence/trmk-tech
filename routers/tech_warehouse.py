@@ -57,6 +57,32 @@ def export_tech_warehouse(db: sqlite3.Connection = Depends(get_db)):
     )
 
 
+def _active_count(db, user):
+    row = db.execute("""
+        SELECT c.id, c.owner, u.username FROM tech_counts c
+        LEFT JOIN users u ON u.id=c.owner WHERE c.state='draft'
+    """).fetchone()
+    if not row:
+        return None
+    own = row["owner"] == user["id"]
+    name = user["username"] if own else row["username"]
+    return {
+        "id": row["id"],
+        "author": name or f"Пользователь №{row['owner']}",
+        "own": own,
+        "can_open": own or user["role"] == "admin",
+    }
+
+
+@router.get("/uchet/tech-warehouse/inventory/status")
+def inventory_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    from fastapi.responses import JSONResponse
+    user = get_session_user(request, db)
+    if not user_can(user, "menu.tech_warehouse"):
+        raise HTTPException(403, "Нет доступа к складу")
+    return JSONResponse(_active_count(db, user), headers={"Cache-Control": "no-store"})
+
+
 @router.get("/uchet/tech-warehouse", response_class=HTMLResponse)
 def tech_warehouse_page(
     request: Request,
@@ -125,6 +151,7 @@ def tech_warehouse_page(
     html = render_tech_warehouse_page(
         can_count=can_count, can_report=can_report, suggestions=sorted(suggestions,key=sort_key),
         count_date=last_count(db),
+        active_count=_active_count(db, user),
         stock=stock[offset:offset+limit] if tab=="stock" else [],
         page=page, pages=pages, size=size, total=total,
         moves=moves,
@@ -277,7 +304,14 @@ def inventory_action(request: Request, data: dict, db: sqlite3.Connection = Depe
         raise HTTPException(403, "Недостаточно прав")
     with db:
         db.execute("BEGIN IMMEDIATE")
-        return process(db, user, data, user_can(user,"tech_warehouse.delete"), _audit)
+        if data.get("op") == "start" and data.get("resume") is not None:
+            current = _active_count(db, user)
+            if not current or current["id"] != data["resume"]:
+                raise HTTPException(409, "Эта инвентаризация уже закрыта.")
+        result = process(db, user, data, user_can(user,"tech_warehouse.delete"), _audit)
+        if data.get("op") == "start":
+            result["active_count"] = _active_count(db, user)
+        return result
 
 
 @router.get("/uchet/tech-warehouse/reports")
