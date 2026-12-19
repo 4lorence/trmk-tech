@@ -1,7 +1,7 @@
 """Склад ТЭЧ: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
 from fastapi import HTTPException
-from inventory import MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
+from inventory import CATEGORIES, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -63,6 +63,8 @@ def tech_warehouse_page(
     category: str = "all",
     q: str = "",
     tab: str = "stock",
+    page: int = 1,
+    size: str = "",
     db: sqlite3.Connection = Depends(get_db),
 ):
     user = get_session_user(request, db)
@@ -77,8 +79,15 @@ def tech_warehouse_page(
         else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
     )
 
+    if category not in CATEGORIES:
+        category = "all"
+    if tab != "moves":
+        tab = "stock"
+    size = size or request.cookies.get("tech_size","20")
+    if size not in ("20","50","all"):
+        size = "20"
     where_clauses, params = [], []
-    if category in ("основной", "31.40"):
+    if category in CATEGORIES:
         where_clauses.append("category = ?")
         params.append(category)
     if q.strip():
@@ -91,10 +100,19 @@ def tech_warehouse_page(
     db.execute("BEGIN")
     stock = stock_rows(db, category, q)
 
-    moves = db.execute(f"""
-        SELECT * FROM tech_warehouse_moves {where_sql}
-        ORDER BY id DESC LIMIT 250
-    """, params).fetchall()
+    total = len(stock)
+    if tab == "moves":
+        total = db.execute(f"SELECT COUNT(*) FROM tech_warehouse_moves {where_sql}", params).fetchone()[0]
+    limit = max(total, 1) if size == "all" else int(size)
+    pages = max(1, (total + limit - 1) // limit)
+    page = max(1, min(page, pages))
+    offset = (page - 1) * limit
+    moves = []
+    if tab == "moves":
+        moves = db.execute(f"""
+            SELECT * FROM tech_warehouse_moves {where_sql}
+            ORDER BY id DESC LIMIT ? OFFSET ?
+        """, [*params,limit,offset]).fetchall()
 
     item_names = sorted({r[0] for r in db.execute(
         "SELECT DISTINCT name FROM tech_warehouse_moves WHERE archived=0")}, key=sort_key)
@@ -107,7 +125,8 @@ def tech_warehouse_page(
     html = render_tech_warehouse_page(
         can_count=can_count, can_report=can_report, suggestions=sorted(suggestions,key=sort_key),
         count_date=last_count(db),
-        stock=stock,
+        stock=stock[offset:offset+limit] if tab=="stock" else [],
+        page=page, pages=pages, size=size, total=total,
         moves=moves,
         item_names=item_names,
         category=category,
@@ -127,7 +146,10 @@ def tech_warehouse_page(
         drawer_js=DRAWER_JS,
     )
     db.commit()  # Освобождаем чтение до записи visit_log в middleware.
-    return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
+    response = HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
+    if request.query_params.get("size"):
+        response.set_cookie("tech_size",size,max_age=31536000,samesite="lax",httponly=True)
+    return response
 
 
 @router.post("/uchet/tech-warehouse/move")
@@ -151,7 +173,7 @@ def add_tech_move(
     clean_name = name.strip()
     clean_unit = unit.strip() or "шт."
     clean_qty = amount(qty)
-    if not clean_name or not clean_qty or category not in ("основной", "31.40"):
+    if not clean_name or not clean_qty or category not in CATEGORIES:
         raise HTTPException(422, "Проверьте название, раздел и количество")
     db.execute("BEGIN IMMEDIATE")
     if op == "out":
@@ -213,7 +235,8 @@ async def import_tech_excel(
         if sheet_name in SKIP_SHEETS:
             continue
         ws = wb[sheet_name]
-        category = "31.40" if sheet_name == "31.40" else "основной"
+        section = " ".join(sheet_name.casefold().split())
+        category = section if section in CATEGORIES else "основной"
 
         for row in ws.iter_rows(min_row=2, max_col=5, values_only=True):
             name, invoice, serial, unit, qty = row

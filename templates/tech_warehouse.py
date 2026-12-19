@@ -1,4 +1,6 @@
 """Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
+from urllib.parse import urlencode
+from inventory import CATEGORIES
 from utils import _esc, _fmt_num
 
 
@@ -33,10 +35,14 @@ def render_tech_warehouse_page(
     can_count: bool = False,
     can_report: bool = False,
     suggestions=(),
+    page=1, pages=1, size="20", total=0,
 ) -> str:
     from templates.inventory import PANEL
     from templates.stock_search import search_box
-    inventory_ui = PANEL.replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
+    def options(current):
+        return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{cat.capitalize()}</option>' for cat in CATEGORIES)
+
+    inventory_ui = PANEL.replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
     inventory_btn = '<button class="btn btn-primary" onclick="openCount()">Инвентаризация</button>' if can_count else ""
     reports_btn = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Ведомости</a>' if can_report and count_date else ""
     latest = '<a class="btn btn-ghost" href="/uchet/tech-warehouse/reports">Открыть ведомость</a>' if reports_btn else ""
@@ -106,7 +112,7 @@ def render_tech_warehouse_page(
         )
         move_rows += f"""
         <tr>
-          <td style="color:var(--text-muted);white-space:nowrap;font-size:12px;">{_esc(m["month_label"])}</td>
+          <td style="color:var(--text-muted);white-space:nowrap;font-size:12px;">{_esc(m["category"])}<br>{_esc(m["month_label"])}</td>
           <td>{badge}</td>
           <td style="font-weight:500;color:var(--text-primary);">{_esc(m["name"])}</td>
           <td class="tabular" style="white-space:nowrap;">{_fmt(m["qty"])} {_esc(m["unit"])}</td>
@@ -149,8 +155,7 @@ def render_tech_warehouse_page(
             <div class="modal-field">
               <label>Раздел</label>
               <select name="category" class="select">
-                <option value="основной">Основной</option>
-                <option value="31.40">31.40</option>
+                {options(category)}
               </select>
             </div>
             <div class="modal-field">
@@ -215,7 +220,7 @@ def render_tech_warehouse_page(
         <table>
           <thead>
             <tr>
-              <th>Лист / Дата</th>
+              <th>Раздел / Лист</th>
               <th>Тип</th>
               <th>Наименование</th>
               <th>Кол-во</th>
@@ -229,7 +234,23 @@ def render_tech_warehouse_page(
           <tbody>{move_rows}</tbody>
         </table>"""
 
-    reset_btn = f'<a href="/uchet/tech-warehouse?category={_esc(category)}&tab={_esc(tab)}" class="btn btn-ghost">Сброс</a>' if q else ""
+    def link(label, css="btn btn-ghost", **changes):
+        args = dict(category=category, tab=tab, q=q, size=size)
+        args.update(changes)
+        return f'<a class="{css}" href="/uchet/tech-warehouse?{_esc(urlencode(args))}">{label}</a>'
+
+    reset_btn = link("Сброс",q="") if q else ""
+    section_tabs = "".join(
+        link("Все разделы" if cat=="all" else cat.capitalize(), "tab active" if category==cat else "tab", category=cat)
+        for cat in ("all", *CATEGORIES)
+    )
+    stock_tab = link(f"Остатки ({total_positions})","tab active" if tab=="stock" else "tab",tab="stock")
+    history_tab = link("История движений","tab active" if tab=="moves" else "tab",tab="moves")
+    sizes = "".join(f'<option value="{v}" {"selected" if size==v else ""}>{label}</option>'
+                    for v,label in [("20","20"),("50","50"),("all","Все")])
+    prev = link("← Назад",page=page-1) if page>1 else ""
+    nxt = link("Далее →",page=page+1) if page<pages else ""
+    nav = f'<nav class="tabs">{prev}<span>Страница {page} из {pages} · Всего {total}</span>{nxt}</nav>'
 
     return f"""<!DOCTYPE html>
 <html lang="ru"><head>
@@ -238,7 +259,7 @@ def render_tech_warehouse_page(
 <script>{theme_init}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 *{{box-sizing:border-box;margin:0;padding:0}}
 body{{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}}
@@ -289,6 +310,7 @@ tbody tr:last-child td{{border-bottom:none;}}
 </style>
 </head>
 <body>
+{inventory_ui}
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="glass header">
@@ -325,12 +347,7 @@ tbody tr:last-child td{{border-bottom:none;}}
 
   <div class="panel">
     <div class="tabs">
-      <a href="/uchet/tech-warehouse?category=all&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == 'all' else ''}">Все разделы</a>
-      <a href="/uchet/tech-warehouse?category=основной&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == 'основной' else ''}">Основной</a>
-      <a href="/uchet/tech-warehouse?category=31.40&tab={_esc(tab)}&q={_esc(q)}" class="tab {'active' if category == '31.40' else ''}">31.40</a>
-      <span style="flex:1;"></span>
-      <a href="/uchet/tech-warehouse?category={_esc(category)}&tab=stock&q={_esc(q)}" class="tab {'active' if tab == 'stock' else ''}">Остатки ({len(stock)})</a>
-      <a href="/uchet/tech-warehouse?category={_esc(category)}&tab=moves&q={_esc(q)}" class="tab {'active' if tab == 'moves' else ''}">История движений</a>
+      {section_tabs}<span style="flex:1;"></span>{stock_tab}{history_tab}
     </div>
 
     <form method="get" action="/uchet/tech-warehouse" class="search-row">
@@ -339,14 +356,16 @@ tbody tr:last-child td{{border-bottom:none;}}
       {search_box(q, suggestions)}
       <button type="submit" class="btn btn-primary">Найти</button>
       {reset_btn}
+      <label>На странице <select class="select" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
     </form>
 
+    {nav}
     <div class="table-wrap">{table_html}</div>
+    {nav if pages>1 else ""}
   </div>
 </div>
 
 {fab_and_modal}
-{inventory_ui}
 {drawer_html}
 
 <script>

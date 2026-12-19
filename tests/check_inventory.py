@@ -154,6 +154,58 @@ def run():
                 "Винт",
             ]:
                 assert phrase in details, phrase
+        # Пагинация, отдельные остатки и импорт по названию листа
+        actor.update(role="admin")
+        aid = "гуманитарная помощь"
+        from openpyxl import Workbook
+
+        wb = Workbook()
+        ws = wb.active
+        ws.title = "Гуманитарная помощь"
+        ws.append(["Название", "Накладная", "Номер", "Ед.", "Количество"])
+        for i in range(261):
+            ws.append([f"Набор {i}", None, None, "шт.", 10])
+        buf = BytesIO()
+        wb.save(buf)
+        assert client.post(
+            path + "/import", files={"file": ("stock.xlsx", buf.getvalue())}
+        ).is_success
+
+        def page_rows(count, **params):
+            html = client.get(path, params={"category": aid, **params}).text
+            marker = 'class="row-arrow-btn"' if params.get("tab") != "moves" else "<tr>"
+            assert html.split("<tbody>")[1].split("</tbody>")[0].count(marker) == count
+            return html
+
+        page_rows(20)
+        page_rows(50, size="50")
+        page_rows(11, page=6)
+        page_rows(261, size="all")
+        page_rows(1, size="20", q="НАБОР 260")
+        page_rows(1, page=99)
+        page_rows(1, tab="moves", page=14)
+        page_rows(261, tab="moves", size="all")
+        client.post(
+            path + "/move", data=dict(name="Набор 0", category="основной", qty=9)
+        )
+        client.post(path + "/move", data=dict(name="Набор 0", category=aid, qty=3))
+        d = post("start")
+        k = next(
+            k
+            for k, r in d["items"].items()
+            if r["name"] == "Набор 0" and r["category"] == aid
+        )
+        assert d["items"][k]["balance"] == 13
+        d = post("save", d, key=k, **{**item("Набор 0", 7), "category": aid})
+        post("finish", d)
+        assert client.post(
+            "/api/kiosk/take",
+            json=dict(name="Набор 0", category=aid, qty=1, user_name="Тест"),
+        ).is_success
+        assert {
+            r["category"]: r["balance"] for r in stock() if r["name"] == "Набор 0"
+        } == {aid: 6, "основной": 9}
+        assert aid in client.get(reports).text
         print(
             "OK: inventory, conflict, history, sort, kiosk, permissions, audit, restart"
         )
