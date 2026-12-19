@@ -1,5 +1,7 @@
 """Режим Киоск (/kiosk) для планшета с логированием в audit_log."""
 import sqlite3
+from fastapi import Response
+from inventory import stock_rows, last_count, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse
@@ -31,15 +33,13 @@ def kiosk_page(db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/api/kiosk/items")
-def kiosk_items(db: sqlite3.Connection = Depends(get_db)):
-    rows = db.execute("""
-        SELECT name, category, unit,
-            ROUND(SUM(CASE WHEN operation = 'in' THEN qty ELSE -qty END), 2) AS balance
-        FROM tech_warehouse_moves
-        GROUP BY name, category, unit
-        ORDER BY name COLLATE NOCASE ASC
-    """).fetchall()
-    return [dict(r) for r in rows]
+def kiosk_items(response: Response, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN")
+    response.headers["X-Inventory-Date"] = last_count(db)
+    response.headers["Cache-Control"] = "no-store"
+    result = [{k:r[k] for k in ("name","unit","category","balance")} for r in stock_rows(db)]
+    db.commit()
+    return result
 
 
 @router.post("/api/kiosk/take")
@@ -47,10 +47,12 @@ def kiosk_take(data: KioskTake, db: sqlite3.Connection = Depends(get_db)):
     name = data.name.strip()
     uname = data.user_name.strip()
     unit = data.unit.strip() or "шт."
-    qty = abs(data.qty)
+    qty = amount(data.qty)
     if not name or not uname or qty <= 0:
         raise HTTPException(status_code=400, detail="Некорректные данные")
 
+    db.execute("BEGIN IMMEDIATE")
+    require_balance(db, name, data.category, unit, qty)
     cur = db.cursor()
     cur.execute("""
         INSERT INTO tech_warehouse_moves

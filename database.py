@@ -81,6 +81,8 @@ def init_db() -> None:
                 created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
             )
         """)
+        from inventory import migrate_inventory
+        migrate_inventory(c)
         c.execute("""
             CREATE TABLE IF NOT EXISTS warehouse_movements (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
