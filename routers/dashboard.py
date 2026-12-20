@@ -113,6 +113,12 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         cards.append(metric("АКБ", low, "Типов менее 10 шт.", "/uchet/akb", "akb", "rose"))
         if low:
             alerts.append(shortcut("АКБ · Менее 10 шт.", "/uchet/akb", "akb", str(low)))
+    if user_can(user, "menu.documents") and user_can(user, "docs.view"):
+        from document_tools import due_counts
+        counts = due_counts(db, today)
+        for flag, text in (("late", "Документы · Просрочено"), ("soon", "Документы · Срок в ближайшие 3 дня")):
+            if counts[flag]:
+                alerts.append(shortcut(text, "/documents#due-" + flag, "documents", str(counts[flag])))
     for area, label in (("documents", "Документы"), ("info", "База знаний")):
         if user_can(user, "menu." + area):
             links.append(shortcut(label, "/" + area, area))

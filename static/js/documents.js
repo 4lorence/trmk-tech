@@ -8,6 +8,10 @@ document.addEventListener('DOMContentLoaded', () => {
   const content = el('mainContent'), status = el('saveState');
   const pref = 'documents.' + permissions.account;
   let key, schema, entries = [], revision = 0, busy = false;
+  const quick = ['favorites','recent','trash'];
+  let folder = '', activeCell = null, sortIndex = -1, order = 1;
+  let pinned = 0;
+  const undo = [], selected = new Set();
   let listMode = false;
   const dirty = new Set();
   let saving = false;
@@ -28,7 +32,7 @@ document.addEventListener('DOMContentLoaded', () => {
       options.body = JSON.stringify(data);
     }
     const response = await fetch(endpoint(path), options);
-    if (!response.ok) throw Error();
+    if (!response.ok) throw Error(String(response.status));
     return response.json();
   }
 
@@ -49,7 +53,10 @@ document.addEventListener('DOMContentLoaded', () => {
     const q = fold(search.value.trim());
     let count = 0;
     for (const entry of entries) {
-      entry.node.hidden = !entry.text.includes(q) || !!(type.value && type.value !== entry.type);
+      const col = el('searchColumn').value;
+      const text = schema.type === 'table' && col ? fold(entry.row.data[col]) : entry.text;
+      entry.node.hidden = !text.includes(q) || !!(type.value && type.value !== entry.type) ||
+        !!(folder && entry.row.folder !== folder && !entry.row.folder?.startsWith(folder + '/'));
       if (!entry.node.hidden) count++;
     }
     el('docCount').textContent = (schema.type === 'table' ? 'Строк' : 'Файлов') + ': ' + count + ' из ' + entries.length;
@@ -68,13 +75,22 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     section.value = next;
     if (!section.value) section.value = 'vto_8';
+    if (key !== section.value) folder = '';
     key = section.value;
+    activeCell = null;
+    undo.length = 0;
+    selected.clear();
+    sortIndex = -1;
+    el('docInfo').hidden = el('folderBar').hidden = el('sheetBar').hidden = true;
+    el('undoCell').disabled = true;
+    tree.querySelector('.tree-folders')?.remove();
+    highlightTree();
     history.replaceState(null, '', '#' + key);
     const token = ++revision;
     document.title = section.selectedOptions[0].textContent + ' · Документы';
     search.disabled = true;
     const group = section.selectedOptions[0].parentElement.label;
-    el('docGroup').textContent = group;
+    el('docGroup').textContent = group + ' / ' + section.selectedOptions[0].textContent;
     section.title = group + ' · ' + section.selectedOptions[0].textContent;
     if (!keep) search.value = type.value = '';
     entries = [];
@@ -86,17 +102,19 @@ document.addEventListener('DOMContentLoaded', () => {
     try {
       const schemas = await api('schema');
       if (token !== revision) return;
-      const config = schemas[key];
+      const due = key.startsWith('due-');
+      const config = due ? {type:'deadlines'} : quick.includes(key) ? {type:'scans'} : schemas[key];
       const table = config.type === 'table';
-      const data = await api(key + (table ? '/rows' : '/files'));
+      const data = await api(due ? 'deadlines/' + key.slice(4) : key + (table ? '/rows' : '/files'));
       if (token !== revision) return;
       schema = config;
       search.disabled = false;
       search.placeholder = table ? 'Поиск по таблице…' : 'Название файла, автор или дата…';
       el('addRow').hidden = el('editSchema').hidden = !table || !edit;
-      el('upload').hidden = el('camera').hidden = table || !upload;
-      type.hidden = el('docView').hidden = table;
-      if (table) showTable(data);
+      el('upload').hidden = el('camera').hidden = table || due || quick.includes(key) || !upload;
+      type.hidden = el('docView').hidden = table || due;
+      if (due) showDeadlines(data);
+      else if (table) showTable(data);
       else showFiles(data);
       content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="empty-state"></div>');
       applyFilter();
@@ -115,13 +133,15 @@ document.addEventListener('DOMContentLoaded', () => {
     const headers = schema.cols.map((col,i) => {
       const saved = widths[col.name];
       const width = Number.isFinite(saved) ? saved + 'px' : /^\d+(px|%)$/.test(col.width) ? col.width : '150px';
-      return `<th style="width:${width};min-width:${width}">${esc(col.name)}
+      return `<th style="width:${width};min-width:${width}"><button class="sort-doc" data-col="${i}">${esc(col.name)} <span>↕</span></button>
         <span class="resizer" data-index="${i}" title="Изменить ширину только для себя"></span></th>`;
     });
     content.innerHTML = `<table class="doc-table" id="mainTable"><thead><tr>${headers.join('')}
       ${remove ? '<th class="delete-col" aria-label="Удаление"></th>' : ''}</tr></thead><tbody></tbody></table>`;
     const body = el('mainTable').tBodies[0];
+    setupSheet();
     for (const row of rows) appendRow(body, row);
+    pinColumns();
     el('resetWidths').hidden = !Object.keys(widths).length;
     el('mainTable').onpointerdown = event => {
       const handle = event.target.closest('.resizer');
@@ -143,6 +163,7 @@ document.addEventListener('DOMContentLoaded', () => {
         if (!th.isConnected) return;
         remember(storageKey, {...setting(storageKey, {}), [column]:th.offsetWidth});
         el('resetWidths').hidden = false;
+        pinColumns();
       };
     };
   }
@@ -155,15 +176,22 @@ document.addEventListener('DOMContentLoaded', () => {
   function appendRow(body, row) {
     const node = body.insertRow();
     node.dataset.id = row.id;
-    const entry = {node, row, text:''};
+    const entry = {node, row, saved:row.data, text:''};
     entries.push(entry);
     function index() {
       entry.text = schema.cols.map(col => fold(row.data[col.name])).join(' ');
     }
+    entry.index = index;
     index();
     for (const col of schema.cols) {
       const cell = node.insertCell();
       cell.dataset.label = col.name;
+      cell.tabIndex = edit ? -1 : 0;
+      cell.onclick = () => selectCell(cell);
+      cell.addEventListener('focusin', cell.onclick);
+      cell.onkeydown = navigate;
+      cell.onpaste = paste;
+      cell.dataset.due = row.deadlines?.[col.name] || '';
       const value = row.data[col.name] ?? '';
       if (!edit) { cell.textContent = value; continue; }
       const input = document.createElement('input');
@@ -175,7 +203,9 @@ document.addEventListener('DOMContentLoaded', () => {
         if (e.key === 'Escape') input.value = row.data[col.name] ?? '';
       };
       input.onchange = () => {
+        const before = row.data;
         row.data = {...row.data, [col.name]:input.value};
+        rememberUndo([{id:row.id, previous:row.data, data:before}]);
         index();
         dirty.add(entry);
         saveRows();
@@ -200,13 +230,16 @@ document.addEventListener('DOMContentLoaded', () => {
       while (dirty.size) {
         const [entry] = dirty;
         const {id, data} = entry.row;
-        await api('rows/' + id, 'PATCH', {data});
+        const result = await api('rows/' + id, 'PATCH', {data, previous:entry.saved});
+        entry.saved = data;
+        entry.row.deadlines = result.deadlines;
+        schema.cols.forEach((c,i) => entry.node.cells[i].dataset.due = result.deadlines?.[c.name] || '');
         if (entry.row.data === data) dirty.delete(entry);
       }
       status.textContent = 'Сохранено';
       if (search.value && !content.contains(document.activeElement)) applyFilter(false);
-    } catch {
-      status.textContent = 'Есть несохранённые изменения';
+    } catch (error) {
+      status.textContent = error.message === '409' ? 'Строка изменена в другом окне. Скопируйте правки перед обновлением.' : 'Есть несохранённые изменения';
       el('retrySave').hidden = false;
     } finally { saving = false; }
   }
@@ -231,7 +264,8 @@ document.addEventListener('DOMContentLoaded', () => {
   el('addRow').onclick = async () => {
     let result;
     if (!await action(async () => { result = await api(key + '/rows','POST',{data:{}}); })) return;
-    appendRow(el('mainTable').tBodies[0], {id:result.id, data:{}});
+    appendRow(el('mainTable').tBodies[0], result);
+    pinColumns();
     search.value = '';
     applyFilter(false);
     const input = entries.at(-1).node.querySelector('input');
@@ -241,10 +275,14 @@ document.addEventListener('DOMContentLoaded', () => {
   async function deleteEntry(entry, path, question) {
     if (!confirm(question)) return;
     if (!await action(() => api(path + '/' + entry.row.id, 'DELETE'))) return;
+    el('docInfo').hidden = true;
+    selected.delete(entry.row.id);
     entry.node.remove();
     entries.splice(entries.indexOf(entry), 1);
     applyFilter(false);
-    toast('Удалено', 'success');
+    if (path === 'files') folders();
+    else { undo.length = 0; el('undoCell').disabled = true; activeCell = null; }
+    toast(path === 'files' ? 'Перемещено в корзину' : 'Удалено', 'success');
   }
 
   function fileView() {
@@ -257,7 +295,7 @@ document.addEventListener('DOMContentLoaded', () => {
     fileView();
   };
   function showFiles(files) {
-    content.innerHTML = (upload ? '<div class="upload-zone">Перетащите файлы сюда · Фото, PDF, Word, Excel</div>' : '') +
+    content.innerHTML = (upload && !quick.includes(key) ? '<div class="upload-zone">Перетащите файлы сюда · Фото, PDF, Word, Excel</div>' : '') +
       '<div class="files-grid" id="filesGrid"></div>';
     listMode = setting('.list', false);
     fileView();
@@ -286,7 +324,8 @@ document.addEventListener('DOMContentLoaded', () => {
         node.querySelector('.file-preview').title = name;
       }
       setName(file.original_name);
-      if (upload) node.querySelector('.rename').onclick = async () => {
+      decorateFile(entry, src);
+      if (upload && !file.trashed_at) node.querySelector('.rename').onclick = async () => {
         const name = prompt('Введите новое имя файла', file.original_name)?.trim();
         if (!name || name === file.original_name) return;
         if (await action(() => api('files/' + file.id + '/rename','PATCH',{name}))) {
@@ -294,23 +333,24 @@ document.addEventListener('DOMContentLoaded', () => {
           applyFilter(false);
         }
       };
-      if (remove) node.querySelector('.doc-delete').onclick = () =>
-        deleteEntry(entry, 'files', 'Удалить файл «' + file.original_name + '»?');
+      if (remove && !file.trashed_at) node.querySelector('.doc-delete').onclick = () =>
+        deleteEntry(entry, 'files', 'Переместить в корзину файл «' + file.original_name + '»?');
       entries.push(entry);
       el('filesGrid').append(node);
     }
+    folders();
   }
 
   async function uploadFiles(files) {
-    if (!upload || !files.length || !schema || schema.type === 'table' || blocked()) return;
-    const target = key;
+    if (!upload || !files.length || !schema || schema.type !== 'scans' || quick.includes(key) || blocked()) return;
+    const target = key, destination = folder;
     const failed = [];
     await action(async () => {
       for (const [i,file] of files.entries()) {
         status.textContent = 'Загрузка ' + (i + 1) + ' из ' + files.length;
         const data = new FormData();
         data.append('file', file);
-        try { await api(target + '/upload','POST', data); }
+        try { await api(target + '/upload?folder=' + encodeURIComponent(destination),'POST', data); }
         catch { failed.push(file.name); }
       }
     });
@@ -368,7 +408,7 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     const deleted = schema.cols.filter(c => !cols.some(v => v.originalName === c.name));
     if (deleted.length && !confirm('Удалить столбцы со всеми их данными?\n' + deleted.map(c => c.name).join(', '))) return;
-    if (await action(() => api(key + '/schema', 'POST', {schema:cols}))) {
+    if (await action(() => api(key + '/schema', 'POST', {schema:cols, previous:schema.cols}))) {
       el('cancelSchema').click();
       remember(widthsKey(), {});
       await load(key, true);
@@ -387,5 +427,539 @@ document.addEventListener('DOMContentLoaded', () => {
     if (el('schemaModal').classList.contains('show')) el('cancelSchema').click();
     else if (!e.target.matches('input,select') && document.body.classList.contains('doc-focus')) focus.click();
   });
+  // Навигация: один набор разделов для дерева, прямых ссылок и мобильного меню.
+  const tree = el('docTree');
+  for (const group of section.querySelectorAll('optgroup')) {
+    const details = document.createElement('details');
+    details.innerHTML = '<summary>' + esc(group.label) + '</summary>';
+    for (const option of group.children) {
+      const link = document.createElement('a');
+      link.textContent = option.textContent;
+      link.href = '#' + option.value;
+      link.onclick = event => {
+        event.preventDefault();
+        if (matchMedia('(max-width:1100px)').matches) tree.hidden = true;
+        load(option.value);
+      };
+      details.append(link);
+    }
+    if (group.lastElementChild.value === 'due-soon') {
+      details.open = true;
+      tree.prepend(details);
+    } else tree.append(details);
+  }
+  function highlightTree() {
+    for (const link of tree.querySelectorAll('a')) {
+      const current = link.hash === '#' + key;
+      link.classList.toggle('current', current);
+      if (current) link.parentElement.open = true;
+    }
+  }
+  tree.hidden = innerWidth <= 1100 || setting('.hideTree', false);
+  matchMedia('(max-width:1100px)').addEventListener('change', e => {
+    tree.hidden = e.matches || setting('.hideTree',false);
+    info.hidden = true;
+  });
+  el('treeToggle').onclick = () => {
+    if (document.body.classList.contains('doc-focus')) focus.click();
+    tree.hidden = !tree.hidden;
+    if (innerWidth > 1100) remember('.hideTree',tree.hidden);
+    pinColumns();
+  };
+  document.addEventListener('click', event => {
+    if (innerWidth <= 1100 && !tree.contains(event.target) && !el('treeToggle').contains(event.target)) tree.hidden = true;
+  });
+  const info = el('docInfo'), bodyInfo = el('infoBody');
+  el('closeInfo').onclick = () => { info.hidden = true; pinColumns(); };
+  function showDeadlines(rows) {
+    search.placeholder = 'Поиск по срокам и записям…';
+    content.replaceChildren();
+    for (const row of rows) {
+      const title = [...section.options].find(o => o.value === row.section)?.textContent || row.section;
+      const node = document.createElement('button');
+      node.className = 'due-link';
+      const dates = Object.entries(row.deadlines).filter(([,flag]) => key === 'due-' + flag)
+        .map(([name]) => name + ' · ' + row.data[name]).join(', ');
+      node.innerHTML = '<b>' + esc(title) + ' — ' + esc(dates) + '</b><span>' +
+        esc(Object.values(row.data).filter(Boolean).join(' · ')) + '</span>';
+      node.onclick = async () => {
+        await load(row.section);
+        const target = entries.find(e => e.row.id === row.id)?.node;
+        target?.scrollIntoView({block:'center'});
+        target?.classList.add('selected-row');
+      };
+      entries.push({node, row, text:fold(node.textContent)});
+      content.append(node);
+    }
+  }
+
+  function setupSheet() {
+    el('sheetBar').hidden = false;
+    el('undoCell').hidden = !edit;
+    el('searchColumn').replaceChildren(new Option('Все столбцы',''), ...schema.cols.map(c => new Option(c.name,c.name)));
+    el('searchColumn').onchange = () => applyFilter();
+    pinned = Math.min(schema.cols.length, Number(setting('.pin.' + key,0)));
+    for (const button of content.querySelectorAll('.sort-doc')) button.onclick = () => {
+      const i = Number(button.dataset.col);
+      order = sortIndex === i ? -order : 1;
+      sortIndex = i;
+      const name = schema.cols[i].name;
+      entries.sort((a,b) => order * String(a.row.data[name] ?? '').localeCompare(
+        String(b.row.data[name] ?? ''),'ru',{numeric:true}));
+      el('mainTable').tBodies[0].append(...entries.map(e => e.node));
+      for (const other of content.querySelectorAll('.sort-doc')) {
+        other.firstElementChild.textContent = button !== other ? '↕' : order > 0 ? '↑' : '↓';
+      }
+      content.scrollTop = 0;
+    };
+  }
+  function selectCell(cell) {
+    activeCell?.classList.remove('current-cell');
+    activeCell = cell;
+    cell.classList.add('current-cell');
+  }
+  const visible = () => entries.filter(e => !e.node.hidden);
+  function navigate(event) {
+    const cell = event.currentTarget;
+    if (event.key === 'z' && (event.ctrlKey || event.metaKey) && edit &&
+        event.target.value === String(entries.find(e => e.node === cell.parentElement)?.row.data[cell.dataset.label] ?? '')) {
+      event.preventDefault();
+      el('undoCell').click();
+      return;
+    }
+    if (event.altKey || event.metaKey || event.ctrlKey) return;
+    const offsets = {ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1],Tab:[0,event.shiftKey?-1:1]};
+    if (!offsets[event.key]) return;
+    const input = event.target;
+    if (event.key === 'ArrowLeft' && input.selectionStart > 0) return;
+    if (event.key === 'ArrowRight' && input.selectionEnd < input.value?.length) return;
+    const rows = visible();
+    const [dy,dx] = offsets[event.key];
+    let y = rows.findIndex(e => e.node === cell.parentElement) + dy;
+    let x = cell.cellIndex + dx;
+    if (event.key === 'Tab') {
+      if (x < 0) { y--; x = schema.cols.length-1; }
+      if (x >= schema.cols.length) { y++; x = 0; }
+    }
+    if (!rows[y] || x < 0 || x >= schema.cols.length) return;
+    event.preventDefault();
+    const target = rows[y].node.cells[x];
+    (target.firstElementChild || target).focus();
+    target.firstElementChild?.select();
+    target.scrollIntoView({block:'nearest',inline:'nearest'});
+  }
+  function pinColumns() {
+    const table = el('mainTable');
+    if (!table) return;
+    let offset = 0;
+    const widths = [...table.tHead.rows[0].cells].map(th => th.offsetWidth);
+    widths.forEach((width,i) => {
+      const pin = i < pinned && offset + width < content.clientWidth - 100;
+      for (const row of table.rows) {
+        row.cells[i].classList.toggle('pinned',pin);
+        row.cells[i].style.left = pin ? offset + 'px' : '';
+      }
+      offset += width;
+    });
+    el('pinCell').textContent = pinned ? 'Открепить' : 'Закрепить';
+  }
+  new ResizeObserver(pinColumns).observe(content);
+  el('pinCell').title = 'Закрепить столбцы до выбранной ячейки включительно';
+  el('pinCell').onclick = () => {
+    pinned = pinned ? 0 : (activeCell?.cellIndex || 0) + 1;
+    remember('.pin.' + key,pinned);
+    pinColumns();
+  };
+  el('cellHistory').onclick = async () => {
+    if (!activeCell) return toast('Сначала выберите ячейку');
+    const cell = activeCell;
+    const name = cell.dataset.label;
+    try {
+      const changes = await api('rows/' + cell.parentElement.dataset.id + '/history?field=' + encodeURIComponent(name));
+      if (!cell.isConnected || activeCell !== cell) return;
+      info.hidden = false;
+      bodyInfo.innerHTML = '<h3>История ячейки</h3><b>' + esc(name) + '</b>' +
+        (changes.map(c => `<p>${esc(c.author)} · ${esc(c.changed_at)}<br>${esc(c.old || '—')} → ${esc(c.new || '—')}</p>`).join('') || '<p>Изменений пока нет</p>');
+    } catch { toast('Не удалось открыть историю','error'); }
+  };
+
+  function rememberUndo(changes) {
+    undo.push(changes);
+    if (undo.length > 30) undo.shift();
+    el('undoCell').disabled = false;
+  }
+  async function applyRange(changes, reverting = false) {
+    if (!changes.length || blocked()) return;
+    let result;
+    const columns = schema.cols.map(c => c.name);
+    if (!await action(async () => {
+      result = await api(key + '/range','POST',{rows:changes, columns});
+    })) return;
+    const byId = new Map(result.map(r => [r.id, r]));
+    const reverse = [];
+    for (const change of changes) {
+      if (change.id == null) continue;
+      const entry = entries.find(e => e.row.id === change.id);
+      if (change.remove) {
+        entry.node.remove();
+        entries.splice(entries.indexOf(entry),1);
+        continue;
+      }
+      const updated = byId.get(change.id);
+      reverse.push({id:change.id, data:change.previous, previous:updated.data});
+      entry.row.data = entry.saved = updated.data;
+      entry.index();
+      columns.forEach((name, i) => {
+        const cell = entry.node.cells[i];
+        cell.firstChild.value = updated.data[name] ?? '';
+        cell.dataset.due = updated.deadlines?.[name] || '';
+      });
+      byId.delete(change.id);
+    }
+    for (const row of byId.values()) {
+      appendRow(el('mainTable').tBodies[0], row);
+      reverse.push({id:row.id, previous:row.data, data:{}, remove});
+    }
+    if (reverting) undo.pop();
+    else rememberUndo(reverse);
+    el('undoCell').disabled = !undo.length;
+    status.textContent = reverting ? 'Изменение отменено' : 'Диапазон сохранён';
+    applyFilter(false);
+    pinColumns();
+  }
+  el('undoCell').onclick = () => applyRange(undo.at(-1), true);
+
+  function readTSV(text) {
+    const result = [];
+    let line = [], field = '', quoted = false;
+    text = text.replace(/\r\n?/g, '\n').replace(/\n$/, '');
+    for (let i=0; i<text.length; i++) {
+      const c = text[i];
+      if (quoted && c === '"' && text[i+1] === '"') { field += '"'; i++; }
+      else if (c === '"' && (quoted || !field)) quoted = !quoted;
+      else if (!quoted && (c === '\t' || c === '\n')) {
+        line.push(field);
+        field = '';
+        if (c === '\n') { result.push(line); line = []; }
+      } else field += c;
+    }
+    line.push(field);
+    result.push(line);
+    return result;
+  }
+  function paste(event) {
+    const text = event.clipboardData.getData('text/plain');
+    if (!edit || !/[\n\t]/.test(text)) return;
+    event.preventDefault();
+    const matrix = readTSV(text);
+    const cell = event.currentTarget, x = cell.cellIndex;
+    const rows = visible(), y = rows.findIndex(e => e.node === cell.parentElement);
+    if (matrix.some(line => x + line.length > schema.cols.length)) return toast('Не хватает столбцов для вставки','error');
+    const changes = matrix.map((line,i) => {
+      const row = rows[y+i]?.row;
+      const values = Object.fromEntries(line.map((value,j) => [schema.cols[x+j].name,value]));
+      return {id:row?.id, previous:row?.data, data:{...row?.data,...values}};
+    });
+    const extra = changes.filter(c => !c.id).length;
+    if (confirm('Вставить диапазон? Строк: ' + matrix.length + '. Будет добавлено: ' + extra +
+        (extra && !remove ? '. При отмене новые строки останутся пустыми.' : ''))) applyRange(changes);
+  }
+
+  el('excel').onclick = () => exportSheet('xlsx');
+  el('exportPdf').onclick = () => exportSheet('pdf');
+  async function exportSheet(format) {
+    if (blocked()) return;
+    const name = key;
+    try {
+      const response = await fetch(endpoint(name + '/xlsx?pdf=' + (format === 'pdf')), {method:'POST',
+        headers:{'Content-Type':'application/json'},body:JSON.stringify(visible().map(e => e.row.id))});
+      if (!response.ok) throw Error();
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(await response.blob());
+      a.download = name + '.' + format;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href),30000);
+    } catch {
+      if (format === 'pdf' && name === key && confirm('Экспорт недоступен. Открыть печать для сохранения в PDF?')) el('printDocs').click();
+      else toast('Не удалось выгрузить таблицу','error');
+    }
+  };
+  el('printDocs').onclick = () => {
+    if (blocked()) return;
+    const print = document.createElement('div');
+    print.id = 'printDocsTable';
+    print.innerHTML = '<h2>' + esc(section.title) + '</h2><table><thead><tr>' +
+      schema.cols.map(c => '<th>' + esc(c.name) + '</th>').join('') + '</tr></thead><tbody>' +
+      visible().map(e => '<tr>' + schema.cols.map(c => '<td>' + esc(e.row.data[c.name] ?? '') + '</td>').join('') + '</tr>').join('') +
+      '</tbody></table>';
+    document.body.append(print);
+    window.print();
+    print.remove();
+  };
+
+  // Папки — метки внутри раздела. Физические пути к сканам не меняются.
+  const source = file => '/static/uploads/documents/' + encodeURIComponent(file.filename);
+  const state = (file, op, extra = {}) => api('files/' + file.id + '/state','POST',{op,...extra});
+  function folders() {
+    const bar = el('folderBar');
+    bar.replaceChildren();
+    bar.hidden = quick.includes(key);
+    if (bar.hidden) return;
+    tree.querySelector('.tree-folders')?.remove();
+    const paths = new Set(['']);
+    for (const entry of entries) {
+      const parts = entry.row.folder.split('/').filter(Boolean);
+      parts.forEach((_,i) => paths.add(parts.slice(0,i+1).join('/')));
+    }
+    if (!paths.has(folder)) folder = '';
+    const branches = document.createElement('div');
+    branches.className = 'tree-folders';
+    tree.querySelector('.current')?.after(branches);
+    for (const path of [...paths].sort((a,b) => a.localeCompare(b,'ru'))) {
+      const button = document.createElement('button');
+      button.className = 'btn btn-ghost';
+      button.textContent = path ? '▸ ' + path : 'Все файлы';
+      button.setAttribute('aria-pressed',String(path === folder));
+      button.onclick = () => { folder = path; folders(); applyFilter(); };
+      bar.append(button);
+      if (path) {
+        const link = document.createElement('button');
+        const parts = path.split('/');
+        link.textContent = '↳ ' + parts.at(-1);
+        link.style.paddingLeft = Math.min(60, parts.length * 12) + 'px';
+        link.title = path;
+        link.onclick = () => button.click();
+        branches.append(link);
+      }
+    }
+    if (selected.size) {
+      const merge = document.createElement('button');
+      merge.className = 'btn btn-primary';
+      merge.textContent = 'Собрать PDF (' + selected.size + ')';
+      merge.onclick = async () => {
+        if (selected.size > 20) return toast('За один раз можно объединить до 20 фото');
+        if (await action(() => api(key + '/combine','POST',[...selected]))) {
+          folder = '';
+          await load(key);
+          toast('PDF создан в порядке выбора фото','success');
+        }
+      };
+      bar.append(merge);
+    }
+  }
+
+  function decorateFile(entry, src) {
+    const {row:file,node,type:kind} = entry;
+    const preview = node.querySelector('.file-preview');
+    if (kind === 'pdf' && !file.trashed_at) {
+      const image = new Image();
+      image.alt = 'PDF';
+      image.loading = 'lazy';
+      image.onerror = () => { preview.textContent = 'PDF'; };
+      image.src = endpoint('files/' + file.id + '/preview?thumb=true');
+      preview.replaceChildren(image);
+    }
+    const actions = node.querySelector('.file-actions');
+    const details = document.createElement('button');
+    details.className = 'btn btn-ghost properties';
+    details.textContent = 'Свойства';
+    details.onclick = () => properties(file);
+    actions.prepend(details);
+    if (file.trashed_at) {
+      actions.querySelector('.rename')?.remove();
+      actions.querySelector('.doc-delete')?.remove();
+      if (remove) {
+        const restore = document.createElement('button');
+        restore.className = 'btn btn-primary restore';
+        restore.textContent = 'Восстановить';
+        restore.onclick = async () => {
+          if (await action(() => state(file,'restore'))) await load(key,true);
+        };
+        actions.append(restore);
+      }
+      return;
+    }
+    preview.onclick = event => {
+      event.preventDefault();
+      state(file,'open').catch(() => toast('Не удалось обновить недавние','error'));
+      if (kind === 'image' || kind === 'pdf') openPreview(file,kind,src);
+      else if (/\.(docx|xlsx)$/i.test(file.filename)) openOffice(file, src);
+      else properties(file);
+    };
+    const favorite = document.createElement('button');
+    favorite.className = 'favorite';
+    function updateStar() {
+      favorite.setAttribute('aria-pressed', String(!!file.favorite));
+      favorite.title = file.favorite ? 'Убрать из избранного' : 'В избранное';
+      favorite.textContent = file.favorite ? '★' : '☆';
+    }
+    updateStar();
+    favorite.onclick = async () => {
+      if (!await action(() => state(file,'favorite',{value:!file.favorite}))) return;
+      file.favorite = !file.favorite;
+      updateStar();
+      if (key === 'favorites') await load(key,true);
+    };
+    node.append(favorite);
+    if (kind === 'image' && upload && !quick.includes(key)) {
+      const pick = document.createElement('input');
+      pick.type = 'checkbox';
+      pick.title = 'Включить в PDF';
+      pick.setAttribute('aria-label',pick.title);
+      pick.className = 'merge-pick';
+      pick.onchange = () => {
+        if (pick.checked) selected.add(file.id);
+        else selected.delete(file.id);
+        folders();
+      };
+      node.append(pick);
+    }
+  }
+  let infoToken = 0;
+  async function properties(file) {
+    const token = ++infoToken;
+    info.hidden = false;
+    const origin = [...section.options].find(o => o.value === file.section);
+    bodyInfo.innerHTML = `<h3>${esc(file.original_name)}</h3>
+      <p>${esc(origin?.parentElement.label)} / ${esc(origin?.textContent)} / ${esc(file.folder)}</p>
+      <p>${esc(file.uploaded_by)} · ${esc(file.created_at)}</p>
+      <a class="btn btn-ghost" href="${source(file)}" download="${esc(file.original_name)}">Скачать</a>`;
+    if (file.trashed_at) {
+      const p = document.createElement('p');
+      p.textContent = 'Удалил: ' + file.trashed_by + ' · ' + file.trashed_at;
+      bodyInfo.append(p);
+    } else if (upload) {
+      const move = document.createElement('button');
+      move.className = 'btn btn-ghost';
+      move.textContent = 'Переместить в папку';
+      move.onclick = async () => {
+        const path = prompt('Путь внутри раздела, например 2026/Апрель. Пустое поле — корень.',file.folder);
+        if (path === null) return;
+        const dest = path.split('/').map(s => s.trim()).filter(Boolean).join('/');
+        if (await action(() => state(file,'folder',{folder:dest}))) {
+          folder = dest;
+          if (quick.includes(key)) folder = '';
+          await load(key);
+        }
+      };
+      const label = document.createElement('label');
+      label.className = 'btn btn-primary';
+      label.textContent = 'Загрузить новую версию';
+      const input = document.createElement('input');
+      input.hidden = true;
+      input.type = 'file';
+      input.accept = el('fileInput').accept;
+      input.onchange = async () => {
+        if (!input.files.length) return;
+        const form = new FormData();
+        form.append('file', input.files[0]);
+        if (await action(() => api(file.section + '/upload?version_of=' + file.id, 'POST',form))) await load(key,true);
+      };
+      label.append(input);
+      bodyInfo.append(move,label);
+    }
+    const title = document.createElement('h4');
+    title.textContent = 'Версии · ' + file.version;
+    bodyInfo.append(title);
+    try {
+      const versions = await api('files/' + file.id + '/versions');
+      if (token !== infoToken || !title.isConnected) return;
+      versions.forEach((v,i) => {
+        const item = document.createElement('p');
+        item.innerHTML = `<a href="${source(v)}" download="${esc(v.original_name)}">№${versions.length-i} · ${esc(v.original_name)}</a><br>${esc(v.uploaded_by)} · ${esc(v.created_at)}`;
+        if (upload && !file.trashed_at) {
+          const revert = document.createElement('button');
+          revert.className = 'btn btn-ghost';
+          revert.textContent = 'Сделать текущей';
+          revert.onclick = async () => {
+            if (confirm('Вернуть эту версию? Текущая останется в истории.') &&
+                await action(() => state(file,'revert',{version:v.id}))) await load(key,true);
+          };
+          item.append(revert);
+        }
+        bodyInfo.append(item);
+      });
+    } catch { toast('Не удалось получить версии','error'); }
+  }
+
+  const previewDialog = el('docPreview'), area = el('previewArea');
+  let previewRevision = 0;
+  previewDialog.onclose = () => { previewRevision++; area.replaceChildren(); };
+  el('closePreview').onclick = () => previewDialog.close();
+  async function openOffice(file, src) {
+    const rev = ++previewRevision;
+    for (const id of ['prevPdf','nextPdf','pdfCount','zoomIn','zoomOut','rotate']) el(id).hidden = true;
+    el('previewName').textContent = file.original_name;
+    area.textContent = 'Загрузка…';
+    previewDialog.showModal();
+    try {
+      const result = await api('files/' + file.id + '/text');
+      if (rev !== previewRevision) return;
+      const text = document.createElement('pre');
+      text.textContent = 'Фрагмент без форматирования\n\n' + result.text;
+      area.replaceChildren(text);
+    } catch {
+      if (rev === previewRevision) area.innerHTML = `<a class="btn btn-ghost" download="${esc(file.original_name)}" href="${src}">Скачать оригинал</a>`;
+    }
+  }
+  async function openPreview(file, kind, src) {
+    let zoom = 1, angle = 0;
+    el('previewName').textContent = file.original_name;
+    previewDialog.showModal();
+    const canvas = document.createElement('canvas');
+    const image = new Image();
+    function draw() {
+      if (!image.naturalWidth) return;
+      const swapped = angle % 180 !== 0;
+      const w = swapped ? image.naturalHeight : image.naturalWidth;
+      const h = swapped ? image.naturalWidth : image.naturalHeight;
+      const scale = Math.min(1,2400/Math.max(w,h));
+      canvas.width = w * scale;
+      canvas.height = h * scale;
+      const ctx = canvas.getContext('2d');
+      ctx.translate(canvas.width/2, canvas.height/2);
+      ctx.rotate(angle * Math.PI / 180);
+      ctx.scale(scale,scale);
+      ctx.drawImage(image,-image.naturalWidth/2,-image.naturalHeight/2);
+      canvas.style.width = Math.min(area.clientWidth-12,(area.clientHeight-12)*w/h) * zoom + 'px';
+    }
+    el('zoomIn').onclick = () => { zoom = Math.min(5,zoom*1.25); draw(); };
+    el('zoomOut').onclick = () => { zoom = Math.max(.25,zoom/1.25); draw(); };
+    el('rotate').onclick = () => { angle += 90; draw(); };
+    async function render(page) {
+      const rev = ++previewRevision;
+      area.textContent = 'Загрузка…';
+      for (const id of ['prevPdf','nextPdf','pdfCount']) el(id).hidden = true;
+      for (const id of ['zoomIn','zoomOut','rotate']) el(id).hidden = false;
+      let url = src;
+      try {
+        if (kind === 'pdf') {
+          const result = await fetch(endpoint('files/' + file.id + '/preview?page=' + page));
+          if (!result.ok) throw Error();
+          const blob = await result.blob();
+          if (rev !== previewRevision) return;
+          url = URL.createObjectURL(blob);
+          const pages = Number(result.headers.get('X-Pages'));
+          el('pdfCount').textContent = (page + 1) + ' / ' + pages;
+          el('prevPdf').hidden = !page;
+          el('nextPdf').hidden = page+1 >= pages;
+          el('pdfCount').hidden = false;
+          el('prevPdf').onclick = () => render(page-1);
+          el('nextPdf').onclick = () => render(page+1);
+        }
+        image.src = url;
+        await image.decode();
+        if (rev !== previewRevision) return;
+        area.replaceChildren(canvas);
+        area.scrollTop = area.scrollLeft = 0;
+        draw();
+      } catch {
+        if (rev !== previewRevision) return;
+        for (const id of ['zoomIn','zoomOut','rotate']) el(id).hidden = true;
+        area.innerHTML = kind === 'pdf' ? `<iframe title="PDF" src="${src}"></iframe>` : 'Изображение недоступно';
+      } finally { if (url !== src) URL.revokeObjectURL(url); }
+    }
+    await render(0);
+  }
   load(location.hash.slice(1));
 });

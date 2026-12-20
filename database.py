@@ -80,7 +80,9 @@ def migrate_unit_stock(c):
 
 
 def init_db() -> None:
+    from document_tools import init_documents
     with sqlite3.connect(DB_NAME, check_same_thread=False) as conn:
+        init_documents(conn)
         c = conn.cursor()
 
         c.execute("""

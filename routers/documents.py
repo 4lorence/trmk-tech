@@ -2,6 +2,7 @@
 import os
 import json
 import uuid
+import time
 import shutil
 import sqlite3
 import cv2
@@ -10,7 +11,8 @@ from PIL import Image, ImageOps
 from datetime import datetime
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request, UploadFile, File
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, RedirectResponse, Response
+import document_tools as docs
 from pydantic import BaseModel
 
 from database import get_db
@@ -72,6 +74,7 @@ class RowCreate(BaseModel):
 
 class RowUpdate(BaseModel):
     data: dict
+    previous: Optional[dict] = None
 
 class ColDef(BaseModel):
     originalName: Optional[str] = None
@@ -80,6 +83,7 @@ class ColDef(BaseModel):
 
 class SchemaUpdate(BaseModel):
     schema: List[ColDef]
+    previous: Optional[list] = None
 
 class FileRename(BaseModel):
     name: str
@@ -214,12 +218,29 @@ def get_schema(db: sqlite3.Connection = Depends(get_db)):
 def update_schema(section: str, payload: SchemaUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "docs.edit")
     
+    db.execute("BEGIN IMMEDIATE")
+    old_cols = get_schema(db).get(section, {}).get("cols")
+    if old_cols is None or (payload.previous is not None and payload.previous != old_cols):
+        raise HTTPException(409, "Столбцы уже изменены")
+    names = [col.name.strip().casefold() for col in payload.schema]
+    if not names or "" in names or len(set(names)) != len(names):
+        raise HTTPException(400, "Названия должны быть уникальными")
     cols_data = [{"name": c.name, "width": c.width} for c in payload.schema]
     db.execute("""
         INSERT INTO document_schemas (section, schema_json) VALUES (?, ?)
         ON CONFLICT(section) DO UPDATE SET schema_json = excluded.schema_json
     """, (section, json.dumps(cols_data)))
     
+    if [c["name"] for c in old_cols] == [c.name for c in payload.schema] and all(
+            c.originalName == c.name for c in payload.schema):
+        db.commit()
+        return {"status": "ok"}
+    # Переименование сохраняет историю, в том числе при обмене названиями.
+    changes = {c.originalName: c.name for c in payload.schema if c.originalName}
+    for change in db.execute("""SELECT h.id,h.field FROM doc_changes h JOIN document_rows r
+                               ON r.id=h.row_id WHERE r.section=?""", (section,)).fetchall():
+        field = changes.get(change["field"], "Удалено · " + change["field"])
+        db.execute("UPDATE doc_changes SET field=? WHERE id=?", (field, change["id"]))
     rows = db.execute("SELECT id, data FROM document_rows WHERE section = ?", (section,)).fetchall()
     for r in rows:
         old_data = json.loads(r["data"])
@@ -244,29 +265,115 @@ def get_rows(section: str, db: sqlite3.Connection = Depends(get_db)):
         d = dict(r)
         try: d["data"] = json.loads(d["data"])
         except: d["data"] = {}
+        d["deadlines"] = docs.deadlines(d["data"])
         res.append(d)
     return res
 
 
 @router.post("/api/documents/{section}/rows")
 def add_row(section: str, item: RowCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "docs.edit")
-    now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    data_str = json.dumps(item.data, ensure_ascii=False)
+    user = require_perm(request, db, "docs.edit")
+    db.execute("BEGIN IMMEDIATE")
+    columns = get_schema(db).get(section, {}).get("cols", [])
+    data = dict(item.data)
+    for col in columns:
+        if col["name"] in ("№ п/п", "№") and col["name"] not in data:
+            data[col["name"]] = str(next_number(db, section, col["name"]))
+    now = docs.stamp()
+    data_str = json.dumps(data, ensure_ascii=False)
     cur = db.cursor()
     cur.execute("INSERT INTO document_rows (section, data, created_at, updated_at) VALUES (?, ?, ?, ?)", (section, data_str, now, now))
+    docs.record_changes(db, cur.lastrowid, {}, data, user)
     db.commit()
-    return {"status": "ok", "id": cur.lastrowid}
+    return {"status": "ok", "id": cur.lastrowid, "data": data}
 
 
 @router.patch("/api/documents/rows/{row_id}")
 def update_row(row_id: int, item: RowUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "docs.edit")
-    now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    data_str = json.dumps(item.data, ensure_ascii=False)
-    db.execute("UPDATE document_rows SET data = ?, updated_at = ? WHERE id = ?", (data_str, now, row_id))
+    user = require_perm(request, db, "docs.edit")
+    db.execute("BEGIN IMMEDIATE")
+    current = db.execute("SELECT * FROM document_rows WHERE id=?", (row_id,)).fetchone()
+    if not current:
+        raise HTTPException(404, "Строка удалена")
+    write_row(db, current, item.data, item.previous, user)
     db.commit()
-    return {"status": "ok"}
+    return {"status": "ok", "deadlines": docs.deadlines(item.data)}
+
+
+def next_number(db, section, field):
+    values = (str(json.loads(row[0]).get(field, "")) for row in
+              db.execute("SELECT data FROM document_rows WHERE section=?", (section,)))
+    return 1 + max((int(v) for v in values if v.isdecimal() and len(v) < 16), default=0)
+
+
+def write_row(db, row, data, previous, user):
+    old = json.loads(row["data"])
+    if previous is not None and old != previous:
+        raise HTTPException(409, "Строка уже изменена")
+    docs.record_changes(db, row["id"], old, data, user)
+    db.execute("UPDATE document_rows SET data=?, updated_at=? WHERE id=?",
+               (json.dumps(data, ensure_ascii=False), docs.stamp(), row["id"]))
+
+
+@router.get("/api/documents/rows/{row_id}/history")
+def history(row_id: int, field: str, db: sqlite3.Connection = Depends(get_db)):
+    return [dict(r) for r in db.execute(
+        "SELECT * FROM doc_changes WHERE row_id=? AND field=? ORDER BY id DESC", (row_id, field))]
+
+
+@router.get("/api/documents/deadlines/{flag}")
+def due_rows(flag: str, db: sqlite3.Connection = Depends(get_db)):
+    return [dict(id=r["id"], section=r["section"], data=data, deadlines=flags)
+            for r in db.execute("SELECT * FROM document_rows")
+            if (data := json.loads(r["data"])) and flag in (flags := docs.deadlines(data)).values()]
+
+
+@router.post("/api/documents/{section}/range")
+def paste_range(section: str, payload: dict, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    user = require_perm(request, db, "docs.edit")
+    db.execute("BEGIN IMMEDIATE")
+    cols = [c["name"] for c in get_schema(db)[section]["cols"]]
+    if not cols or payload.get("columns") != cols:
+        raise HTTPException(409, "Структура изменилась")
+    serial = next((name for name in cols if name in ("№ п/п", "№")), None)
+    number = next_number(db, section, serial) if serial else 0
+    result = []
+    for change in payload["rows"]:
+        data = change["data"]
+        ref = change.get("id")
+        if ref is None:
+            if serial and serial not in data:
+                data[serial] = str(number)
+                number += 1
+            now = docs.stamp()
+            ref = db.execute("INSERT INTO document_rows(section,data,created_at,updated_at) VALUES (?,?,?,?)",
+                             (section, json.dumps(data), now, now)).lastrowid
+            docs.record_changes(db, ref, {}, data, user)
+        else:
+            row = db.execute("SELECT * FROM document_rows WHERE section=? AND id=?", (section, ref)).fetchone()
+            if not row or change.get("previous") is None:
+                raise HTTPException(409, "Нет исходной строки")
+            if change.get("remove"):
+                require_perm(request, db, "docs.delete")
+                if json.loads(row["data"]) != change["previous"]:
+                    raise HTTPException(409, "Строка уже изменена")
+                db.execute("DELETE FROM document_rows WHERE id=?", (ref,))
+                continue
+            write_row(db, row, data, change["previous"], user)
+        result.append(dict(id=ref, data=data, deadlines=docs.deadlines(data)))
+    db.commit()
+    return result
+
+
+@router.post("/api/documents/{section}/xlsx")
+def export_sheet(section: str, ids: List[int], pdf: bool = False, db: sqlite3.Connection = Depends(get_db)):
+    cols = [c["name"] for c in get_schema(db)[section]["cols"]]
+    data = {r["id"]: r["data"] for r in get_rows(section, db)}
+    values = [[data[ref].get(c, "") for c in cols] for ref in ids if ref in data]
+    if pdf:
+        return Response(docs.table_pdf(DOC_SCHEMAS[section]["title"], cols, values), media_type="application/pdf")
+    return Response(docs.workbook(cols, values),
+                    media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
 
 
 @router.delete("/api/documents/rows/{row_id}")
@@ -278,15 +385,29 @@ def delete_row(row_id: int, request: Request, db: sqlite3.Connection = Depends(g
 
 
 @router.get("/api/documents/{section}/files")
-def get_files(section: str, db: sqlite3.Connection = Depends(get_db)):
-    rows = db.execute("SELECT * FROM document_files WHERE section = ? ORDER BY id DESC", (section,)).fetchall()
-    return [dict(r) for r in rows]
+def get_files(section: str, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    user = require_perm(request, db, "docs.view")
+    filters = {"favorites": "u.favorite=1 AND s.trashed_at IS NULL",
+               "recent": "u.opened IS NOT NULL AND s.trashed_at IS NULL",
+               "trash": "s.trashed_at IS NOT NULL"}
+    where = filters.get(section, "f.section=? AND s.trashed_at IS NULL")
+    args = [user["id"]] + ([] if section in filters else [section])
+    order = "u.opened DESC LIMIT 50" if section == "recent" else "f.id DESC"
+    return [dict(r) for r in db.execute(f"""
+        SELECT f.*, COALESCE(s.folder,'') folder,s.trashed_at,s.trashed_by,u.favorite,u.opened,
+          (SELECT COUNT(*) FROM doc_versions v WHERE v.file_id=f.id) + 1 version
+        FROM document_files f LEFT JOIN doc_file_state s ON s.file_id=f.id
+        LEFT JOIN doc_user_files u ON u.file_id=f.id AND u.user_id=?
+        WHERE {where} ORDER BY {order}""", args)]
 
 
 @router.post("/api/documents/{section}/upload")
-async def upload_file(section: str, request: Request, file: UploadFile = File(...), db: sqlite3.Connection = Depends(get_db)):
+def upload_file(section: str, request: Request, file: UploadFile = File(...),
+                version_of: Optional[int] = None, folder: str = "", db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "docs.upload")
     
+    if DOC_SCHEMAS.get(section, {}).get("type") != "scans":
+        raise HTTPException(400, "Выберите папку для загрузки")
     ext = os.path.splitext(file.filename)[1].lower()
     if ext not in [".jpg", ".jpeg", ".png", ".webp", ".pdf", ".doc", ".docx", ".xls", ".xlsx"]:
         raise HTTPException(status_code=400, detail="Недопустимый формат файла")
@@ -301,12 +422,21 @@ async def upload_file(section: str, request: Request, file: UploadFile = File(..
     if ext in [".jpg", ".jpeg", ".png", ".webp"]:
         auto_crop_image(filepath, filepath)
 
-    now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    db.execute(
-        "INSERT INTO document_files (section, filename, original_name, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?)",
-        (section, filename, file.filename, user["username"], now)
-    )
-    db.commit()
+    try:
+        db.execute("BEGIN IMMEDIATE")
+        meta = dict(filename=filename, original_name=file.filename, uploaded_by=user["username"], created_at=docs.stamp())
+        if version_of is not None:
+            if docs.file_record(db, version_of)["section"] != section:
+                raise HTTPException(409, "Раздел изменился")
+            docs.replace_version(db, version_of, meta)
+        else:
+            ref = db.execute("""INSERT INTO document_files(section,filename,original_name,uploaded_by,created_at)
+                                VALUES(?,?,?,?,?)""", (section, *meta.values())).lastrowid
+            db.execute("INSERT INTO doc_file_state(file_id,folder) VALUES(?,?)", (ref, folder.strip()))
+        db.commit()
+    except Exception:
+        (docs.ROOT / filename).unlink(missing_ok=True)
+        raise
     return {"status": "ok"}
 
 
@@ -323,11 +453,92 @@ def rename_file(file_id: int, payload: FileRename, request: Request, db: sqlite3
 
 @router.delete("/api/documents/files/{file_id}")
 def delete_file(file_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "docs.delete")
-    row = db.execute("SELECT filename FROM document_files WHERE id = ?", (file_id,)).fetchone()
-    if row:
-        path = os.path.join("static/uploads/documents", row["filename"])
-        if os.path.exists(path): os.remove(path)
-        db.execute("DELETE FROM document_files WHERE id = ?", (file_id,))
-        db.commit()
+    user = require_perm(request, db, "docs.delete")
+    docs.file_record(db, file_id)
+    db.execute("""INSERT INTO doc_file_state(file_id,trashed_at,trashed_by) VALUES(?,?,?)
+                ON CONFLICT(file_id) DO UPDATE SET trashed_at=excluded.trashed_at,trashed_by=excluded.trashed_by""",
+               (file_id, docs.stamp(), user["username"]))
+    db.commit()
     return {"status": "ok"}
+
+
+@router.post("/api/documents/files/{file_id}/state")
+def file_state(file_id: int, data: dict, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    user = require_perm(request, db, "docs.view")
+    op = data.get("op")
+    db.execute("BEGIN IMMEDIATE")
+    docs.file_record(db, file_id, op == "restore")
+    if op in ("favorite", "open"):
+        db.execute("INSERT OR IGNORE INTO doc_user_files(user_id,file_id) VALUES(?,?)", (user["id"], file_id))
+        if op == "favorite":
+            db.execute("UPDATE doc_user_files SET favorite=? WHERE user_id=? AND file_id=?",
+                       (int(bool(data["value"])), user["id"], file_id))
+        else:
+            db.execute("UPDATE doc_user_files SET opened=? WHERE user_id=? AND file_id=?",
+                       (time.time_ns(), user["id"], file_id))
+    elif op == "restore":
+        require_perm(request, db, "docs.delete")
+        db.execute("UPDATE doc_file_state SET trashed_at=NULL,trashed_by=NULL WHERE file_id=?", (file_id,))
+    elif op == "folder":
+        require_perm(request, db, "docs.upload")
+        folder = str(data["folder"]).strip()
+        db.execute("""INSERT INTO doc_file_state(file_id,folder) VALUES(?,?)
+                      ON CONFLICT(file_id) DO UPDATE SET folder=excluded.folder""", (file_id, folder))
+    elif op == "revert":
+        require_perm(request, db, "docs.upload")
+        old = db.execute("SELECT * FROM doc_versions WHERE file_id=? AND id=?", (file_id, data["version"])).fetchone()
+        if not old:
+            raise HTTPException(404, "Версия не найдена")
+        docs.replace_version(db, file_id, dict(old, uploaded_by=user["username"], created_at=docs.stamp()))
+    else:
+        raise HTTPException(400, "Неизвестное действие")
+    db.commit()
+    return {"ok": True}
+
+
+@router.get("/api/documents/files/{file_id}/versions")
+def file_versions(file_id: int, db: sqlite3.Connection = Depends(get_db)):
+    return [dict(row) for row in db.execute(
+        "SELECT * FROM doc_versions WHERE file_id=? ORDER BY id DESC", (file_id,))]
+
+
+@router.get("/api/documents/files/{file_id}/preview")
+def preview(file_id: int, page: int = 0, thumb: bool = False, db: sqlite3.Connection = Depends(get_db)):
+    file = docs.file_record(db, file_id)
+    path = docs.ROOT / file["filename"]
+    if path.suffix.lower() != ".pdf":
+        raise HTTPException(400, "Требуется PDF")
+    image, pages = docs.pdf_preview(path, page, thumb)
+    return Response(image, media_type="image/jpeg", headers={"X-Pages": str(pages)})
+
+
+@router.post("/api/documents/{section}/combine")
+def combine(section: str, ids: List[int], request: Request, db: sqlite3.Connection = Depends(get_db)):
+    user = require_perm(request, db, "docs.upload")
+    if not 1 <= len(ids) <= 20:
+        raise HTTPException(400, "Выберите до 20 фото")
+    images = [docs.file_record(db, ref) for ref in ids]
+    if any(f["section"] != section or os.path.splitext(f["filename"])[1].lower()
+           not in (".jpg", ".jpeg", ".png", ".webp") for f in images):
+        raise HTTPException(400, "Выберите фотографии из одного раздела")
+    pdf = docs.photo_pdf([docs.ROOT / f["filename"] for f in images])
+    path = docs.ROOT / (uuid.uuid4().hex + ".pdf")
+    path.write_bytes(pdf)
+    try:
+        name = datetime.now().strftime("Сканы %d.%m.%Y %H-%M.pdf")
+        ref = db.execute("""INSERT INTO document_files(section,filename,original_name,uploaded_by,created_at)
+                            VALUES(?,?,?,?,?)""", (section, path.name, name, user["username"], docs.stamp())).lastrowid
+        db.execute("INSERT INTO doc_file_state(file_id,folder) VALUES(?,?)", (ref, images[0]["folder"]))
+        db.commit()
+        return {"id": ref}
+    except Exception:
+        path.unlink(missing_ok=True)
+        raise
+
+
+@router.get("/api/documents/files/{file_id}/text")
+def file_text(file_id: int, db: sqlite3.Connection = Depends(get_db)):
+    path = docs.ROOT / docs.file_record(db, file_id)["filename"]
+    if path.suffix not in (".xlsx", ".docx"):
+        raise HTTPException(400, "Требуется XLSX или DOCX")
+    return {"text": docs.office_preview(path)}
