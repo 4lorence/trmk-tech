@@ -15,12 +15,12 @@ try:
 except ImportError:
     Workbook = None
 
-from config import CATEGORIES, CHEMISTRIES, ALLOWED_CATEGORIES
+from config import CATEGORIES, CHEMISTRIES
 from database import get_db
 from security import get_session_user, require_perm, user_can
-from templates.akb import AKB_HTML, _render_akb_card, _render_akb_row
-from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
-from utils import _esc, _fmt_num
+from templates.akb import AKB_HTML, render_rows
+from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+from utils import _esc
 
 router = APIRouter()
 
@@ -93,7 +93,7 @@ def update_battery(bat_id: int, data: BatteryUpdate, request: Request, db: sqlit
     try:
         db.execute(f"UPDATE batteries SET {', '.join(updates)} WHERE id = ?", params)
         _audit(db, "battery", bat_id, "update", user, f"АКБ {old['capacity']} {old['chemistry']}: " + "; ".join(changes), json.dumps(old_dict))
-        db.commit(); return {"status": "ok"}
+        db.commit(); return {"status": "ok", "updated_at": now, "updated_by": user["username"]}
     except Exception as e: db.rollback(); raise HTTPException(status_code=500, detail=str(e))
 
 @router.post("/api/batteries")
@@ -143,66 +143,21 @@ def akb_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     rows = db.execute("SELECT * FROM batteries WHERE is_deleted=0 OR is_deleted IS NULL ORDER BY capacity DESC, chemistry ASC").fetchall()
     batteries = [dict(r) for r in rows]
 
-    totals = {k: 0 for k, _ in CATEGORIES}
-    for b in batteries:
-        gk = "not_bg" if b["category"] == "not_bg_dop" else b["category"]
-        if gk in totals: totals[gk] += b["quantity"]
-    grand_total = sum(b["quantity"] for b in batteries)
-
-    stat_colors = {
-        "regular": "#6366f1",
-        "gum": "#22c55e",
-        "dop": "#3b82f6",
-        "exchange": "#f59e0b",
-        "not_bg": "#ef4444",
-    }
-    stat_cards = ""
-    for key, name in CATEGORIES:
-        color = stat_colors.get(key, "#6366f1")
-        stat_cards += f"""
-        <div class="bento-stat" style="--c:{color}">
-          <div class="bento-stat-label"><span class="bento-stat-dot" style="background:{color};box-shadow:0 0 6px {color}"></span>{name}</div>
-          <div class="bento-stat-value"><span id="stat-{key}" data-val="{totals[key]}">{_fmt_num(totals[key])}</span><small>шт</small></div>
-        </div>"""
-
-    panels_html = ""
-    for cat_key, cat_name in CATEGORIES:
-        cat_bats = [b for b in batteries if b["category"] == cat_key or (cat_key == "not_bg" and b["category"] == "not_bg_dop")]
-        if not cat_bats: continue
-        cat_total = sum(b["quantity"] for b in cat_bats)
-        rows_html = "".join(_render_akb_row(b, can_edit, can_delete) for b in cat_bats)
-        cards_html = "".join(_render_akb_card(b, can_edit, can_delete) for b in cat_bats)
-        
-        panels_html += f"""
-        <div class="glass cat-panel" id="sec-{cat_key}">
-          <div class="cat-head {cat_key}">
-            <h3>{cat_name}</h3>
-            <span class="cat-total" data-val="{cat_total}">{_fmt_num(cat_total)} шт</span>
-          </div>
-          <div class="table-wrap">
-            <table class="akb-table">
-              <thead><tr><th>Ёмкость</th><th>Химия</th><th>Примечание</th><th class="right">Количество</th></tr></thead>
-              <tbody>{rows_html}</tbody>
-            </table>
-          </div>
-          <div class="akb-cards">{cards_html}</div>
-        </div>"""
-
-    add_btn = ""
-    if can_create:
-        add_btn = '<button class="btn btn-primary add-btn" onclick="openAddBatModal()">➕ Добавить</button>'
-
-    status_html = '<span class="dot admin"></span><span>Режим администратора</span>' if user["role"] == "admin" else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
-
-    chem_opts = "".join([f'<option value="{c}">{c}</option>' for c in CHEMISTRIES])
+    category_options = "".join(f'<option value="{k}">{_esc(v)}</option>' for k, v in CATEGORIES)
+    chem_opts = "".join(f'<option value="{c}">{c}</option>' for c in CHEMISTRIES)
+    add = '<button class="btn btn-primary add-btn" onclick="openAddBatModal()">＋ Добавить АКБ</button>'
+    switch = '<button class="btn btn-ghost" id="viewToggleBtn">Просмотр</button>'
 
     html = (
         AKB_HTML
-        .replace("__THEME_INIT__", THEME_INIT_SCRIPT).replace("__THEME_JS__", THEME_JS)
-        .replace("__DRAWER_CSS__", DRAWER_CSS).replace("__DRAWER_HTML__", build_drawer(user, "akb")).replace("__DRAWER_JS__", DRAWER_JS)
-        .replace("__STATUS_HTML__", status_html)
-        .replace("__TOTAL__", str(grand_total)).replace("__TOTAL_FMT__", _fmt_num(grand_total))
-        .replace("__STAT_CARDS__", stat_cards).replace("__CATEGORY_PANELS__", panels_html).replace("__ADD_BTN__", add_btn)
+        .replace("__THEME_INIT__", THEME_INIT_SCRIPT)
+        .replace("__DRAWER_CSS__", DRAWER_CSS)
+        .replace("__DRAWER_HTML__", build_drawer(user, "akb"))
+        .replace("__ACCOUNT__", str(user["id"]))
+        .replace("__ADD_BTN__", add if can_create else "")
+        .replace("__VIEW_BTN__", switch if can_create or can_edit or can_delete else "")
+        .replace("__CATEGORY_OPTIONS__", category_options)
         .replace("__CHEM_OPTIONS__", chem_opts)
+        .replace("__ROWS__", render_rows(batteries, can_edit, can_delete))
     )
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})

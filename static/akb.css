@@ -1,0 +1,82 @@
+body.akb{--gap:clamp(16px,1.35vw,26px)}
+.akb .wrap{display:flex;flex-direction:column;gap:12px}
+body.akb .wrap>.header{margin:0}
+.akb-actions,.akb-tools,#akbStats,.quantity div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.akb-actions{margin-left:auto}
+.akb .wrap [hidden],.akb.view-mode :is(.add-btn,.row-del){display:none!important}
+#akbStats{border-block:1px solid var(--border-color);padding:6px 0;gap:4px}
+#akbStats button,#akbTable button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
+#akbStats button{padding:7px 12px;border-radius:8px;font-size:13px;color:var(--text-secondary)}
+#akbStats b{font-size:16px;margin-left:4px;font-variant-numeric:tabular-nums}
+#akbStats button:hover,#akbStats button[aria-pressed=true],#akbFocus[aria-pressed=true]{color:var(--accent);background:var(--accent-glow)}
+.akb-tools .search{flex:1 1 200px;min-width:0}
+.akb-tools .select{width:auto;max-width:100%}
+.akb-tools .btn{min-height:40px}
+body.akb .wrap .table-wrap{max-height:none;overflow:auto;border:1px solid var(--border-color)}
+#akbTable{width:100%;border-spacing:0;border-collapse:separate;table-layout:fixed;text-align:left}
+#akbTable th{padding:12px;text-align:left;text-transform:uppercase}
+#akbTable th button{text-transform:inherit;letter-spacing:inherit}
+#akbTable th button:hover{color:var(--accent)}
+#akbTable th:first-child{width:150px}
+#akbTable th:nth-child(2){width:105px}
+#akbTable th:nth-child(3){width:18%}
+#akbTable th:nth-child(5){width:18%}
+#akbTable th:last-child{width:165px;text-align:right}
+#akbTable :is(td,th){border-bottom:1px solid var(--border-color)}
+#akbTable td{padding:5px 12px;overflow-wrap:anywhere;font-size:13px}
+#akbTable td.updated,#akbTable small{font-size:12px;font-weight:400;color:var(--text-muted)}
+#akbTable :is(.capacity,.quantity){font-weight:650;font-variant-numeric:tabular-nums}
+#akbTable :is(input,select){
+  border-radius:7px;border:1px solid transparent;background:transparent;color:inherit;
+  font:inherit;padding:5px;min-height:32px;max-width:100%;width:100%
+}
+#akbTable select{cursor:pointer;background:var(--surface-1)}
+#akbTable input[type=number]{width:80px;appearance:textfield}
+#akbTable input::-webkit-inner-spin-button{appearance:none}
+#akbTable :is(input,select):enabled:is(:hover,:focus){border-color:var(--border-focus);background:var(--surface-0)}
+#akbTable :disabled{opacity:1;cursor:default}
+#akbTable .quantity div{flex-wrap:nowrap;justify-content:flex-end;gap:4px}
+#akbTable .quantity input{text-align:right}
+#akbTable .row-del{color:var(--text-muted);border-radius:8px;flex:none}
+#akbTable .row-del:hover{background:#ff36481a;color:var(--danger)}
+#akbTable [data-quantity="0"] .quantity{color:var(--text-muted)}
+#akbTable tr:target{background:var(--accent-glow)}
+#akbTotal,#noMatch{color:var(--text-secondary);font-size:13px;padding:4px}
+#noMatch{text-align:center;padding:32px}
+@media screen and (min-width:761px){
+  body.akb-focus:has(#drawer){padding-left:var(--gap)}
+  .akb-focus :is(#drawer,.rail-edge,#akbStats,.header){display:none!important}
+  @media(min-height:560px){
+    body.akb:has(#drawer){height:100dvh;padding-block:16px 10px;overflow:hidden}
+    body.akb .wrap{height:100%;overflow:auto}
+    .akb .table-wrap{min-height:160px;flex:1}
+  }
+}
+@media(max-width:1250px){
+  #akbTable :is(td,th){padding-inline:6px}
+  #akbTable th:first-child{width:128px}
+  #akbTable th:nth-child(2){width:88px}
+  #akbTable th:last-child{width:148px}
+  #akbStats button{padding:6px;font-size:12px}
+  #akbStats b{font-size:14px}
+}
+@media(max-width:760px){
+  .akb .akb-actions{width:100%;gap:5px}
+  .akb .akb-actions .btn{padding:6px;font-size:12px;flex:1}
+  #akbStats{flex-shrink:0;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
+  #akbStats button{min-height:38px}
+  .akb .akb-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+  .akb-tools .search,.akb-tools #akbCategory,.akb-tools #akbReset{grid-column:1/-1}
+  .akb-tools .select{font-size:12px;min-width:0}
+  #akbFocus,#akbTable thead{display:none}
+  #akbTable,#akbTable tbody{display:block}
+  #akbTable tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px;border-bottom:1px solid var(--border-color)}
+  #akbTable td{display:block;padding:3px;border:0;min-width:0}
+  #akbTable .quantity{grid-column:2;grid-row:1}
+  #akbTable .category{grid-column:2;grid-row:2;text-align:right;max-width:145px}
+  #akbTable .chemistry{max-width:90px}
+  #akbTable :is(.note,.updated){grid-column:1/-1}
+  #akbTable :is(input,select){min-height:38px}
+  #akbTable .capacity input{width:72px}
+  #akbTable .quantity input{width:64px}
+}
