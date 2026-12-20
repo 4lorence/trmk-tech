@@ -16,7 +16,6 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 .dot{width:6px;height:6px;border-radius:50%;}
 
 .filters{padding:12px 16px;background:var(--surface-0);border:1px solid var(--border-color);border-radius:var(--radius-md);}
-.filter-top{display:flex;gap:10px;margin-bottom:12px;}
 .filter-tabs{display:flex;gap:4px;background:var(--surface-1);padding:4px;border-radius:var(--radius-sm);overflow-x:auto;}
 .filter-btn{padding:6px 12px;border-radius:4px;font-size:12px;font-weight:500;border:none;background:transparent;color:var(--text-secondary);cursor:pointer;white-space:nowrap;transition:.15s;}
 .filter-btn:hover{color:var(--text-primary);}
@@ -47,44 +46,66 @@ tbody tr:last-child td{border-bottom:none;}
   .header{padding:10px 12px;gap:8px;}
   h1{font-size:14px;}
   .filters{padding:10px 12px;}
-  .filter-top{flex-direction:column;}
   .table-wrap{display:none;}
   .cards{display:flex;}
 }
 __DRAWER_CSS__
 </style>
+<link rel="stylesheet" href="/static/registry.css?v=15">
 </head>
-<body>
+<body class="registry" data-account="__REGISTRY_USER__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
-  <div class="glass header">
-    <button class="burger" onclick="toggleDrawer()">☰</button>
-    <div class="logo">📋</div>
-    <div>
-      <h1>Реестр закупок</h1>
-      <div class="status">__STATUS_HTML__</div>
+  <div class="header">
+    <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
+    <h1>Реестр закупок</h1>
+    <div class="reg-actions">
+      <button class="btn btn-primary" onclick="openAddModal()">＋ Новая заявка</button>
+      <button class="btn btn-ghost" onclick="exportExcel()">""" + ICONS["download"] + r""" Excel</button>
+      <button class="btn btn-ghost" id="summaryToggle" aria-controls="summary" aria-expanded="true">Скрыть сводку</button>
     </div>
   </div>
-
-  <div class="filters">
-    <div class="filter-top">
-      <input type="text" id="searchField" class="search" placeholder="Поиск…">
-      <select id="personFilter" class="select" style="max-width:200px"><option value="">Все заказчики</option></select>
-      <button type="button" class="btn btn-ghost" onclick="exportExcel()" style="white-space:nowrap">""" + ICONS["download"] + r""" Excel</button>
-    </div>
+  <div id="summary">
+    <span>Всего <b id="totalAll"></b></span>
+    <span>В ожидании <b id="totalActive"></b></span>
+    <span>Куплено <b id="totalBought"></b></span>
+    <span>Архив <b id="totalArchive"></b></span>
+  </div>
+  <div class="reg-tools">
     <div class="filter-tabs">
       <button class="filter-btn active" data-filter="all">Все</button>
       <button class="filter-btn" data-filter="active">В ожидании</button>
       <button class="filter-btn" data-filter="purchased">Куплено</button>
       <button class="filter-btn" data-filter="archived">Архив</button>
     </div>
+    <input type="search" id="searchField" class="search" aria-label="Поиск по заявкам" placeholder="Поиск по заявкам…">
+    <select id="personFilter" class="select" aria-label="Заказчик"><option value="">Все заказчики</option></select>
+    <select id="priority" class="select" aria-label="Приоритет">
+      <option value="">Все приоритеты</option><option>Критично</option><option>Срочно</option>
+      <option value="Средняя">Средний</option><option value="Низкая">Низкий</option>
+    </select>
+    <button id="clearFilters" class="btn btn-ghost" hidden>Сбросить</button>
+    <details id="viewOptions">
+      <summary class="btn btn-ghost">Вид таблицы ▾</summary>
+      <div>
+        <label>Плотность
+          <select id="density" class="select">
+            <option value="small">Компактная</option><option value="regular">Обычная</option><option value="large">Свободная</option>
+          </select>
+        </label>
+        <label><input type="checkbox" id="comments" checked> Комментарии</label>
+        <label><input type="checkbox" id="authors" checked> Заказчики</label>
+      </div>
+    </details>
+    <button id="focusTable" class="btn btn-ghost" aria-pressed="false" title="Развернуть таблицу" aria-label="Развернуть таблицу">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+    </button>
   </div>
-
   <div class="table-wrap">
     <table>
       <thead><tr>
-        <th style="width:36px;text-align:center">✓</th>
-        <th>Наименование</th><th>Кол-во</th><th>Приоритет</th>
+        <th style="width:36px;text-align:center"><input id="choosePage" type="checkbox" aria-label="Выбрать страницу"></th>
+        <th aria-sort="none"><button id="sortName">Наименование <span>↕</span></button></th><th>Кол-во</th><th>Приоритет</th>
         <th>Статус</th><th>Заказчик</th><th>Комментарий</th>
         __ADMIN_TH__
       </tr></thead>
@@ -94,7 +115,24 @@ __DRAWER_CSS__
   </div>
 
   <div id="mobileCards" class="cards"></div>
+  <div id="tgBar" style="display:none">
+    <span>Выбрано: <b id="tgCount">0</b></span>
+    <button class="btn btn-ghost" onclick="resetSelections()">Сброс</button>
+    <button class="btn btn-primary" onclick="copyList()">Копировать</button>
+  </div>
+  <footer class="reg-footer">
+    <span id="rangeInfo" aria-live="polite"></span>
+    <label>На странице <select class="select" id="pageSize">
+      <option>20</option><option>50</option><option>100</option><option value="0">Все</option>
+    </select></label>
+    <nav id="pages" aria-label="Страницы заявок"></nav>
+  </footer>
 </div>
+<dialog id="requestInfo" aria-labelledby="requestTitle">
+  <form method="dialog"><button class="btn btn-ghost" aria-label="Закрыть">✕</button></form>
+  <h2 id="requestTitle"></h2>
+  <div id="requestBody"></div>
+</dialog>
 
 <button class="fab" onclick="openAddModal()" title="Новая заявка">+</button>
 
@@ -178,16 +216,6 @@ __DRAWER_CSS__
   </div>
 </div>
 
-<div id="tgBar" class="toast" style="position:fixed;bottom:80px;left:50%;transform:translateX(-50%);display:none;z-index:100;border-color:var(--accent);">
-  <div style="display:flex;flex-direction:column;gap:2px">
-    <span style="font-size:12px;font-weight:600">Выбрано: <b id="tgCount">0</b></span>
-  </div>
-  <div style="display:flex;gap:8px">
-    <button class="btn btn-ghost" onclick="resetSelections()" style="font-size:11px;padding:4px 8px">Сброс</button>
-    <button class="btn btn-primary" onclick="copyList()" style="font-size:11px;padding:4px 8px">Копировать</button>
-  </div>
-</div>
-
 __DRAWER_HTML__
 
 <script>
@@ -197,20 +225,6 @@ let itemsData = []; let chosenIds = new Set(); let activeFilter = 'all'; let isS
 
 __DRAWER_JS__
 __THEME_JS__
-
-window.addEventListener('load', () => { 
-  const hash = window.location.hash; 
-  if (hash) { 
-    let targetEl = document.querySelector(hash); 
-    if (window.innerWidth <= 760) { 
-      const mEl = document.querySelector('#m-' + hash.substring(1)); 
-      if (mEl) targetEl = mEl; 
-    } 
-    if (targetEl) { 
-      setTimeout(() => { targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' }); targetEl.classList.add('highlight-target'); setTimeout(() => targetEl.classList.remove('highlight-target'), 2500); }, 300); 
-    } 
-  } 
-});
 
 function toast(msg, type='info', undoId=null) {
   const c = document.getElementById('toasts'); const t = document.createElement('div');
@@ -229,20 +243,19 @@ function badgeFor(u) {
   if (u === 'Средняя')  return '<span class="chip chip-med">Средний</span>';
   return '<span class="chip chip-low">Низкий</span>';
 }
-function statusClass(s) { return s === 'purchased' ? 'opacity:.5' : s === 'archived' ? 'opacity:.3' : ''; }
 function statusOptions(id, current) {
   if (!CAN_EDIT_ITEMS) return current === 'purchased' ? 'Куплено' : current === 'archived' ? 'Архив' : 'В ожидании';
-  return `<select class="select" style="padding:4px 24px 4px 8px;font-size:12px;max-width:110px" onchange="setStatus(${id}, this.value)">
+  return `<select class="select reg-status ${esc(current)}" aria-label="Статус заявки №${id}" onchange="setStatus(${id}, this.value)">
     <option value="active" ${current==='active'?'selected':''}>В ожидании</option>
     <option value="purchased" ${current==='purchased'?'selected':''}>Куплено</option>
     <option value="archived" ${current==='archived'?'selected':''}>Архив</option>
   </select>`;
 }
 function renderPersonFilter() {
-  const sel = document.getElementById('personFilter'); const current = sel.value; const counts = {};
+  const sel = document.getElementById('personFilter'); const current = sel.value; const counts = Object.create(null);
   itemsData.forEach(it => { counts[it.created_by || '—'] = (counts[it.created_by || '—'] || 0) + 1; });
   const names = Object.keys(counts).sort((a, b) => a.localeCompare(b, 'ru'));
-  let html = `<option value="">Все заказчики (${itemsData.length})</option>`;
+  let html = `<option value="">Все заказчики</option>`;
   names.forEach(n => { html += `<option value="${esc(n)}">${esc(n)} (${counts[n]})</option>`; });
   sel.innerHTML = html; if (current && names.includes(current)) sel.value = current;
 }
@@ -311,13 +324,11 @@ async function setStatus(id, newStatus) {
   try { const r = await fetch(`/api/items/${id}/status`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: newStatus})}); if (!r.ok) throw new Error(); const item = itemsData.find(i => i.id === id); if (item) item.status = newStatus; renderAll(); } catch(e) { toast('Ошибка', 'error'); loadItems(); }
 }
 async function deleteItem(id) {
+  const item = itemsData.find(row => row.id === id);
+  if (!item || !confirm('Удалить заявку «' + item.title + '»?')) return;
   document.querySelectorAll(`[data-id="${id}"]`).forEach(el => el.style.opacity = '0.3');
   try { const r = await fetch(`/api/items/${id}`, {method: 'DELETE'}); if (!r.ok) { toast('Ошибка', 'error'); loadItems(); return; } toast('Удалено', 'success', id); loadItems(); } catch(e) { toast('Ошибка', 'error'); loadItems(); }
 }
-
-document.querySelectorAll('.filter-btn').forEach(b => { b.addEventListener('click', () => { activeFilter = b.dataset.filter; document.querySelectorAll('.filter-btn').forEach(x => x.classList.toggle('active', x === b)); renderAll(); }); });
-document.getElementById('searchField').addEventListener('input', renderAll);
-document.getElementById('personFilter').addEventListener('change', renderAll);
 
 function toggleChoose(id) { if (chosenIds.has(id)) chosenIds.delete(id); else chosenIds.add(id); syncTgBar(); renderAll(); }
 function resetSelections() { chosenIds.clear(); syncTgBar(); renderAll(); }
@@ -343,6 +354,7 @@ function exportExcel() {
   if (q) params.set('q', q);
   const person = document.getElementById('personFilter').value;
   if (person) params.set('person', person);
+  if (priorityFilter.value) params.set("urgency", priorityFilter.value);
   const qs = params.toString();
   window.location.href = '/api/export/items' + (qs ? '?' + qs : '');
 }
@@ -351,6 +363,7 @@ function renderAll() {
   const q = (document.getElementById('searchField').value || '').toLowerCase().trim(); const person = document.getElementById('personFilter').value;
   const filtered = itemsData.filter(it => {
     if (activeFilter !== 'all' && it.status !== activeFilter) return false;
+    if (priorityFilter.value && it.urgency !== priorityFilter.value) return false;
     if (person && it.created_by !== person) return false;
     if (!q) return true;
     return (it.title || '').toLowerCase().includes(q) || (it.comment || '').toLowerCase().includes(q) || (it.created_by || '').toLowerCase().includes(q);
@@ -358,34 +371,35 @@ function renderAll() {
   const tbody = document.getElementById('pcTableBody'); const mobile = document.getElementById('mobileCards');
   tbody.innerHTML = ''; mobile.innerHTML = '';
   document.getElementById('noDataDesktop').style.display = filtered.length === 0 ? 'block' : 'none';
+  const visible = paginate(filtered);
   if (filtered.length === 0) { mobile.innerHTML = `<div class="empty">Заявок нет</div>`; return; }
-  
-  filtered.forEach(it => {
+
+  visible.forEach(it => {
     const isSel = chosenIds.has(it.id);
     const urlIcon = it.url ? ` <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="link-icon" title="${esc(it.url)}">🔗</a>` : '';
-    
-    const tr = document.createElement('tr'); tr.dataset.id = it.id; tr.id = `item-${it.id}`; tr.style = statusClass(it.status);
+
+    const tr = document.createElement('tr'); tr.dataset.id = it.id; tr.id = `item-${it.id}`;
     tr.innerHTML = `
-      <td style="text-align:center"><input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})"></td>
-      <td><div style="font-weight:500;color:var(--text-primary)">${esc(it.title)}${urlIcon}</div></td>
+      <td style="text-align:center"><input type="checkbox" aria-label="Выбрать заявку №${it.id}" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})"></td>
+      <td><div style="font-weight:500;color:var(--text-primary)"><button class="request-name" onclick="showRequest(${it.id})">${esc(it.title)}</button>${urlIcon}</div></td>
       <td><span class="tabular" style="color:var(--text-primary)">${esc(it.quantity)}</span></td>
       <td>${badgeFor(it.urgency)}</td>
       <td>${statusOptions(it.id, it.status)}</td>
       <td><div style="font-size:12px;color:var(--text-secondary)">${esc(it.created_by)}</div><div style="font-size:10px;color:var(--text-muted)">${esc(it.created_at)}</div></td>
-      <td><div style="font-size:12px;color:var(--text-secondary);max-width:200px;overflow-wrap:anywhere">${it.comment ? esc(it.comment) : '—'}</div></td>
+      <td><div style="font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere">${it.comment ? esc(it.comment) : '—'}</div></td>
       ${(CAN_EDIT_ITEMS || CAN_DELETE_ITEMS) ? `<td style="text-align:right;white-space:nowrap">
         ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px 8px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
-        ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" onclick="deleteItem(${it.id})" style="padding:4px 8px;color:var(--danger);border-color:transparent">✕</button>` : ''}
+        ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px 8px;color:var(--danger);border-color:transparent">✕</button>` : ''}
       </td>` : ''}
     `; tbody.appendChild(tr);
-    
-    const card = document.createElement('div'); card.dataset.id = it.id; card.id = `m-item-${it.id}`; card.className = 'card'; card.style = statusClass(it.status);
+
+    const card = document.createElement('div'); card.dataset.id = it.id; card.id = `m-item-${it.id}`; card.className = 'card';
     card.innerHTML = `
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
         <div style="display:flex;gap:10px;align-items:flex-start">
-          <input type="checkbox" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})" style="margin-top:2px">
+          <input type="checkbox" aria-label="Выбрать заявку №${it.id}" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})" style="margin-top:2px">
           <div>
-            <div style="font-size:14px;font-weight:600;color:var(--text-primary)">${esc(it.title)}${urlIcon}</div>
+            <div style="font-size:14px;font-weight:600;color:var(--text-primary)"><button class="request-name" onclick="showRequest(${it.id})">${esc(it.title)}</button>${urlIcon}</div>
             <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><span class="tabular" style="color:var(--text-primary)">${esc(it.quantity)}</span>${badgeFor(it.urgency)}</div>
           </div>
         </div>
@@ -396,13 +410,12 @@ function renderAll() {
         <div style="display:flex;gap:6px;align-items:center">
           ${statusOptions(it.id, it.status)}
           ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
-          ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">✕</button>` : ''}
+          ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">✕</button>` : ''}
         </div>
       </div>
     `; mobile.appendChild(card);
   });
 }
-loadItems();
-setInterval(loadItems, 30000);
 </script>
+<script src="/static/js/registry.js?v=15"></script>
 </body></html>"""
