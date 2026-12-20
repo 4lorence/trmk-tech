@@ -1,0 +1,105 @@
+"""Проверка интерфейса АКБ в Chromium с изолированной базой данных."""
+import os
+import sqlite3
+import sys
+import tempfile
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def run():
+    from app import app
+    import database
+    from security import pwd_context
+
+    client = TestClient(app, follow_redirects=False)
+    db = sqlite3.connect(database.DB_NAME)
+    with db:
+        hashed = pwd_context.hash("test-only")
+        db.execute("UPDATE users SET password_hash=? WHERE role='admin'", (hashed,))
+        db.execute("""INSERT INTO users(username,password_hash,role,permissions)
+                      VALUES ('Reader',?,'user','["menu.akb"]')""", (hashed,))
+        ref = db.execute("""INSERT INTO batteries(capacity, chemistry, category, quantity, note)
+                          VALUES (98765,'LiPO','not_bg_dop',3,?)""", ('Тест "А"',)).lastrowid
+    assert client.post("/login", data=dict(username="admin", password="test-only")).status_code == 303
+
+    def serve(route):
+        req = route.request
+        url = urlsplit(req.url)
+        if url.hostname != "akb.test":
+            return route.abort()
+        if url.path.startswith("/static/"):
+            return route.fulfill(path=ROOT / url.path.lstrip("/"))
+        response = client.request(req.method, url.path + "?" + url.query, content=req.post_data_buffer,
+                                  headers={"content-type": req.headers.get("content-type", "")})
+        route.fulfill(status=response.status_code, content_type=response.headers.get("content-type"),
+                      body=response.content)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = browser.new_page()
+        page.set_default_timeout(4000)
+        page.route("**/*", serve)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        url = f"http://akb.test/uchet/akb#bat-{ref}"
+        page.goto(url)
+        row = page.locator(f"#bat-{ref}")
+        for width in [1859, 1366, 1100, 900, 820, 761, 760, 390, 320]:
+            page.set_viewport_size(dict(width=width, height=768))
+            assert row.is_visible(), width
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        page.fill("#searchField", 'тест "а"')
+        assert page.locator("#akbTable tbody tr:visible").count() == 1
+        page.select_option("#akbCategory", "not_bg")
+        page.select_option("#akbChem", "LiPO")
+        field = row.locator("input[name=quantity]")
+        field.fill("17")
+        field.press("Enter")
+        page.wait_for_selector(f'#bat-{ref}[data-quantity="17"]')
+        assert "17 шт." in page.inner_text("#akbTotal")
+        assert "admin" in row.locator(".updated").inner_text()
+        page.set_viewport_size(dict(width=1366, height=768))
+        assert field.input_value() == "17"
+        page.click("#viewToggleBtn")
+        assert field.is_disabled() and row.locator("select").is_disabled()
+        assert not page.is_visible(".add-btn")
+        page.click("#viewToggleBtn")
+        page.click("#akbFocus")
+        assert not page.is_visible("#drawer")
+        page.keyboard.press("Escape")
+        page.select_option("#akbStock", "no")
+        assert page.is_visible("#noMatch")
+        page.click("#akbReset")
+        page.click("[data-sort=quantity]")
+        row.locator(".row-del").click()
+        page.click("#confirmBtn")
+        page.click(".toast-btn")
+        page.wait_for_selector(f"#bat-{ref}")
+        assert db.execute("SELECT quantity,is_deleted FROM batteries WHERE id=?", (ref,)).fetchone() == (17,0)
+        page.click(".add-btn")
+        page.fill("#newCapacity", "98766")
+        page.fill("#newQty", "9")
+        page.click("#addBatBtn")
+        page.wait_for_selector('[data-capacity="98766"]')
+        assert client.get("/api/export/akb").status_code == 200
+        assert client.post("/login", data=dict(username="Reader", password="test-only")).status_code == 303
+        page.goto(url)
+        page.reload()
+        assert row.is_visible()
+        assert not page.locator("#akbTable input, #akbTable select, .row-del, .add-btn").count()
+        assert not errors, errors
+        browser.close()
+    db.close()
+    print("OK: AKB layout, filters, editing, delete, undo, create, export, permissions")
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        run()
