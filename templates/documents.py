@@ -47,7 +47,11 @@ def build_section_menu() -> str:
     html += opt("prikazy", "Выписки из приказов")
     html += '</optgroup>'
 
-    html += '</select>'
+    html += '<optgroup label="Быстрый доступ">'
+    for key, label in (("favorites", "Избранное"), ("recent", "Недавние"), ("trash", "Корзина"),
+                       ("due-late", "Просрочено"), ("due-soon", "Ближайшие 3 дня")):
+        html += opt(key, label)
+    html += '</optgroup></select>'
     return html
 
 DOCUMENTS_HTML = r"""<!DOCTYPE html>
@@ -60,8 +64,8 @@ DOCUMENTS_HTML = r"""<!DOCTYPE html>
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/documents.css?v=18">
-<script src="/static/js/documents.js?v=18" defer></script>
+<link rel="stylesheet" href="/static/documents.css?v=19">
+<script src="/static/js/documents.js?v=19" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
 <div class="toasts" id="toasts"></div>
@@ -80,6 +84,7 @@ __DRAWER_CSS__
     </div>
   </div>
   <div class="doc-tools">
+    <button class="btn btn-ghost" id="treeToggle" aria-controls="docTree">☰ Разделы</button>
     __SECTION_MENU__
     <input type="search" class="search" id="docSearch" aria-label="Поиск в текущем разделе" placeholder="Поиск по таблице…">
     <select class="select" id="fileType" aria-label="Тип файла" hidden>
@@ -91,7 +96,36 @@ __DRAWER_CSS__
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
     </button>
   </div>
-  <main class="table-wrap" id="mainContent" aria-label="Содержимое раздела"></main>
+  <div id="docWorkspace">
+    <nav id="docTree" aria-label="Разделы документов" hidden></nav>
+    <div id="docCenter">
+      <div id="sheetBar" hidden>
+        <button id="undoCell" class="btn btn-ghost" disabled>↶ Отменить</button>
+        <button id="cellHistory" class="btn btn-ghost">История ячейки</button>
+        <button id="pinCell" class="btn btn-ghost">Закрепить</button>
+        <select id="searchColumn" class="select" aria-label="Искать в столбце"></select>
+        <button class="btn btn-ghost" id="excel">Excel</button>
+        <button class="btn btn-ghost" id="exportPdf">PDF</button>
+        <button class="btn btn-ghost" id="printDocs">Печать</button>
+      </div>
+      <div id="folderBar" hidden></div>
+      <main class="table-wrap" id="mainContent" aria-label="Содержимое раздела"></main>
+    </div>
+    <aside id="docInfo" hidden><button class="btn btn-ghost" id="closeInfo" aria-label="Закрыть свойства">✕</button><div id="infoBody"></div></aside>
+  </div>
+  <dialog id="docPreview">
+    <div class="preview-tools">
+      <b id="previewName"></b>
+      <button class="btn btn-ghost" id="prevPdf" aria-label="Предыдущая страница">‹</button>
+      <span id="pdfCount"></span>
+      <button class="btn btn-ghost" id="nextPdf" aria-label="Следующая страница">›</button>
+      <button class="btn btn-ghost" id="zoomOut" aria-label="Уменьшить">−</button>
+      <button class="btn btn-ghost" id="zoomIn" aria-label="Увеличить">＋</button>
+      <button class="btn btn-ghost" id="rotate" aria-label="Повернуть">↻</button>
+      <button class="btn btn-ghost" id="closePreview" aria-label="Закрыть просмотр">✕</button>
+    </div>
+    <div id="previewArea"></div>
+  </dialog>
   <footer class="doc-footer">
     <span id="docCount" role="status"></span>
     <span id="saveState" role="status"></span>

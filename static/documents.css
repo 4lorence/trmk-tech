@@ -88,3 +88,92 @@ body.documents .wrap>.header{margin:0}
   .file-actions .btn,.doc-delete{min-height:38px}
   .doc-footer:has(#retrySave:not([hidden])){position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));background:var(--surface-0);padding:8px}
 }
+
+/* Дерево и свойства занимают место только в раскрытом виде. */
+.documents [hidden]{display:none!important}
+#docWorkspace{display:flex;gap:12px;min-height:0;flex:1;position:relative}
+#docCenter{flex:1;display:flex;flex-direction:column;min-width:0;gap:8px}
+#docCenter #mainContent{flex:1;min-height:140px}
+#docTree,#docInfo{background:var(--surface-0);border:1px solid var(--border-color);border-radius:14px;overflow:auto;padding:12px;font-size:13px;overflow-wrap:anywhere}
+#docTree{flex:0 0 220px}
+#docTree details+details{border-top:1px solid var(--border-color);margin-top:7px}
+#docTree summary{padding:10px 4px;cursor:pointer;font-weight:650}
+#docTree a{display:block;color:var(--text-secondary);text-decoration:none;padding:9px 10px 9px 16px;border-radius:8px}
+#docTree a:hover,#docTree a.current,#folderBar [aria-pressed=true]{color:var(--accent);background:var(--accent-glow)}
+#docInfo{flex:0 0 280px;line-height:1.55}
+#closeInfo{float:right;margin-left:6px}
+#infoBody>*{display:block;margin:10px 0}
+#infoBody a:not(.btn){color:var(--accent)}
+#infoBody label{cursor:pointer}
+#sheetBar,#folderBar,.preview-tools{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+#sheetBar .btn,#folderBar .btn,#sheetBar select{font-size:12px;min-height:34px;padding-block:6px}
+#sheetBar select{width:auto;max-width:180px}
+#sheetBar #excel{margin-left:auto}
+#sheetBar button:disabled{opacity:.55}
+#folderBar .btn{overflow-wrap:anywhere;max-width:100%}
+.sort-doc{font:inherit;text-transform:inherit;letter-spacing:inherit;text-align:left;background:none;color:inherit;border:0;cursor:pointer;overflow-wrap:anywhere}
+#mainTable .current-cell{box-shadow:inset 0 0 0 2px var(--accent)}
+#mainTable td[data-due=late]{background:#e9495e26;box-shadow:inset 3px 0 var(--danger)}
+#mainTable td[data-due=soon]{background:#ffa60026;box-shadow:inset 3px 0 #e89c13}
+#mainTable tr.selected-row td{border-block:2px solid var(--accent)}
+#mainTable .cell-input:focus{border-color:transparent;background:transparent}
+.due-link{cursor:pointer;display:grid;gap:6px;text-align:left;background:none;color:inherit;border:0;border-bottom:1px solid var(--border-color);width:100%;padding:16px;overflow-wrap:anywhere}
+.due-link:hover{background:var(--surface-1)}
+.due-link span{color:var(--text-secondary)}
+#docGroup{overflow-wrap:anywhere;max-width:100%}
+.file-card .favorite,.merge-pick{position:absolute;top:7px;right:7px;width:32px;height:32px;cursor:pointer}
+.favorite{background:var(--surface-0);color:var(--text-secondary);border:1px solid var(--border-color);border-radius:9px;font-size:21px}
+.favorite[aria-pressed=true]{color:#e2900f}
+.file-card .merge-pick{left:10px;top:10px;width:20px;height:20px;accent-color:var(--accent)}
+.files-grid .file-preview{text-decoration:none}
+.as-list .file-card{padding-right:44px}
+.as-list .file-card:has(.merge-pick){padding-left:34px}
+.as-list .file-info{flex:1 1 175px}
+.as-list .file-actions{flex-wrap:wrap}
+#docPreview{width:min(1200px,96vw);height:92dvh;max-height:96dvh;margin:auto;border:1px solid var(--border-color);border-radius:15px;background:var(--surface-0);color:var(--text-primary)}
+#docPreview[open]{display:flex;flex-direction:column}
+#docPreview::backdrop{background:#030b1bcc}
+.preview-tools{padding:10px}
+#previewName{flex:1;min-width:100px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#previewArea{flex:1;overflow:auto;background:#18202c;min-height:0;color:white}
+#previewArea canvas{display:block;margin:6px auto}
+#previewArea iframe{width:100%;height:100%;border:0}
+#printDocsTable{display:none}
+@media(min-width:761px){
+  #mainTable td.pinned{position:sticky;z-index:1;background:var(--surface-0);border-right:1px solid var(--border-focus)}
+  #mainTable th.pinned{z-index:4}
+  .doc-focus #docTree{display:none}
+}
+@media(max-width:1440px){
+  #docInfo{position:fixed;inset:10px 10px 10px auto;z-index:65;width:min(345px,94vw);box-shadow:0 8px 32px #0003}
+  #docTree{flex-basis:195px}
+}
+@media(max-width:1100px){
+  #docTree{position:absolute;left:0;top:0;width:min(330px,94vw);max-height:60dvh;z-index:20;box-shadow:0 8px 32px #0003}
+}
+@media(max-width:760px){
+  #docWorkspace,#docCenter{display:block}
+  #sheetBar,#folderBar{margin:8px 0;flex-wrap:nowrap;overflow-x:auto}
+  #sheetBar .btn,#folderBar .btn,#searchColumn{white-space:nowrap;flex-shrink:0;min-height:40px}
+  .documents .doc-tools{grid-template-columns:auto minmax(0,1fr)}
+  .documents .doc-tools #docSection{grid-column:2}
+  .documents .doc-tools .search{grid-column:1/-1}
+  #docInfo{bottom:calc(78px + env(safe-area-inset-bottom))}
+  #docGroup{width:100%}
+  #docTree{position:fixed;top:12%;left:3vw;max-height:72dvh}
+  .as-list .file-card{padding-block:6px}
+}
+@media print{
+  @page{size:landscape;margin:10mm}
+  body.documents:has(#printDocsTable)>:not(#printDocsTable){display:none!important}
+  #printDocsTable{display:block;color:black;background:white;font-size:9pt}
+  #printDocsTable table{border-collapse:collapse;table-layout:fixed;width:100%;margin-top:12px}
+  #printDocsTable :is(th,td){border:1px solid #888;padding:4px;overflow-wrap:anywhere;white-space:pre-wrap}
+  #printDocsTable tr{break-inside:avoid}
+}
+.tree-folders button{display:block;width:100%;padding:7px;background:none;border:0;text-align:left;color:var(--text-secondary);cursor:pointer;overflow-wrap:anywhere}
+.tree-folders button:hover{color:var(--accent)}
+#folderBar{max-height:88px;overflow:auto}
+.documents.doc-focus #docInfo{display:block}
+@media(max-width:760px){#pinCell{display:none}}
+#previewArea pre{background:white;color:#1b273d;margin:16px;padding:24px;min-height:90%;width:max-content;min-width:calc(100% - 32px);max-width:1600px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}

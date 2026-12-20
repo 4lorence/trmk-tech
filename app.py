@@ -199,6 +199,8 @@ async def access_control(request: Request, call_next):
         elif path == "/" and not user_can(user, "menu.dashboard"):
             return RedirectResponse(landing_page(user), status_code=303)
         else:
+            if path.startswith(("/api/documents/", "/static/uploads/documents/")) and not user_can(user, "docs.view"):
+                return JSONResponse({"detail": "Нет права просмотра документов"}, status_code=403)
             required = next((perm for prefix, perm in SECTION_PATHS.items()
                              if path == prefix or path.startswith(prefix + "/")), None)
             admin_only = path in ("/admin", "/docs", "/redoc", "/openapi.json") or path.startswith("/api/admin/")
