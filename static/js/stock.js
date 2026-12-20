@@ -1,19 +1,46 @@
 (() => {
   const byId = id => document.getElementById(id);
-  const extra = document.querySelector('.stock-more');
+  // Ключ уже содержит код склада и идентификатор пользователя.
+  const key = document.body.dataset.pref;
+  const summary = byId('stockSummary');
+  const focus = byId('stockFocus');
+  const panels = [...document.querySelectorAll('.stock-more, #viewOptions, #stockFilters')];
   const small = matchMedia('(max-width:760px)');
-  const syncExtra = () => {if(extra)extra.open=!small.matches;};
-  syncExtra();
-  small.addEventListener('change',syncExtra);
-  document.addEventListener('click', e=>{
-    if(extra && small.matches && !extra.contains(e.target))extra.open=false;
+  const summaryKey = key + '_collapsed';
+  const focusKey = key + '_focus';
+  try { summary.open = localStorage.getItem(summaryKey) !== 'true'; } catch {}
+  summary.ontoggle = () => {
+    try { localStorage.setItem(summaryKey, String(!summary.open)); } catch {}
+  };
+  function setFocus(on) {
+    document.body.classList.toggle('stock-focus', on);
+    focus.setAttribute('aria-pressed', String(on));
+    focus.title = on ? 'Свернуть таблицу (Esc)' : 'Развернуть таблицу';
+    focus.setAttribute('aria-label', focus.title);
+    try { sessionStorage.setItem(focusKey, String(on)); } catch {}
+  }
+  try { setFocus(sessionStorage.getItem(focusKey) === 'true'); } catch {}
+  focus.onclick = () => setFocus(!document.body.classList.contains('stock-focus'));
+  document.addEventListener('click', e => {
+    for (const panel of panels) if (!panel.contains(e.target)) panel.open = false;
   });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || document.querySelector('dialog[open],.modal-overlay.show')) return;
+    const active = panels.find(panel => panel.open);
+    if (active) {
+      active.open = false;
+      active.querySelector('summary').focus();
+    } else if (!small.matches && e.target !== byId('stock-q')) setFocus(false);
+  });
+  for (const [selector, name] of [['.page-prev','Назад'],['.page-next','Далее']]) {
+    document.querySelector(selector)?.setAttribute('aria-label', name);
+  }
   const tools = byId('stockTools');
   if (!tools) return;
   const table = byId('stockTable');
   const pref = tools.dataset.key + '_layout';
   const fields = [...tools.querySelectorAll('[data-field]')];
-  let layout = {hidden:['location','minimum'], dense:false};
+  let layout = {hidden:['location','minimum'], dense:true};
   try {
     const saved = JSON.parse(localStorage.getItem(pref));
     if (Array.isArray(saved?.hidden)) layout = saved;
@@ -30,9 +57,6 @@
   }
   for (const field of fields) field.checked = !layout.hidden.includes(field.dataset.field);
   byId('viewOptions').onchange = setLayout;
-  document.addEventListener('click', e => {
-    if (!byId('viewOptions').contains(e.target)) byId('viewOptions').open=false;
-  });
   setLayout();
 
   const lastMove = location.hash.match(/^#changed-(\d+)$/);
@@ -191,6 +215,7 @@
       const code=n<=0?'empty':n<=m/2?'critical':n<=m?'low':'available';
       status.className='level '+code;
       status.textContent=n<0?'Отрицательный':{available:'В наличии',low:'Заканчивается',critical:'Критический',empty:'Нет в наличии'}[code];
+      status.title=status.textContent;
       purchase({...result,balance:n});
       current.classList.add('changed');
       const sort=tools.querySelector('[name=sort]').value.replace(/^-/,'');

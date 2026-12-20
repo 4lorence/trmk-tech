@@ -13,8 +13,13 @@ def tools(state, sort, preferences, store, can_order, can_edit):
     order = '<a id="makeOrder" class="btn btn-ghost" hidden>Создать заявку на закупку</a>' if can_order else ""
     return f"""
     <div id="stockTools" data-key="{preferences}" data-path="{store.path}" data-title="{store.title}">
-      <select class="select" aria-label="Фильтр остатков" name="level" form="stockSearch" onchange="this.form.requestSubmit()">{levels}</select>
-      <select class="select" aria-label="Сортировка" name="sort" form="stockSearch" onchange="this.form.requestSubmit()">{sorts}</select>
+      <details id="stockFilters">
+        <summary class="btn btn-ghost">Фильтры{" •" if state != "all" or sort != "name" else ""}</summary>
+        <div>
+        <label>Остатки<select class="select" aria-label="Фильтр остатков" name="level" form="stockSearch" onchange="this.form.requestSubmit()">{levels}</select></label>
+        <label>Сортировка<select class="select" aria-label="Сортировка" name="sort" form="stockSearch" onchange="this.form.requestSubmit()">{sorts}</select></label>
+        </div>
+      </details>
       <details id="viewOptions"><summary class="btn btn-ghost">Вид таблицы</summary>
         <div><label><input id="dense" type="checkbox"> Компактный</label>{columns}</div>
       </details>

@@ -1,4 +1,4 @@
-"""Страница Склада ТЭЧ (Linear-style + выпадающий приход/расход + FAB)."""
+"""Общий интерфейс двух независимых складов."""
 from urllib.parse import urlencode
 from templates.shared import ICONS
 from templates.stock_cards import tools
@@ -122,8 +122,10 @@ def render_tech_warehouse_page(
                 <div role="alert"></div>
               </form>
             </details>"""
-        if photo:
-            note_html = f'<div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap">{note_html}{photo}</div>'
+        note_html = f'<div class="stock-extras">{note_html}{photo}</div>'
+        photo_mark = ('<span class="stock-mark" title="Есть фото" aria-label="Есть фото">'
+                      '<svg viewBox="0 0 24 24"><path d="M3 7h5l2-3h4l2 3h5v13H3Z"/>'
+                      '<circle cx="12" cy="13" r="4"/></svg></span>') if row["photo"] else ""
         arrow = f'<button type="button" class="row-arrow-btn" onclick="toggleRowMenu(this, {idx})" title="Приход / Расход">▼</button>' if can_edit else ""
         cross = (f'<button class="row-del" title="Удалить наименование" data-name="{r_name}" data-cat="{r_cat}" '
                  f'data-unit="{r_unit}" onclick="removeStock(this,{row["ref"]},{bal},{row["moves"]})">✕</button>') if can_delete else ""
@@ -133,12 +135,14 @@ def render_tech_warehouse_page(
         <tr class="stock-line" data-ref="{row["ref"]}" data-index="{idx}" data-category="{r_cat}" data-unit="{r_unit}" data-balance="{bal}">
           <td class="stock-key"><div class="stock-name">
             <input type="checkbox" class="pick" aria-label="Выбрать {r_name}">
-            <button type="button" class="show-card" title="Открыть карточку">{r_name}</button></div>{note_html}</td>
+            <button type="button" class="show-card" title="Открыть карточку">{r_name}</button>
+            {photo_mark}<span class="stock-mark note-mark" title="Есть комментарий" aria-label="Есть комментарий">
+              <svg viewBox="0 0 24 24"><path d="M3 4h18v13H10l-5 4v-4H3Z"/></svg></span></div>{note_html}</td>
           <td data-col="category"><span class="chip chip-low">{r_cat}</span></td>
           <td data-col="total_in" class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
-          <td data-col="total_out" class="tabular" style="color:var(--danger);">-{_fmt(row["total_out"])}</td>
+          <td data-col="total_out" class="tabular" style="color:var(--danger);">{"−" if row["total_out"] else ""}{_fmt(row["total_out"])}</td>
           <td class="balance-cell"><strong class="tabular">{_fmt(bal)}</strong>
-            <span class="level {level}">{level_label}</span></td>
+            <span class="level {level}" title="{level_label}">{level_label}</span></td>
           <td data-col="unit">{r_unit}</td>
           <td data-col="minimum">{_fmt(minimum) if minimum else "—"}</td>
           <td data-col="location">{place or "—"}</td>
@@ -318,17 +322,25 @@ def render_tech_warehouse_page(
         </table>"""
 
     reset_btn = link("Сброс",q="",category="all",sort="name",level="all") if q or category!="all" or sort!="name" or state!="all" else ""
-    section_tabs = "".join(
-        link("Все разделы" if cat=="all" else category_label(cat), "tab active" if category==cat else "tab", category=cat)
-        for cat in ("all", *store.categories)
-    )
     stock_tab = link(f"Остатки ({total_positions})","tab active" if tab=="stock" else "tab",tab="stock")
     history_tab = link("История движений","tab active" if tab=="moves" else "tab",tab="moves")
     sizes = "".join(f'<option value="{v}" {"selected" if size==v else ""}>{label}</option>'
                     for v,label in [("20","20"),("50","50"),("all","Все")])
-    prev = link("← Назад",page=page-1) if page>1 else ""
-    nxt = link("Далее →",page=page+1) if page<pages else ""
-    nav = f'<nav class="tabs">{prev}<span>Страница {page} из {pages} · Всего {total}</span>{nxt}</nav>'
+    first = (page - 1) * int(size) + 1 if size != "all" else 1
+    last = min(total, page * int(size)) if size != "all" else total
+    shown = f"Показано {first}–{last} из {total}" if total else "Нет записей"
+    numbers = sorted({1, pages, *range(max(1, page - 2), min(pages, page + 2) + 1)})
+    nav = link("‹", "page-prev", page=page-1) if page > 1 else ""
+    for i, n in enumerate(numbers):
+        if i and n > numbers[i-1] + 1:
+            nav += "<span>…</span>"
+        nav += f'<b aria-current="page">{n}</b>' if n == page else link(str(n), "page-number", page=n)
+    if page < pages:
+        nav += link("›", "page-next", page=page+1)
+    filters = tools(state,sort,preferences,store,can_order,can_edit) if tab=="stock" else (
+        f'<input form="stockSearch" type="hidden" name="level" value="{state}">'
+        f'<input form="stockSearch" type="hidden" name="sort" value="{sort}">'
+    )
 
     return f"""<!DOCTYPE html>
 <html lang="ru"><head>
@@ -347,10 +359,6 @@ h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
 .dot.admin{{background:var(--warning)}}
 .dot.user{{background:var(--success)}}
 .header-actions{{margin-left:auto;display:flex;gap:8px;flex-wrap:wrap;}}
-.bento-grid{{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;}}
-.bento-stat{{padding:16px;border-radius:var(--radius-md);background:var(--surface-0);border:1px solid var(--border-color);display:flex;flex-direction:column;gap:8px;}}
-.bento-stat-label{{font-size:10.5px;font-weight:600;color:var(--text-secondary);text-transform:uppercase;letter-spacing:.04em;}}
-.bento-stat-value{{font-size:24px;font-weight:600;font-family:var(--font-mono);line-height:1;}}
 .panel{{background:var(--surface-0);border:1px solid var(--border-color);border-radius:var(--radius-md);padding:16px;}}
 .panel-title{{font-size:13px;font-weight:600;color:var(--text-primary);margin-bottom:12px;}}
 .tabs{{display:flex;gap:4px;flex-wrap:wrap;align-items:center;margin-bottom:12px;}}
@@ -360,15 +368,6 @@ h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
 .inline-form{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}}
 .inline-edit-form{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}}
 .check-label{{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-secondary);cursor:pointer;}}
-@media(max-width:760px){{
-  .search-row .btn{{flex:auto}}
-  .search-row .page-size{{margin-left:auto}}
-}}
-.search-row .page-size{{display:inline-flex;align-items:center;gap:8px;white-space:nowrap;font-size:14px;color:var(--text-secondary)}}
-.search-row .page-size select{{width:92px}}
-.search-row .btn,.search-row .search,.search-row .page-size select{{height:42px;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box}}
-.search-row{{display:flex;align-items:center;gap:8px;margin-bottom:14px;flex-wrap:wrap;}}
-.search-row .search{{flex:1;min-width:200px;}}
 .table-wrap:has(.issue){{container-type:inline-size}}
 .filter-hint{{display:block;color:var(--text-secondary);margin:0 0 10px}}
 .issue-row>td{{padding:0}}
@@ -404,7 +403,7 @@ tbody tr:last-child td{{border-bottom:none;}}
 .row-arrow-btn:hover{{color:var(--accent);background:rgba(99,102,241,0.12);border-color:rgba(99,102,241,0.25);}}
 .row-del{{background:transparent;color:var(--text-muted);border:none;width:24px;height:24px;border-radius:4px;cursor:pointer;font-size:12px;}}
 .row-del:hover{{color:var(--danger);background:rgba(239,68,68,0.1);}}
-.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:13px;}}
+td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:13px;}}
 @media(max-width:760px){{
   body{{padding:10px 10px calc(90px + env(safe-area-inset-bottom,0px));}}
   .header-actions{{margin-left:0;width:100%;}}
@@ -418,70 +417,56 @@ tbody tr:last-child td{{border-bottom:none;}}
 .note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
-<link rel="stylesheet" href="/static/stock.css?v=13">
-<script src="/static/js/stock.js?v=13" defer></script>
+<link rel="stylesheet" href="/static/stock.css?v=16">
+<script src="/static/js/stock.js?v=16" defer></script>
 </head>
-<body>
+<body class="stock-page" data-pref="{preferences}">
 {inventory_ui}
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
-  <div class="glass header">
-    <button class="burger" onclick="toggleDrawer()">☰</button>
-    <div class="logo">🛠️</div>
-    <div>
-      <h1>{store.title}</h1>
-      <div class="status">{status_html}</div>
-    </div>
+  <div class="header">
+    <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
+    <h1>{store.title}</h1>
     <div class="header-actions stock-actions">{inventory_btn}
       {'<button type="button" class="btn btn-ghost mobile-add" onclick="openAddModal()">+ Позиция</button>' if can_create else ""}
-      <details class="stock-more"><summary class="btn btn-ghost">Ещё</summary>
+      <details class="stock-more"><summary class="btn btn-ghost">Ещё ⋯</summary>
       <div><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{reports_btn}{archive_link}</div></details></div>
+    {status_banner(active_count, path)}
   </div>
-
   {first_count}
-  {status_banner(active_count, path)}
-  <div class="bento-grid">
-    <div class="bento-stat">
-      <div class="bento-stat-label">Позиций</div>
-      <div class="bento-stat-value">{total_positions}</div>
-    </div>
-    <div class="bento-stat">
-      <div class="bento-stat-label">Всего приход</div>
-      <div class="bento-stat-value" style="color:var(--success);">+{_fmt(total_in_sum)}</div>
-    </div>
-    <div class="bento-stat">
-      <div class="bento-stat-label">Всего расход</div>
-      <div class="bento-stat-value" style="color:var(--danger);">-{_fmt(total_out_sum)}</div>
-    </div>
-    <div class="bento-stat">
-      <div class="bento-stat-label">Остаток</div>
-      <div class="bento-stat-value">{_fmt(total_balance_sum)}</div>
-    </div>
-  </div>
-
+  <details id="stockSummary" open>
+    <summary aria-label="Сводка по складу">
+      <span>Позиций <b>{total_positions}</b></span>
+      <span>Приход <b style="color:var(--success)">+{_fmt(total_in_sum)}</b></span>
+      <span>Расход <b style="color:var(--danger)">{"−" if total_out_sum else ""}{_fmt(total_out_sum)}</b></span>
+      <span>Остаток <b>{_fmt(total_balance_sum)}</b></span>
+    </summary>
+  </details>
   {import_box}
   {stamp}
-
-  <div class="panel">
-    <div class="tabs stock-tabs">
-      <div>{section_tabs}</div><div>{stock_tab}{history_tab}</div>
-    </div>
-
-    <form method="get" action="{path}" id="stockSearch" class="search-row">
-      <input type="hidden" name="category" value="{_esc(category)}">
+  <div class="stock-bar">
+    <nav class="stock-tabs" aria-label="Режим склада">{stock_tab}{history_tab}</nav>
+    <form method="get" action="{path}" id="stockSearch">
+      <select class="select" aria-label="Раздел склада" name="category" onchange="this.form.requestSubmit()">
+        <option value="all">Все разделы</option>{options(category)}
+      </select>
       <input type="hidden" name="tab" value="{_esc(tab)}">
       {search_box(q, suggestions)}
-      <button type="submit" class="btn btn-primary">Найти</button>
+      <button type="submit" class="btn btn-ghost">Найти</button>
       {reset_btn}
-      <label class="page-size">На странице <select class="select" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
     </form>
-
-    {tools(state,sort,preferences,store,can_order,can_edit) if tab=="stock" else ""}
-    {nav}
-    {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
-    <div class="table-wrap">{table_html}</div>
-    {nav if pages>1 else ""}
+    {filters}
+    <button class="btn btn-ghost" id="stockFocus" aria-pressed="false" aria-label="Развернуть таблицу" title="Развернуть таблицу">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+    </button>
   </div>
+    {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
+  <div class="table-wrap">{table_html}</div>
+  <footer class="stock-footer">
+    <span>{shown}</span>
+    <label>На странице <select class="select" form="stockSearch" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
+    <nav aria-label="Страницы">{nav}</nav>
+  </footer>
 </div>
 
 {fab_and_modal}
@@ -508,7 +493,7 @@ async function saveStockNote(event,form) {{
   finally {{ form.inert=false; }}
 }}
 function toggleBox(id) {{
-  if(matchMedia("(max-width:760px)").matches)document.querySelector(".stock-more")?.removeAttribute("open");
+  document.querySelector(".stock-more")?.removeAttribute("open");
   const el = document.getElementById(id);
   if (el) el.hidden = !el.hidden;
 }}
@@ -517,6 +502,7 @@ function toggleRowMenu(btn, idx) {{
   if (!row) return;
   const open = row.style.display === 'table-row';
   row.style.display = open ? 'none' : 'table-row';
+  if (!open) row.scrollIntoView({{block:'nearest'}});
   btn.textContent = open ? '▼' : '▲';
 }}
 function openAddModal() {{
