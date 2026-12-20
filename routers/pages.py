@@ -17,14 +17,6 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     can_delete_items = user_can(user, "items.delete")
     can_edit_items = user_can(user, "items.edit")
 
-    if user:
-        if user["role"] == "admin":
-            status_html = '<span class="dot admin"></span><span>Режим администратора</span>'
-        else:
-            status_html = f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
-    else:
-        status_html = '<span class="dot user"></span><span>Доступ подразделения (Гость)</span>'
-
     fighters = db.execute("SELECT id, username FROM users WHERE role != 'admin' ORDER BY username COLLATE NOCASE ASC").fetchall()
     if fighters:
         options = '<option value="" disabled selected>— Кто заказывает? —</option>'
@@ -33,7 +25,7 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     else:
         options = '<option value="" disabled selected>— Нет пользователей. Добавьте в админке —</option>'
 
-    admin_th = '<th style="text-align:right;width:80px">Действия</th>' if (can_delete_items or can_edit_items) else ""
+    admin_th = '<th style="text-align:right;width:100px">Действия</th>' if (can_delete_items or can_edit_items) else ""
 
     html = (
         MAIN_HTML
@@ -42,7 +34,7 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         .replace("__DRAWER_CSS__", DRAWER_CSS)
         .replace("__DRAWER_HTML__", build_drawer(user, "registry"))
         .replace("__DRAWER_JS__", DRAWER_JS)
-        .replace("__STATUS_HTML__", status_html)
+        .replace("__REGISTRY_USER__", str(user["id"]) if user else "guest")
         .replace("__USER_OPTIONS__", options)
         .replace("__ADMIN_TH__", admin_th)
         .replace("__CAN_DELETE_ITEMS__", "true" if can_delete_items else "false")

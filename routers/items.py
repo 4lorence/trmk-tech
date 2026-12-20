@@ -138,7 +138,7 @@ def restore_item(item_id: int, request: Request, db: sqlite3.Connection = Depend
 # ЭКСПОРТ В EXCEL
 # ------------------------------------------------------------
 @router.get("/api/export/items")
-def export_items(status: str = "", q: str = "", person: str = "", db: sqlite3.Connection = Depends(get_db)):
+def export_items(status: str = "", q: str = "", person: str = "", urgency: str = "", db: sqlite3.Connection = Depends(get_db)):
     if Workbook is None:
         raise HTTPException(status_code=500, detail="Для экспорта требуется openpyxl")
 
@@ -150,16 +150,22 @@ def export_items(status: str = "", q: str = "", person: str = "", db: sqlite3.Co
     if person:
         where.append("created_by = ?")
         params.append(person)
-    if q:
-        where.append("(LOWER(title) LIKE ? OR LOWER(COALESCE(comment,'')) LIKE ? OR LOWER(created_by) LIKE ?)")
-        qlike = f"%{q.lower()}%"
-        params.extend([qlike, qlike, qlike])
+    if urgency:
+        where.append("urgency = ?")
+        params.append(urgency)
 
     sql = (
         "SELECT * FROM items WHERE " + " AND ".join(where) +
         " ORDER BY CASE status WHEN 'active' THEN 0 WHEN 'purchased' THEN 1 ELSE 2 END, id DESC"
     )
     rows = db.execute(sql, params).fetchall()
+
+    # Match the registry's literal substring search, including Cyrillic and %/_.
+    if q:
+        needle = q.strip().lower()
+        rows = [row for row in rows if any(
+            needle in (row[field] or "").lower() for field in ("title", "comment", "created_by")
+        )]
 
     wb = Workbook()
     ws = wb.active
