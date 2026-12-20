@@ -89,22 +89,43 @@ function clearFilters() {
 }
 akb('akbReset').onclick = clearFilters;
 
-function sortRows() {
-  rows.sort((a,b) => direction * (Number(a.dataset[sortKey]) - Number(b.dataset[sortKey])));
+const sortSelect = akb('akbSort');
+const sortPreference = 'akb.sort.' + document.body.dataset.account;
+const categoryOrder = new Map([...category.options].map((option, i) => [option.value, i]));
+
+function sortRows(value) {
+  direction = value.startsWith('-') ? -1 : 1;
+  sortKey = value.replace(/^-/, '');
+  sortSelect.value = value;
+  for (const button of table.querySelectorAll('[data-sort]')) {
+    const active = button.dataset.sort === sortKey;
+    button.querySelector('span').textContent = !active ? '↕' : direction > 0 ? '↑' : '↓';
+    button.parentElement.setAttribute('aria-sort', !active ? 'none' : direction > 0 ? 'ascending' : 'descending');
+  }
+  rows.sort((a,b) => {
+    if (sortKey === 'group') {
+      const first = categoryOrder.get(a.dataset.group) ?? categoryOrder.size;
+      const second = categoryOrder.get(b.dataset.group) ?? categoryOrder.size;
+      return direction * (first - second) || Number(b.dataset.capacity) - Number(a.dataset.capacity);
+    }
+    return direction * (Number(a.dataset[sortKey]) - Number(b.dataset[sortKey]));
+  });
   table.tBodies[0].append(...rows);
+  try { localStorage.setItem(sortPreference, value); } catch {}
+  filter();
 }
+
+sortSelect.onchange = () => sortRows(sortSelect.value);
 for (const button of table.querySelectorAll('[data-sort]')) {
   button.onclick = () => {
-    direction = sortKey === button.dataset.sort ? -direction : -1;
-    sortKey = button.dataset.sort;
-    for (const other of table.querySelectorAll('[data-sort]')) {
-      other.querySelector('span').textContent = other !== button ? '↕' : direction > 0 ? '↑' : '↓';
-      other.parentElement.setAttribute('aria-sort', other !== button ? 'none' : direction > 0 ? 'ascending' : 'descending');
-    }
-    sortRows();
-    filter();
+    const key = button.dataset.sort;
+    const desc = key === sortKey ? direction > 0 : key !== 'group';
+    sortRows((desc ? '-' : '') + key);
   };
 }
+let preferredSort;
+try { preferredSort = localStorage.getItem(sortPreference); } catch {}
+if (preferredSort && [...sortSelect.options].some(o => o.value === preferredSort)) sortRows(preferredSort);
 
 function applyMode() {
   document.body.classList.toggle('view-mode', readOnly);
@@ -159,6 +180,7 @@ async function saveField(input) {
       button.parentElement.setAttribute("aria-sort", "none");
       button.querySelector("span").textContent = "↕";
       sortKey = null;
+      sortSelect.value = '';
     }
     if (data.updated_at) row.querySelector('.updated').textContent = data.updated_at + ' · ' + data.updated_by;
     totals();

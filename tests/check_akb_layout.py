@@ -54,6 +54,25 @@ def run():
             page.set_viewport_size(dict(width=width, height=768))
             assert row.is_visible(), width
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
+        assert page.is_visible("#akbSort")
+        order = ["regular", "gum", "dop", "exchange", "not_bg"]
+
+        def groups():
+            return page.locator("#akbTable tbody tr").evaluate_all("rows => rows.map(r => r.dataset.group)")
+
+        initial = groups()
+        page.select_option("#akbSort", "group")
+        assert groups() == sorted(initial, key=order.index)
+        page.reload()
+        assert page.input_value("#akbSort") == "group"
+        assert groups() == sorted(initial, key=order.index)
+        page.select_option("#akbSort", "-group")
+        assert groups() == sorted(initial, key=order.index, reverse=True)
+        page.set_viewport_size(dict(width=1366, height=768))
+        page.click("[data-sort=group]")
+        assert groups() == sorted(initial, key=order.index)
+        page.set_viewport_size(dict(width=320, height=768))
+        assert page.input_value("#akbSort") == "group"
         page.fill("#searchField", 'тест "а"')
         assert page.locator("#akbTable tbody tr:visible").count() == 1
         page.select_option("#akbCategory", "not_bg")

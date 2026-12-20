@@ -49,8 +49,8 @@ AKB_HTML = r"""<!DOCTYPE html>
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/akb.css?v=17">
-<script src="/static/js/akb.js?v=17" defer></script>
+<link rel="stylesheet" href="/static/akb.css?v=20">
+<script src="/static/js/akb.js?v=20" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
 <div class="toasts" id="toasts"></div>
@@ -70,6 +70,17 @@ __DRAWER_CSS__
     <select class="select" id="akbCategory" aria-label="Категория"><option value="">Все категории</option>__CATEGORY_OPTIONS__</select>
     <select class="select" id="akbChem" aria-label="Химия"><option value="">Вся химия</option>__CHEM_OPTIONS__</select>
     <select class="select" id="akbStock" aria-label="Наличие"><option value="">Все остатки</option><option value="yes">В наличии</option><option value="no">Нет в наличии</option></select>
+    <label class="akb-sort">Сортировка
+      <select class="select" id="akbSort">
+        <option value="" hidden>Выберите порядок</option>
+        <option value="group">По категориям ↑</option>
+        <option value="-group">По категориям ↓</option>
+        <option value="-capacity" selected>Ёмкость ↓</option>
+        <option value="capacity">Ёмкость ↑</option>
+        <option value="-quantity">Количество ↓</option>
+        <option value="quantity">Количество ↑</option>
+      </select>
+    </label>
     <button class="btn btn-ghost" id="akbReset" hidden>Сбросить</button>
     <button class="btn btn-ghost" id="akbFocus" aria-pressed="false" title="Развернуть таблицу" aria-label="Развернуть таблицу">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
@@ -79,7 +90,7 @@ __DRAWER_CSS__
     <table id="akbTable">
       <thead><tr>
         <th aria-sort="descending"><button data-sort="capacity">Ёмкость <span>↓</span></button></th>
-        <th>Химия</th><th>Категория</th><th>Примечание</th><th>Обновлено</th>
+        <th>Химия</th><th aria-sort="none"><button data-sort="group">Категория <span>↕</span></button></th><th>Примечание</th><th>Обновлено</th>
         <th><button data-sort="quantity">Количество <span>↕</span></button></th>
       </tr></thead>
       <tbody>__ROWS__</tbody>
