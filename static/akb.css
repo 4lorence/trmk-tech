@@ -9,6 +9,7 @@ body.akb .wrap>.header{margin:0}
 #akbStats button{padding:7px 12px;border-radius:8px;font-size:13px;color:var(--text-secondary)}
 #akbStats b{font-size:16px;margin-left:4px;font-variant-numeric:tabular-nums}
 #akbStats button:hover,#akbStats button[aria-pressed=true],#akbFocus[aria-pressed=true]{color:var(--accent);background:var(--accent-glow)}
+.akb-sort{display:none}
 .akb-tools .search{flex:1 1 200px;min-width:0}
 .akb-tools .select{width:auto;max-width:100%}
 .akb-tools .btn{min-height:40px}
@@ -68,6 +69,8 @@ body.akb .wrap .table-wrap{max-height:none;overflow:auto;border:1px solid var(--
   .akb .akb-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .akb-tools .search,.akb-tools #akbCategory,.akb-tools #akbReset{grid-column:1/-1}
   .akb-tools .select{font-size:12px;min-width:0}
+  .akb-sort{grid-column:1/-1;display:flex;align-items:center;gap:8px;font-size:12px;color:var(--text-secondary)}
+  .akb-sort #akbSort{flex:1;min-height:42px;font-size:13px}
   #akbFocus,#akbTable thead{display:none}
   #akbTable,#akbTable tbody{display:block}
   #akbTable tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px;border-bottom:1px solid var(--border-color)}
