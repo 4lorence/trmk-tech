@@ -1,0 +1,90 @@
+.cell-input { width: 100%; background: transparent; border: 1px solid transparent; color: var(--text-primary); padding: 4px; font-family: inherit; font-size: 13px; outline: none; }
+.cell-input:focus { border-color: var(--text-secondary); background: var(--bg-base); border-radius: 4px; }
+
+.resizer {
+  position: absolute; right: 0; top: 0; bottom: 0; width: 5px;
+  cursor: col-resize; user-select: none; z-index: 10;
+}
+.resizer:hover, .resizer.resizing { background: var(--accent); }
+
+.files-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(240px,100%), 1fr)); gap: 16px; padding:12px; }
+.file-card { background: var(--surface-1); border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; position: relative; display: flex; flex-direction: column; }
+.file-preview { height: 120px; display: flex; align-items: center; justify-content: center; background: var(--surface-2); color: var(--text-muted); font-size: 32px; cursor: pointer;}
+.file-preview img { width: 100%; height: 100%; object-fit: contain; }
+.file-info { padding: 8px 12px; font-size: 11px; color: var(--text-secondary); }
+.file-name { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; color: var(--text-primary); margin-bottom: 4px; }
+.file-actions { display: flex; justify-content: space-between; border-top: 1px solid var(--border-color); padding: 6px 12px; background: var(--surface-0); }
+
+.empty-state { text-align: center; color: var(--text-muted); padding: 40px; font-size: 13px; }
+
+.schema-row { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.schema-row .col-name { flex: 2; }
+.schema-row .col-width { flex: 1; max-width: 120px; }
+
+body.documents{--gap:clamp(16px,1.35vw,26px)}
+body.documents .wrap{display:flex;flex-direction:column;gap:12px}
+body.documents .wrap>.header{margin:0}
+.documents .wrap [hidden]{display:none!important}
+.documents :is(.doc-buttons,.doc-tools,.doc-footer){display:flex;align-items:center;flex-wrap:wrap;gap:8px;font-size:13px}
+.doc-buttons{margin-left:auto}
+#docGroup,.doc-footer,#schemaModal p{color:var(--text-secondary);font-size:13px}
+#docGroup{padding-left:12px;border-left:1px solid var(--border-focus)}
+.doc-tools .search{flex:1 1 200px;min-width:0}
+.doc-tools select{width:auto;min-width:0;max-width:100%}
+#docSection{font-weight:600;max-width:min(360px,100%)}
+.doc-tools .btn{min-height:40px}
+#mainContent{background:var(--surface-0);border:1px solid var(--border-color);border-radius:14px;max-height:none;overflow:auto;min-width:0}
+.doc-table{width:100%;border-spacing:0;table-layout:fixed;text-align:left}
+.doc-table :is(td,th){border-bottom:1px solid var(--border-color);border-right:1px solid var(--border-color);padding:5px 8px;overflow-wrap:anywhere}
+.doc-table th{padding:12px;font-weight:600;line-height:1.4;text-transform:uppercase}
+.doc-table tr:hover td{background:var(--surface-1)}
+.doc-table .cell-input{min-height:30px}
+.doc-table .cell-input:focus{border-color:var(--accent);background:var(--surface-0)}
+.doc-table .delete-col{width:56px;text-align:center;padding:3px}
+.doc-delete{width:32px;height:32px;cursor:pointer;background:transparent;color:var(--danger);border:none;border-radius:8px;flex:none}
+.doc-delete:hover{background:#ff32551a}
+.resizer{touch-action:none;width:8px}
+.doc-footer{justify-content:space-between}
+#saveState{margin-left:auto}
+#schemaModal .modal{max-width:600px;max-height:88dvh;overflow:auto}
+#schemaCols{margin:16px 0;max-height:45dvh;overflow:auto}
+.schema-row .input{min-width:0}
+#schemaModal .modal-btns{margin-top:16px}
+.upload-zone{margin:12px 12px 0;border:1px dashed var(--border-focus);padding:12px;text-align:center;font-size:13px;color:var(--text-secondary);border-radius:10px}
+.file-preview{text-decoration:none;font-weight:700;letter-spacing:.04em}
+.file-card .file-info{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12px}
+.file-card .file-name{white-space:normal;font-weight:600;font-size:14px}
+.file-actions{align-items:center;gap:4px;padding:7px;flex-wrap:wrap}
+.file-actions .btn{font-size:12px;padding:5px 8px}
+.files-grid.as-list{grid-template-columns:1fr;gap:6px}
+.as-list .file-card{flex-direction:row;align-items:center;flex-wrap:wrap;background:var(--surface-0)}
+.as-list .file-preview{width:64px;height:62px;font-size:13px}
+.as-list .file-actions{border:none}
+#docFocus[aria-pressed=true]{color:var(--accent);background:var(--accent-glow)}
+@media screen and (min-width:761px){
+  body.doc-focus:has(#drawer){padding-left:var(--gap)}
+  .doc-focus :is(#drawer,.rail-edge,.header){display:none!important}
+  @media(min-height:520px){
+    body.documents:has(#drawer){height:100dvh;padding-block:16px 12px;overflow:hidden}
+    body.documents .wrap{height:100%}
+    #mainContent{flex:1;min-height:0}
+  }
+}
+@media(max-width:760px){
+  #docGroup{font-size:12px;max-width:100%;padding-left:0;border:none}
+  .documents .doc-buttons{width:100%;margin:0}
+  .doc-buttons .btn{flex:1;font-size:12px;padding:6px}
+  .doc-buttons:not(:has(button:not([hidden]))){display:none}
+  .documents .doc-tools{display:grid;grid-template-columns:1fr auto}
+  .doc-tools :is(#docSection,.search){grid-column:1/-1;width:100%;max-width:100%}
+  #docFocus,.doc-table thead{display:none}
+  #mainContent .doc-table,.doc-table tbody,.doc-table tr{display:block;width:100%}
+  .doc-table tr{padding:10px;border-bottom:1px solid var(--border-focus)}
+  .doc-table tr td{display:grid;grid-template-columns:36% minmax(0,1fr);align-items:center;padding:5px 0;border:0;gap:8px;min-height:34px}
+  .doc-table tr td:not(.delete-col)::before{content:attr(data-label);font-size:12px;color:var(--text-secondary)}
+  .doc-table tr .delete-col{display:flex;width:100%;justify-content:flex-end;padding:0}
+  .doc-table .cell-input{min-height:38px;border-radius:7px;border-color:var(--border-color)}
+  .as-list .file-actions{width:100%;justify-content:flex-end}
+  .file-actions .btn,.doc-delete{min-height:38px}
+  .doc-footer:has(#retrySave:not([hidden])){position:sticky;bottom:calc(68px + env(safe-area-inset-bottom));background:var(--surface-0);padding:8px}
+}
