@@ -15,9 +15,8 @@ from pydantic import BaseModel
 
 from database import get_db
 from security import get_session_user, user_can, require_perm
-from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
-from templates.documents import DOCUMENTS_HTML, build_docs_sidebar, build_mobile_menu
-from utils import _esc
+from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+from templates.documents import DOCUMENTS_HTML, build_section_menu
 
 router = APIRouter()
 
@@ -179,20 +178,13 @@ def documents_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     if not can_view:
         return HTMLResponse("<h3 style='text-align:center;margin-top:50px'>Нет прав на просмотр документов</h3>", status_code=403)
 
-    status_html = '<span class="dot admin"></span><span>Режим администратора</span>' if user["role"] == "admin" else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
-    sidebar_html = build_docs_sidebar(active_section="vto_8")
-    mobile_menu_html = build_mobile_menu(active_section="vto_8")
-
     html = (
         DOCUMENTS_HTML
         .replace("__THEME_INIT__", THEME_INIT_SCRIPT)
-        .replace("__THEME_JS__", THEME_JS)
         .replace("__DRAWER_CSS__", DRAWER_CSS)
         .replace("__DRAWER_HTML__", build_drawer(user, "documents"))
-        .replace("__DRAWER_JS__", DRAWER_JS)
-        .replace("__STATUS_HTML__", status_html)
-        .replace("__SIDEBAR__", sidebar_html)
-        .replace("__MOBILE_MENU__", mobile_menu_html)
+        .replace("__ACCOUNT__", str(user["id"]))
+        .replace("__SECTION_MENU__", build_section_menu())
         .replace("__CAN_EDIT__", "true" if can_edit else "false")
         .replace("__CAN_UPLOAD__", "true" if can_upload else "false")
         .replace("__CAN_DELETE__", "true" if can_delete else "false")
