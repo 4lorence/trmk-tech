@@ -3,6 +3,7 @@ import os
 import uuid
 import shutil
 import sqlite3
+from security import record_change
 import subprocess
 import logging
 from datetime import datetime
@@ -156,6 +157,7 @@ async def upload_video(
         ("video", title.strip(), description.strip(), user["username"], now, now)
     )
     article_id = cur.lastrowid
+    record_change(db, request, "info", "Создана страница видео", "create")
     db.commit()
 
     # 2. Обрабатываем файл
@@ -191,6 +193,7 @@ async def upload_video(
         "INSERT INTO info_files (article_id, filename, original_name, file_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (article_id, filename, file.filename, "video", user["username"], now)
     )
+    record_change(db, request, "info", "Загружено видео")
     db.commit()
     return {"status": "ok", "id": article_id}
 
@@ -207,6 +210,7 @@ def create_article(data: ArticleCreate, request: Request, db: sqlite3.Connection
         "INSERT INTO info_articles (category, title, content, author, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
         (data.category, title, data.content, user["username"], now, now)
     )
+    record_change(db, request, "info", "Создана статья", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid}
 
@@ -226,6 +230,7 @@ def update_article(article_id: int, data: ArticleUpdate, request: Request, db: s
     params.append(article_id)
     
     db.execute(f"UPDATE info_articles SET {', '.join(updates)} WHERE id = ?", params)
+    record_change(db, request, "info", "Изменена статья")
     db.commit()
     return {"status": "ok"}
 
@@ -243,6 +248,7 @@ def delete_article(article_id: int, request: Request, db: sqlite3.Connection = D
     db.execute("DELETE FROM info_files WHERE article_id = ?", (article_id,))
     db.execute("DELETE FROM info_comments WHERE article_id = ?", (article_id,))
     db.execute("DELETE FROM info_articles WHERE id = ?", (article_id,))
+    record_change(db, request, "info", "Удалена статья", "delete")
     db.commit()
     return {"status": "ok"}
 
@@ -286,6 +292,7 @@ async def upload_info_file(article_id: int, request: Request, file: UploadFile =
         "INSERT INTO info_files (article_id, filename, original_name, file_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
         (article_id, filename, file.filename, file_type, user["username"], now)
     )
+    record_change(db, request, "info", "Загружен файл", "create")
     db.commit()
     return {"status": "ok"}
 
@@ -301,6 +308,7 @@ def delete_info_file(file_id: int, request: Request, db: sqlite3.Connection = De
         if os.path.exists(thumb): os.remove(thumb)
         
         db.execute("DELETE FROM info_files WHERE id = ?", (file_id,))
+        record_change(db, request, "info", "Удалён файл", "delete")
         db.commit()
     return {"status": "ok"}
 
@@ -318,6 +326,7 @@ def add_comment(article_id: int, data: CommentCreate, request: Request, db: sqli
         "INSERT INTO info_comments (article_id, user_name, text, created_at) VALUES (?, ?, ?, ?)",
         (article_id, user["username"], text, now)
     )
+    record_change(db, request, "info", "Добавлен комментарий", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid}
 
@@ -334,5 +343,6 @@ def delete_comment(comment_id: int, request: Request, db: sqlite3.Connection = D
         raise HTTPException(status_code=403, detail="Нет прав на удаление этого комментария")
         
     db.execute("DELETE FROM info_comments WHERE id = ?", (comment_id,))
+    record_change(db, request, "info", "Удалён комментарий", "delete")
     db.commit()
     return {"status": "ok"}

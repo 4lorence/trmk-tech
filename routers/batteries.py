@@ -126,6 +126,7 @@ def delete_battery(bat_id: int, request: Request, db: sqlite3.Connection = Depen
 def restore_battery(bat_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "batteries.delete")
     db.execute("UPDATE batteries SET is_deleted = 0 WHERE id = ?", (bat_id,))
+    _audit(db, "battery", bat_id, "update", user, f"Восстановлена АКБ №{bat_id}")
     db.commit()
     return {"status": "restored"}
 

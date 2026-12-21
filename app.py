@@ -1,6 +1,9 @@
 """
 Точка входа. Запуск: python app.py
 """
+import asyncio
+from contextlib import asynccontextmanager
+from maintenance import scheduler
 import traceback
 import os
 import sqlite3
@@ -68,7 +71,17 @@ error_logger = logging.getLogger("app.error")
 
 # ============================================================
 
-app = FastAPI(title="Реестр закупок")
+@asynccontextmanager
+async def lifespan(app):
+    worker = asyncio.create_task(scheduler())
+    try:
+        yield
+    finally:
+        worker.cancel()
+        await asyncio.gather(worker, return_exceptions=True)
+
+
+app = FastAPI(lifespan=lifespan, title="Реестр закупок")
 
 class NetworkLoggingMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
@@ -124,11 +137,13 @@ async def track_visits(request: Request, call_next):
                         uid = user["id"] if user else None
                         
                         now = datetime.now()
-                        time_threshold = (now - timedelta(minutes=10)).strftime("%d.%m.%Y %H:%M")
+                        time_threshold = (now - timedelta(minutes=10)).strftime("%Y%m%d%H%M")
                         now_str = now.strftime("%d.%m.%Y %H:%M")
                         
                         exists = db.execute(
-                            "SELECT id FROM visit_log WHERE user_name=? AND path=? AND created_at >= ?",
+                            "SELECT id FROM visit_log WHERE user_name=? AND path=? AND "
+                            "substr(created_at,7,4)||substr(created_at,4,2)||substr(created_at,1,2)||"
+                            "substr(created_at,12,2)||substr(created_at,15,2) >= ?",
                             (uname, path, time_threshold)
                         ).fetchone()
                         
@@ -181,7 +196,7 @@ async def access_control(request: Request, call_next):
         db = sqlite3.connect(DB_NAME)
         try:
             db.row_factory = sqlite3.Row
-            user = get_session_user(request, db)
+            user = get_session_user(request, db, touch=True)
         finally:
             db.close()
 

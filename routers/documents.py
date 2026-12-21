@@ -5,6 +5,7 @@ import uuid
 import time
 import shutil
 import sqlite3
+from security import record_change
 import cv2
 import numpy as np
 from PIL import Image, ImageOps
@@ -233,6 +234,7 @@ def update_schema(section: str, payload: SchemaUpdate, request: Request, db: sql
     
     if [c["name"] for c in old_cols] == [c.name for c in payload.schema] and all(
             c.originalName == c.name for c in payload.schema):
+        record_change(db, request, "document", "Схема раздела")
         db.commit()
         return {"status": "ok"}
     # Переименование сохраняет историю, в том числе при обмене названиями.
@@ -252,6 +254,7 @@ def update_schema(section: str, payload: SchemaUpdate, request: Request, db: sql
             new_data[col.name] = val
         db.execute("UPDATE document_rows SET data = ? WHERE id = ?", (json.dumps(new_data), r["id"]))
         
+    record_change(db, request, "document", "Схема раздела")
     db.commit()
     return {"status": "ok"}
 
@@ -284,6 +287,7 @@ def add_row(section: str, item: RowCreate, request: Request, db: sqlite3.Connect
     cur = db.cursor()
     cur.execute("INSERT INTO document_rows (section, data, created_at, updated_at) VALUES (?, ?, ?, ?)", (section, data_str, now, now))
     docs.record_changes(db, cur.lastrowid, {}, data, user)
+    record_change(db, request, "document", "Добавлена строка", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid, "data": data}
 
@@ -296,6 +300,7 @@ def update_row(row_id: int, item: RowUpdate, request: Request, db: sqlite3.Conne
     if not current:
         raise HTTPException(404, "Строка удалена")
     write_row(db, current, item.data, item.previous, user)
+    record_change(db, request, "document", "Изменена строка")
     db.commit()
     return {"status": "ok", "deadlines": docs.deadlines(item.data)}
 
@@ -361,6 +366,7 @@ def paste_range(section: str, payload: dict, request: Request, db: sqlite3.Conne
                 continue
             write_row(db, row, data, change["previous"], user)
         result.append(dict(id=ref, data=data, deadlines=docs.deadlines(data)))
+    record_change(db, request, "document", "Вставлен диапазон")
     db.commit()
     return result
 
@@ -380,6 +386,7 @@ def export_sheet(section: str, ids: List[int], pdf: bool = False, db: sqlite3.Co
 def delete_row(row_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "docs.delete")
     db.execute("DELETE FROM document_rows WHERE id = ?", (row_id,))
+    record_change(db, request, "document", "Удалена строка", "delete")
     db.commit()
     return {"status": "ok"}
 
@@ -433,6 +440,7 @@ def upload_file(section: str, request: Request, file: UploadFile = File(...),
             ref = db.execute("""INSERT INTO document_files(section,filename,original_name,uploaded_by,created_at)
                                 VALUES(?,?,?,?,?)""", (section, *meta.values())).lastrowid
             db.execute("INSERT INTO doc_file_state(file_id,folder) VALUES(?,?)", (ref, folder.strip()))
+        record_change(db, request, "document", "Загрузка файла", "create")
         db.commit()
     except Exception:
         (docs.ROOT / filename).unlink(missing_ok=True)
@@ -447,6 +455,7 @@ def rename_file(file_id: int, payload: FileRename, request: Request, db: sqlite3
     if not name:
         raise HTTPException(status_code=400, detail="Имя не может быть пустым")
     db.execute("UPDATE document_files SET original_name = ? WHERE id = ?", (name, file_id))
+    record_change(db, request, "document", "Переименование файла")
     db.commit()
     return {"status": "ok"}
 
@@ -458,6 +467,7 @@ def delete_file(file_id: int, request: Request, db: sqlite3.Connection = Depends
     db.execute("""INSERT INTO doc_file_state(file_id,trashed_at,trashed_by) VALUES(?,?,?)
                 ON CONFLICT(file_id) DO UPDATE SET trashed_at=excluded.trashed_at,trashed_by=excluded.trashed_by""",
                (file_id, docs.stamp(), user["username"]))
+    record_change(db, request, "document", "Файл в корзине", "delete")
     db.commit()
     return {"status": "ok"}
 
@@ -492,6 +502,7 @@ def file_state(file_id: int, data: dict, request: Request, db: sqlite3.Connectio
         docs.replace_version(db, file_id, dict(old, uploaded_by=user["username"], created_at=docs.stamp()))
     else:
         raise HTTPException(400, "Неизвестное действие")
+    record_change(db, request, "document", "Изменение свойств файла")
     db.commit()
     return {"ok": True}
 
@@ -529,6 +540,7 @@ def combine(section: str, ids: List[int], request: Request, db: sqlite3.Connecti
         ref = db.execute("""INSERT INTO document_files(section,filename,original_name,uploaded_by,created_at)
                             VALUES(?,?,?,?,?)""", (section, path.name, name, user["username"], docs.stamp())).lastrowid
         db.execute("INSERT INTO doc_file_state(file_id,folder) VALUES(?,?)", (ref, images[0]["folder"]))
+        record_change(db, request, "document", "Объединение файлов", "create")
         db.commit()
         return {"id": ref}
     except Exception:

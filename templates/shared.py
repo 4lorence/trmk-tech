@@ -349,7 +349,10 @@ def build_drawer(current_user, active_page: str = "main") -> str:
 
     user_block = ""
     if current_user:
-        user_block = f'<div class="drawer-user-name"><b class="avatar">{_esc(current_user["username"][:1].upper())}</b> <span>{_esc(current_user["username"])}</span></div>'
+        avatar = f'<b class="avatar">{_esc(current_user["username"][:1].upper())}</b>'
+        if current_user.get("has_avatar"):
+            avatar = '<img class="avatar" alt="" src="/api/profile/photo">'
+        user_block = f'<div class="drawer-user-name">{avatar} <span>{_esc(current_user["username"])}</span></div>'
 
     draw = f"""
     <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
