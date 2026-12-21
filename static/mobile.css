@@ -1,0 +1,124 @@
+/* Общая оболочка авторизованных страниц. У киоска своя навигация. */
+body .wrap .mobile-filters {display:none}
+@media screen and (max-width:1099px) {
+  body:has(#drawer) .search-input {min-width:0;width:100%}
+  #drawer {max-width:94vw;height:100dvh}
+  #drawer .drawer-nav {min-height:0;overscroll-behavior:contain}
+  body.drawer-open {overflow:hidden}
+  body:has(#drawer) .modal-overlay {padding:10px;overflow-y:auto}
+  body:has(#drawer) .modal-overlay .modal {
+    max-height:calc(100dvh - 24px - env(safe-area-inset-bottom));
+    max-width:100%;overflow-y:auto;overscroll-behavior:contain
+  }
+  .doc-layout .content {overflow-wrap:anywhere;overflow-x:auto}
+  #sidebar .sidebar-link {min-height:44px;overflow-wrap:anywhere}
+}
+@media screen and (max-width:760px) {
+  html:has(#drawer) {scroll-padding-block:10px calc(74px + env(safe-area-inset-bottom))}
+  body:has(#drawer) {
+    padding:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right))
+      calc(80px + env(safe-area-inset-bottom)) max(10px,env(safe-area-inset-left))
+  }
+  body:has(#drawer) .wrap,body .wrap>.header {gap:7px}
+  body .wrap>.header {margin:0;align-items:center}
+  .wrap>.header h1 {font-size:clamp(18px,5vw,21px)}
+  .wrap>.header .status {font-size:11px;margin-top:2px}
+  #btnNewArticle {font-size:12px;padding-inline:7px}
+  body .bottom-nav {height:calc(58px + env(safe-area-inset-bottom));padding-bottom:env(safe-area-inset-bottom)}
+  body .bottom-nav-item {flex:1;min-height:54px}
+  body .fab {bottom:calc(70px + env(safe-area-inset-bottom));right:14px}
+  body:has(#drawer) :is(.modal,.wrap) :is(input[type=text],input[type=search],input.input,textarea) {font-size:16px;min-width:0}
+  body:has(#drawer) :is(.tab-btn,.view-tab,.filter-btn,.tab) {min-height:40px}
+  body .wrap .search-bar {padding:6px}
+  body .wrap .search-input {padding:12px 10px 12px 42px;background-position:12px center}
+  body .wrap .tabs:has(.tab-btn) {flex-wrap:wrap}
+  body .wrap .tab-btn {padding:6px;font-size:12px}
+  body .modal-field {min-width:0}
+  .wrap .user-row {overflow-wrap:anywhere}
+  body .wrap .view-tabs {margin-bottom:4px;width:100%}
+  .view-tabs .view-tab {flex:1}
+
+  /* Сводка и фильтры */
+  body.registry .wrap #summary,#stockSummary[open] summary {
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:3px;
+    padding:6px 0;font-size:11px;text-align:center
+  }
+  body.registry .wrap #summary {grid-template-columns:1fr 1.4fr 1fr 1fr}
+  #stockSummary[open] summary {grid-template-columns:repeat(4,minmax(0,1fr)) auto}
+  #stockSummary[open] summary::after {grid-column:5;grid-row:1}
+  #stockSummary:not([open]) summary {min-height:38px}
+  #summary span,#stockSummary span {overflow-wrap:anywhere;color:var(--text-secondary)}
+  #summary span b,#stockSummary span b {display:block;margin:2px 0 0}
+  #summary #totalBought {color:var(--success)}
+  .wrap .foldable .mobile-filters {
+    display:flex;grid-column:2;min-height:42px;padding:6px;font-size:13px;
+    align-items:center;justify-content:center
+  }
+  .wrap .foldable.expanded .mobile-filters {background:var(--accent-glow);color:var(--accent)}
+  .wrap .foldable:not(.expanded)>select {display:none}
+  .wrap :is(.reg-tools,.akb-tools).foldable {gap:6px}
+  .wrap .foldable .search {grid-column:1;min-width:0;width:100%;height:42px;padding-inline:10px}
+  .wrap .foldable:not(.expanded) {grid-template-columns:minmax(0,1fr) auto}
+  .wrap .foldable>select {width:100%;min-height:42px}
+  .wrap .reg-tools .filter-tabs {gap:2px;padding:2px}
+  .wrap .reg-tools .filter-btn {padding-inline:3px;white-space:nowrap;flex:auto}
+  #akbStats {padding:3px 0}
+  #akbStats button {padding:6px 9px;min-height:40px}
+  #akbTable tr {padding:6px;row-gap:0}
+  #akbTable td.updated {font-size:11px}
+  #akbTable .note input {width:100%;padding:6px 8px;background:var(--surface-1)}
+  #akbTable .category {overflow-wrap:anywhere}
+
+  /* Остатки обоих складов. История сохраняет отдельный ряд для раздела. */
+  .stock-page .stock-bar:has(#stockTools) {
+    display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px;position:relative
+  }
+  .stock-bar:has(#stockTools) .stock-tabs {grid-column:1/-1}
+  .stock-bar:has(#stockTools) #stockSearch {display:contents}
+  .stock-bar:has(#stockTools) #stockSearch>.select {
+    grid-column:1;grid-row:2;min-width:0;font-size:12px;padding-inline:7px 21px;background-position:right 6px center
+  }
+  .stock-bar #stockTools {grid-column:2;grid-row:2;gap:5px;width:auto;grid-template-columns:auto auto}
+  .stock-bar #stockTools details {position:static}
+  .stock-bar #stockTools details>div {left:auto;right:0;width:min(290px,100%);max-height:42dvh}
+  .stock-bar #stockTools #copyRows:enabled {grid-column:1/-1}
+  .stock-bar #stockSearch .stock-query {min-width:0;width:100%}
+  .stock-bar:has(#stockTools) #stockSearch .stock-query {grid-row:3;grid-column:1/-1;padding-right:70px}
+  .stock-bar:has(#stockTools) #stockSearch>button {grid-row:3;grid-column:2;justify-self:end;width:64px;z-index:1}
+  .stock-bar:has(#stockTools) #stockSearch>a {grid-column:1/-1;text-align:center}
+  .stock-bar #stock-q {padding-inline:9px}
+  .stock-page #activeCountBanner {overflow-wrap:anywhere;padding:7px 9px}
+  #stockTable input[type=checkbox] {width:19px;height:19px}
+  #stockTable .stock-name {align-items:center}
+  #stockTable .show-card {min-height:32px}
+  .documents .wrap #docGroup {font-size:12px;line-height:1.2}
+  .documents .wrap #sheetBar,.documents .wrap #folderBar {margin:5px 0;overscroll-behavior-x:contain}
+  .documents .wrap .doc-tools {gap:6px}
+}
+@media screen and (max-width:1099px) and (max-height:500px) {
+  #drawer .drawer-head,#drawer .drawer-foot {padding:8px 12px}
+  #drawer .drawer-foot {display:flex;align-items:center;gap:8px}
+  #drawer .drawer-user-name {margin:0;min-width:0}
+  #drawer .logout {width:auto;margin-left:auto}
+}
+
+/* История движений без горизонтальной прокрутки. */
+@media screen and (max-width:760px) {
+  body.stock-page .wrap .table-wrap:has(#moveHistory) {max-height:none;overflow:visible}
+  #moveHistory,#moveHistory tbody,#moveHistory tr,#moveHistory td {
+    display:block;min-width:0;width:100%;overflow-wrap:anywhere;white-space:normal!important
+  }
+  #moveHistory thead,#moveHistory td.no-value {display:none}
+  #moveHistory tr {border-bottom:1px solid var(--border-color)}
+  #moveHistory tr:not(.issue-row):has(.tabular) {
+    display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:6px;padding:10px
+  }
+  #moveHistory td:not(.empty) {padding:0;border:0}
+  #moveHistory td:first-child:not([colspan]) {grid-column:1/-1;grid-row:3}
+  #moveHistory td:nth-child(2) {grid-column:1;grid-row:1}
+  #moveHistory td:nth-child(3) {grid-column:1/-1;grid-row:2;font-size:15px}
+  #moveHistory td.tabular {grid-column:2;grid-row:1;font-weight:700}
+  #moveHistory td:nth-child(9) {grid-column:3;grid-row:1}
+  #moveHistory td[data-label] {grid-column:1/-1}
+  #moveHistory td[data-label]::before {content:attr(data-label) " · ";color:var(--text-muted)}
+}

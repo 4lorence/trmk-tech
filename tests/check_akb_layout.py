@@ -75,6 +75,7 @@ def run():
         assert page.input_value("#akbSort") == "group"
         page.fill("#searchField", 'тест "а"')
         assert page.locator("#akbTable tbody tr:visible").count() == 1
+        page.click(".mobile-filters")
         page.select_option("#akbCategory", "not_bg")
         page.select_option("#akbChem", "LiPO")
         field = row.locator("input[name=quantity]")

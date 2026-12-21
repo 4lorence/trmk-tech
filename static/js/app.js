@@ -300,3 +300,36 @@ document.addEventListener('DOMContentLoaded', () => {
   document.addEventListener('visibilitychange', checkServer);
   setInterval(checkServer, 60000);
 });
+
+// DOM фильтров остаётся общим для телефона и компьютера.
+document.addEventListener('DOMContentLoaded', () => {
+  const menu = document.querySelector('.wrap > .header .burger');
+  if (menu) {
+    menu.setAttribute('aria-label', 'Открыть меню');
+    menu.setAttribute('aria-controls', 'drawer');
+    menu.setAttribute('aria-expanded', 'false');
+  }
+  const tools = document.querySelector('.akb-tools, .reg-tools');
+  if (!tools) return;
+  const filters = [...tools.querySelectorAll(':scope > select')];
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-ghost mobile-filters';
+  button.setAttribute('aria-controls', filters.map(el => el.id).join(' '));
+  const refresh = () => {
+    const active = filters.filter(el => el.value);
+    button.textContent = 'Фильтры' + (active.length ? ' · ' + active.length : '');
+    button.setAttribute('aria-expanded', String(tools.classList.contains('expanded')));
+  };
+  button.onclick = () => {
+    tools.classList.toggle('expanded');
+    refresh();
+  };
+  tools.querySelector('.search').after(button);
+  tools.classList.add('foldable');
+  tools.addEventListener('change', refresh);
+  // Сброс и категории АКБ меняют значения программно.
+  tools.closest('.wrap').addEventListener('click', refresh);
+  window.addEventListener('pageshow', refresh);
+  refresh();
+});

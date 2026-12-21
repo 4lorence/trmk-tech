@@ -24,7 +24,7 @@ def render_rows(batteries, can_edit, can_delete):
             cap_html = f'<input aria-label="Ёмкость, мАч" type="number" min="1" name="capacity" value="{cap}">'
             qty_html = f'<input aria-label="Количество, шт." type="number" min="0" name="quantity" value="{qty}">'
             chem_html = f'<select aria-label="Химия" name="chemistry">{choices}</select>'
-            note_html = f'<input aria-label="Примечание" name="note" maxlength="200" value="{_esc(note)}" placeholder="—">'
+            note_html = f'<input aria-label="Примечание" name="note" maxlength="200" value="{_esc(note)}" placeholder="Примечание">'
         delete = '<button class="row-del" title="Удалить АКБ" aria-label="Удалить АКБ">✕</button>' if can_delete else ""
         rows.append(f"""
         <tr id="bat-{ref}" data-id="{ref}" data-group="{_esc(group)}" data-chemistry="{_esc(chem)}"
@@ -132,7 +132,7 @@ __DRAWER_CSS__
       </div>
       <div class="modal-field">
         <label>Примечание</label>
-        <input type="text" id="newNote" class="input" maxlength="200" placeholder="—">
+        <input type="text" id="newNote" class="input" maxlength="200" placeholder="Примечание">
       </div>
       <div class="modal-btns">
         <button type="button" class="btn btn-ghost" onclick="closeAddBatModal()">Отмена</button>
