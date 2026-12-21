@@ -1,5 +1,8 @@
 """Вход / выход."""
 import sqlite3
+import time
+from maintenance import audit
+from security import session_key
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
@@ -42,6 +45,12 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     if not user or not user["password_hash"] or not pwd_context.verify(safe_password, user["password_hash"]):
         return RedirectResponse(url="/login?error=Неверный+логин+или+пароль", status_code=303)
         
+    db.execute("BEGIN IMMEDIATE")
+    if not db.execute("""SELECT 1 FROM users u LEFT JOIN admin_profiles p ON p.uid=u.id
+            WHERE u.id=? AND username=? AND password_hash=? AND COALESCE(p.blocked,0)<=?""",
+            (user["id"], user["username"], user["password_hash"], time.time())).fetchone():
+        return RedirectResponse("/login?error=1", status_code=303)
+    token = make_session(user["id"], request, db)
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     ip = request.client.host if request and request.client else "неизвестен"
     db.execute(
@@ -52,12 +61,17 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     db.commit()
 
     resp = RedirectResponse(url=landing_page(dict(user)), status_code=303)
-    resp.set_cookie("session", make_session(user["id"]), max_age=86400 * 30, httponly=True, samesite="lax")
+    resp.set_cookie("session", token, max_age=86400 * 30, httponly=True, samesite="lax")
     return resp
 
 
 @router.get("/logout")
-def logout():
+def logout(request: Request, db=Depends(get_db)):
+    user = get_session_user(request, db)
+    if user:
+        with db:
+            db.execute("DELETE FROM admin_sessions WHERE token=?", (session_key(request),))
+            audit(db, user, "Выход из системы", user["id"], "user_session", "logout")
     resp = RedirectResponse(url="/login", status_code=303)
     resp.delete_cookie("session")
     return resp

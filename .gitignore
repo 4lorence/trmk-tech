@@ -17,3 +17,4 @@ __pycache__/
 logs/
 static/uploads/
 model_files/
+backups/

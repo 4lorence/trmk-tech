@@ -1,4 +1,5 @@
 """Инициализация БД и фабрика подключений."""
+import maintenance
 import re
 import sqlite3
 import os
@@ -299,11 +300,18 @@ def init_db() -> None:
 
         migrate_kiosk_issues(c)
 
-        admin_hash = pwd_context.hash(ADMIN_PASSWORD)
+        c.execute("""CREATE TABLE IF NOT EXISTS admin_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS admin_sessions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, token TEXT UNIQUE, uid INTEGER NOT NULL,
+            started INTEGER, seen INTEGER, ip TEXT, browser TEXT)""")
+        c.execute("""CREATE TABLE IF NOT EXISTS admin_profiles(
+            uid INTEGER PRIMARY KEY, blocked INTEGER DEFAULT 0, last_seen INTEGER DEFAULT 0,
+            hide_kiosk INTEGER DEFAULT 0, hide_registry INTEGER DEFAULT 0,
+            show_tasks INTEGER DEFAULT 1, avatar BLOB)""")
+        maintenance.meta(conn, "version", maintenance.VERSION)
         row = c.execute("SELECT id FROM users WHERE username = 'admin'").fetchone()
-        if row:
-            c.execute("UPDATE users SET password_hash = ?, role = 'admin' WHERE username = 'admin'", (admin_hash,))
-        else:
+        if not row:
+            admin_hash = pwd_context.hash(ADMIN_PASSWORD)
             c.execute("INSERT INTO users (username, password_hash, role) VALUES ('admin', ?, 'admin')", (admin_hash,))
 
         if c.execute("SELECT COUNT(*) FROM batteries").fetchone()[0] == 0:
@@ -342,4 +350,5 @@ def get_db():
     finally:
         conn.close()
 
+maintenance.prepare()
 init_db()

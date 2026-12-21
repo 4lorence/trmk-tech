@@ -46,7 +46,7 @@ def _render_user_row(u) -> str:
             checks_html += f'<label class="perm-check"><input type="checkbox" data-perm="{key}" {checked} onchange="togglePerm({uid},this)"> {label}</label>'
         checks_html += '</div></div>'
     
-    safe_js_name = name.replace("\\", "\\\\").replace("'", "\\'")
+    safe_js_name = _esc(json.dumps(u['username']))
     
     return f"""
     <details class="user-item" data-uid="{uid}">
@@ -57,14 +57,14 @@ def _render_user_row(u) -> str:
           {login_badge}
         </div>
         <div class="user-actions">
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, '{safe_js_name}')" title="Пароль">🔑</button>
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, '{safe_js_name}')" title="Удалить" style="color:var(--danger)">✕</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" title="Пароль">🔑</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" title="Удалить" style="color:var(--danger)">✕</button>
         </div>
       </summary>
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
-ENTITY_LABELS = {"user": "Пользователь", "model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
+ENTITY_LABELS = {"document":"Документы", "task":"Задача", "info":"База знаний", "administration":"Управление", "user": "Пользователь", "model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
     "download": ("Скачивание", "chip-low"),
     "view": ("Просмотр", "chip-low"),
@@ -72,6 +72,7 @@ ACTION_LABELS = {
     "create": ("Добавление", "chip-low"),
     "delete": ("Удаление", "chip-crit"),
     "restore": ("Восстановление", "chip-low"),
+    "logout": ("Выход","chip-low"),
     "login": ("Вход", "chip-high")
 }
 
@@ -266,42 +267,25 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style></head>
-<body>
+</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js"></script></head>
+<body class="admin3" data-more="__MORE__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="glass header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
-    <div class="logo">⚙️</div>
+    <div class="logo">3.0</div>
     <div>
-      <h1>Админ-панель</h1>
-      <div class="status"><span class="dot" style="background:var(--warning)"></span><span>Режим администратора</span></div>
+      <h1>Администрирование</h1>
+      <div class="status"><span class="dot" style="background:var(--warning)"></span><span><span id="summary">Управление сайтом</span></span></div>
     </div>
   </div>
 
-  <div class="tabs">
-    <button class="tab-btn __TAB_USERS__" onclick="switchTab('users')">👥 Пользователи</button>
-    <button class="tab-btn __TAB_HISTORY__" onclick="switchTab('history')">🕒 История</button>
-    <button class="tab-btn __TAB_VISITS__" onclick="switchTab('visits')">📍 Посещения</button>
-  </div>
-
+  <nav class="tabs" aria-label="Администрирование"></nav>
+  <div id="alerts" hidden></div>
+  <div id="adminPage" hidden></div>
   <div id="tab-users" class="tab-content __CONTENT_USERS__">
     <div class="panel">
-      <h2>Резервное копирование</h2>
-      <div style="display: flex; gap: 12px; flex-wrap: wrap;">
-        <a href="/api/admin/backup/code" class="btn-download">
-          📦 Скачать сайт (Архив)
-        </a>
-        <a href="/api/admin/backup/db" class="btn-download">
-          🗄️ Скачать базу данных
-        </a>
-      </div>
-      <p style="font-size: 11px; color: var(--text-muted); margin-top: 12px;">
-        Архив содержит весь код проекта, шаблоны и загруженные файлы (кроме базы данных и системных папок).
-      </p>
-    </div>
-
-    <div class="panel">
+      <input id="findUser" class="input" type="search" placeholder="Найти пользователя" aria-label="Найти пользователя">
       <h2>Учетные записи (__USERS_COUNT__)</h2>
       <details class="add-user-box">
         <summary class="add-user-summary">Добавить пользователя</summary>
@@ -399,22 +383,6 @@ __DRAWER_HTML__
 <script>
 let currentAuditFilter = 'all';
 
-function switchTab(tab) {
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
-  document.querySelectorAll('.tab-content').forEach(c => c.classList.remove('active'));
-  if (tab === 'users') {
-    document.querySelector('.tab-btn:nth-child(1)').classList.add('active');
-    document.getElementById('tab-users').classList.add('active');
-  } else if (tab === 'history') {
-    document.querySelector('.tab-btn:nth-child(2)').classList.add('active');
-    document.getElementById('tab-history').classList.add('active');
-  } else {
-    document.querySelector('.tab-btn:nth-child(3)').classList.add('active');
-    document.getElementById('tab-visits').classList.add('active');
-  }
-  history.replaceState(null, '', '?tab=' + tab);
-}
-
 let rollbackLogId = null;
 function rollbackAudit(id) { rollbackLogId = id; document.getElementById('rollbackModal').classList.add('show'); }
 function closeRollbackModal() { document.getElementById('rollbackModal').classList.remove('show'); rollbackLogId = null; }
@@ -482,7 +450,7 @@ async function togglePerm(uid,changed) {
 }
 async function deleteUser(uid, name) {
   if (!confirm(`Удалить пользователя "${name}"?`)) return;
-  try { const r = await fetch(`/api/admin/users/${uid}`, {method: 'DELETE'}); if (!r.ok) { toast('Ошибка', 'error'); return; } toast('Удалено', 'success'); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
+  try { const r = await fetch(`/api/admin/users/${uid}`, {method: 'DELETE'}); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast('Удалено', 'success'); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
 }
 let pwdUserId = null;
 function openPwdModal(uid, name) { pwdUserId = uid; document.getElementById('pwdName').textContent = name; document.getElementById('pwdInput').value = ''; document.getElementById('pwdConfirm').value = ''; document.getElementById('pwdModal').classList.add('show'); }
@@ -491,14 +459,14 @@ async function savePwd() {
   const pwd = document.getElementById('pwdInput').value; const conf = document.getElementById('pwdConfirm').value;
   if (pwd !== conf) { toast('Пароли не совпадают', 'error'); return; }
   if (pwd && pwd.length < 4) { toast('Минимум 4 символа', 'error'); return; }
-  try { const r = await fetch(`/api/admin/users/${pwdUserId}/password`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pwd}) }); if (!r.ok) { toast('Ошибка', 'error'); return; } toast(pwd ? 'Пароль установлен' : 'Вход отключён', 'success'); closePwdModal(); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
+  try { const r = await fetch(`/api/admin/users/${pwdUserId}/password`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pwd}) }); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast(pwd ? 'Пароль установлен' : 'Вход отключён', 'success'); closePwdModal(); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
 }
 
 // Умный поиск и фильтры для истории
 function applyAuditFilters() {
   const q = document.getElementById('auditSearch').value.toLowerCase().trim();
   
-  document.querySelectorAll('#auditBody tr').forEach(tr => {
+  document.querySelectorAll('#auditBody tr,#auditCards .audit-card').forEach(tr => {
     const action = tr.dataset.action;
     const text = tr.textContent.toLowerCase();
     const matchAction = (currentAuditFilter === 'all' || action === currentAuditFilter);
@@ -519,7 +487,7 @@ document.getElementById('auditSearch').addEventListener('input', applyAuditFilte
 // Поиск в посещениях (простой)
 document.getElementById('visitSearch').addEventListener('input', (e) => {
   const q = e.target.value.toLowerCase().trim();
-  document.querySelectorAll('#visitBody tr').forEach(tr => {
+  document.querySelectorAll('#visitBody tr,#visitCards .audit-card').forEach(tr => {
     tr.style.display = tr.textContent.toLowerCase().includes(q) ? '' : 'none';
   });
 });
@@ -554,7 +522,7 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
                 rollback_btn = f'<button class="btn btn-ghost btn-sm" onclick="rollbackAudit({r["id"]})" style="margin-top:6px">↺ Откатить</button>'
                 
             audit_cards += f"""
-            <div class="audit-card">
+            <div class="audit-card" data-action="{r.get('action','')}">
               <div class="audit-card-head">
                 <span class="audit-card-who">{_esc(r.get("user_name") or "—")}</span>
                 <span class="chip {act_cls}">{act_label}</span>
@@ -585,7 +553,7 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
             elif path == "/search": display_path = "Поиск"
 
             visit_cards += f"""
-            <div class="audit-card">
+            <div class="audit-card" data-action="{r.get('action','')}">
               <div class="audit-card-head">
                 <span class="audit-card-who">{uname}</span>
                 <span style="font-family:var(--font-mono);font-size:11px;color:var(--text-muted)">{ip}</span>

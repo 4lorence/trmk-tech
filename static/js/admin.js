@@ -1,0 +1,298 @@
+(() => {
+  const $ = (s, root=document) => root.querySelector(s);
+  const el = (tag, cls='', text='') => {
+    const n=document.createElement(tag);
+    n.className=cls;
+    n.textContent=text;
+    return n;
+  };
+  const button = (text, fn, primary=false) => {
+    const n=el('button',primary?'aBtn primary':'aBtn',text);
+    n.type='button';
+    n.onclick=async e=>{
+      e.preventDefault();
+      n.disabled=true;
+      try { await fn(); } catch(err) { alert(err.message); }
+      finally { n.disabled=false; }
+    };
+    return n;
+  };
+  const link=(text,url)=>{
+    const a=el('a','aBtn',text);
+    a.href=url;
+    return a;
+  };
+  const hint=text=>el('p','muted',text);
+  const line=(...children)=>{
+    const n=el('div','aLine');
+    n.append(...children);
+    return n;
+  };
+  const when=t=>t?new Date(t*1000).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'}):'—';
+  const size=n=>n==null?'—':n>=1073741824?(n/1073741824).toFixed(1)+' ГБ':(n/1048576).toFixed(2)+' МБ';
+  const api=async(path,method='GET',body)=>{
+    const props={method};
+    if(body instanceof FormData) props.body=body;
+    else if(body) {
+      props.headers={'Content-Type':'application/json'};
+      props.body=JSON.stringify(body);
+    }
+    const r=await fetch('/api/admin/'+path,props);
+    if(r.status===401) location.assign('/login');
+    const data=await r.json();
+    if(!r.ok) throw Error(typeof data.detail==='string'?data.detail:'Проверьте введённые данные');
+    return data;
+  };
+  const page=$('#adminPage');
+  const panel=(title,...nodes)=>{
+    const p=el('section','panel aPanel');
+    p.append(el('h2','',title),...nodes);
+    page.append(p);
+    return p;
+  };
+  const tabs={users:'Пользователи',roles:'Роли',sessions:'Сессии',history:'Журнал',visits:'Посещения',backups:'Копии',server:'Сервер',settings:'Настройки',updates:'Обновления'};
+  const params=new URLSearchParams(location.search);
+  const tab=Object.hasOwn(tabs,params.get('tab'))?params.get('tab'):'users';
+  for(const [key,name] of Object.entries(tabs)){
+    const a=link(name,'?tab='+key);
+    a.className='tab-btn'+(key===tab?' active':'');
+    if(key===tab)a.setAttribute('aria-current','page');
+    $('.tabs').append(a);
+  }
+  if(['history','visits'].includes(tab)){
+    const form=el('form','aLine');
+    const input=el('input','input'), day=el('input','input');
+    day.type='date'; day.name='day'; day.value=params.get('day')||'';
+    input.name='query'; input.value=params.get('query')||'';
+    input.placeholder='Поиск за всё время';
+    const key=el('input'); key.type='hidden'; key.name='tab'; key.value=tab;
+    const index=Math.max(1,Number(params.get('page'))||1);
+    const url=i=>{const p=new URLSearchParams(params); p.set('page',i); return '?'+p;};
+    form.append(key,input,day,el('button','aBtn primary','Найти'),link('Сбросить','?tab='+tab));
+    if(index>1)form.append(link('← Назад',url(index-1)));
+    form.append(hint('Стр. '+index));
+    if(document.body.dataset.more==='1')form.append(link('Далее →',url(index+1)));
+    $('#tab-'+tab).prepend(form);
+    $('.audit-search input',$('#tab-'+tab)).placeholder='Фильтр на этой странице';
+  } else if(tab!=='users') page.hidden=false;
+  const roles={
+    'Администратор':[],
+    'Руководитель':['menu.dashboard','menu.registry','menu.warehouse','menu.tech_warehouse','warehouse.reports','tech_warehouse.reports','menu.akb','menu.tasks','tasks.assign','menu.info','info.view','menu.documents','docs.view','menu.models'],
+    'Кладовщик':['menu.dashboard','menu.warehouse','warehouse.create','warehouse.edit','warehouse.inventory','warehouse.reports','menu.tasks'],
+    'Специалист по закупкам':['menu.dashboard','menu.registry','items.edit','menu.tasks'],
+    'Сотрудник':['menu.dashboard','menu.tasks','menu.info','info.view','info.comment'],
+    'Наблюдатель':['menu.dashboard','menu.info','info.view'],
+    'Киоск':['kiosk']
+  };
+  const presets=()=>{
+    const s=el('select','input');
+    s.add(new Option('Сохранить индивидуальные права',''));
+    for(const k of Object.keys(roles))s.add(new Option(k,k));
+    return s;
+  };
+  function profile(u,me){
+    const path='users/'+u.id+'/';
+    const modal=el('dialog','aPanel');
+    document.body.append(modal);
+    modal.onclose=()=>modal.remove();
+    const name=el('input','input');
+    name.value=u.username; name.maxLength=80;
+    const fixed=u.username==='admin'||u.id===me;
+    name.disabled=u.username==='admin';
+    const role=el('select','input');
+    role.add(new Option('Пользователь','user'));
+    role.add(new Option('Администратор','admin'));
+    role.value=u.role; role.disabled=fixed;
+    const preset=presets();
+    preset.disabled=fixed;
+    const boxes={};
+    const lists=line();
+    for(const [k,title] of Object.entries({kiosk:'Киоск',registry:'Закупки',tasks:'Задачи'})){
+      const input=el('input'); input.type='checkbox';
+      input.checked=k==='tasks'?!!u.show_tasks:u.role==='admin'?
+        $('.admin-row[data-uid="'+u.id+'"] [data-list="'+k+'"]').checked:!u['hide_'+k];
+      boxes[k]=input;
+      const label=el('label'); label.append(input,' '+title);
+      lists.append(label);
+    }
+    const preview=hint('Шаблон заменит права только после сохранения. Отдельные права доступны в строке пользователя.');
+    preset.onchange=()=>{
+      role.value=preset.value?(preset.value==='Администратор'?'admin':'user'):u.role;
+      role.disabled=fixed||!!preset.value;
+      preview.textContent=preset.value==='Администратор'?'Полный доступ ко всем разделам управления':
+        (roles[preset.value]||[]).map(k=>labels[k]).join(' · ')||'Текущие права сохранятся';
+    };
+    const save=button('Сохранить',async()=>{
+      if(role.value!==u.role&&!confirm('Изменить роль на «'+role.selectedOptions[0].text+'»?'))return;
+      if(preset.value&&role.value==='user'&&!confirm('Заменить индивидуальные права выбранным шаблоном?'))return;
+      await api(path+'profile','PATCH',{username:name.value,role:role.value,
+        permissions:preset.value&&role.value==='user'?roles[preset.value]:null,
+        kiosk:boxes.kiosk.checked,registry:boxes.registry.checked,tasks:boxes.tasks.checked});
+      location.reload();
+    },true);
+    const photo=el('input'); photo.type='file'; photo.accept='image/jpeg,image/png,image/webp';
+    const upload=button('Загрузить фото',async()=>{
+      if(!photo.files.length)throw Error('Выберите файл до 4 МБ');
+      const data=new FormData(); data.append('photo',photo.files[0]);
+      await api(path+'avatar','POST',data);
+      location.reload();
+    });
+    const access=async action=>{
+      if(!confirm('Завершить все сеансы пользователя и применить действие?'))return;
+      await api(path+'access?action='+action,'POST');
+      location.reload();
+    };
+    const actions=line(button('Выйти на всех устройствах',()=>access('logout')),button('Пароль',()=>{
+      modal.close(); openPwdModal(u.id,u.username);
+    }));
+    if(!fixed){
+      if(u.blocked>Date.now()/1000) actions.append(button('Разблокировать',()=>access('unblock')));
+      else {
+        const duration=el('select','input');
+        for(const [k,title] of Object.entries({hour:'На час',day:'На сутки',week:'На неделю',block:'До разблокировки'}))
+          duration.add(new Option(title,k));
+        actions.append(duration,button('Заблокировать',()=>access(duration.value)));
+      }
+    }
+    modal.append(line(el('h2','','Профиль'),button('Закрыть',()=>modal.close())),
+      hint('Имя для входа'),name,line(role,preset),preview,el('b','','Показывать в списках'),lists,save,
+      el('hr'),hint('Фото профиля · JPG, PNG или WebP'),line(photo,upload),el('hr'),actions);
+    modal.showModal();
+  }
+  let labels;
+  function users(data){
+    const form=$('form.user-form');
+    const preset=presets();
+    preset.options[0].text='Выбрать шаблон прав';
+    preset.onchange=()=>{
+      const k=preset.value;
+      if(!k)return;
+      $('[name=role]',form).value=k==='Администратор'?'admin':'user';
+      form.querySelectorAll('[name=perm]').forEach(n=>n.checked=roles[k].includes(n.value));
+      applyKioskMode(form);
+    };
+    form.prepend(preset);
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const submit=$('[type=submit]',form);
+      if(submit.disabled)return;
+      submit.disabled=true;
+      try{
+        const r=await fetch(form.action,{method:'POST',body:new FormData(form)});
+        if(!r.ok)throw Error((await r.json()).detail||'Не удалось создать пользователя');
+        location.reload();
+      }catch(err){alert(err.message);}
+      finally{submit.disabled=false;}
+    };
+    const query=$('#findUser');
+    query.oninput=()=>document.querySelectorAll('.user-item').forEach(n=>{
+      n.hidden=!$('.user-name',n).textContent.toLowerCase().includes(query.value.toLowerCase().trim());
+    });
+    for(const u of data.users){
+      const row=$('.user-item[data-uid="'+u.id+'"]');
+      if(!row)continue;
+      const info=$('.user-info',row);
+      const photo=el(u.photo?'img':'span','portrait',u.photo?'':u.username[0].toUpperCase());
+      if(u.photo)photo.src='/api/admin/users/'+u.id+'/avatar';
+      info.prepend(photo);
+      info.append(hint(u.blocked>Date.now()/1000?'Заблокирован до '+when(u.blocked):'Активность · '+when(u.last_seen)));
+      ($('.user-actions',row)||$('.user-row',row)).prepend(button('Профиль',()=>profile(u,data.me)));
+    }
+  }
+  function sessions(data){
+    const p=panel('Активные сессии · '+data.sessions.length,hint('Время последнего обращения обновляется раз в минуту. IP может принадлежать прокси.'),button('Обновить',()=>location.reload()));
+    for(const s of data.sessions){
+      const box=el('div','aRecord');
+      box.append(el('b','',s.username+(s.current?' · это устройство':'')),hint(s.browser+' · '+s.ip),
+        hint('Вход '+when(s.started)+' · Активность '+when(s.seen)));
+      p.append(line(box,button('Завершить',async()=>{
+        if(!confirm('Завершить сессию '+s.username+'?'))return;
+        await api('sessions/'+s.id,'DELETE'); location.reload();
+      })));
+    }
+  }
+  function settings(cfg){
+    const p=panel('Настройки сайта',hint('Используется местное время сервера. Минимум три последние ежедневные копии сохраняются всегда.'));
+    const form=el('form','aGrid');
+    for(const [key,title,lo,hi] of [
+      ['daily','Ежедневное копирование'],['hour','Час запуска',0,23],['retention','Хранить ежедневные копии, дней',1,365],
+      ['disk','Предупреждать при свободном месте ниже, %',1,90],['temperature','Порог температуры, °C',40,100],
+      ['idle','Выход при бездействии, мин. (0 отключает)',0,43200]]){
+      const label=el('label','aRecord',title), n=el('input','input');
+      n.name=key;
+      if(key==='daily'){n.type='checkbox'; n.checked=cfg[key]; n.className='';}
+      else {n.type='number'; n.required=true; n.min=lo; n.max=hi; n.value=cfg[key];}
+      label.append(n); form.append(label);
+    }
+    form.append(el('button','aBtn primary','Сохранить настройки'));
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const body={};
+      for(const k of Object.keys(cfg))body[k]=k==='daily'?form.elements[k].checked:Number(form.elements[k].value);
+      try{await api('settings','PUT',body); toast('Настройки сохранены','success');}catch(err){alert(err.message);}
+    };
+    p.append(form);
+  }
+  function backups(d,cfg){
+    const p=panel('Резервные копии',hint((cfg.daily?'Ежедневно с '+cfg.hour+':00 · '+cfg.retention+' дн.':'Автокопирование отключено')+
+      (d.external?' · внешний диск настроен':' · локально на сервере')),
+      hint('Полный архив включает базу, черновики обоих складов, настройки сайта и вложения. Периодически скачивайте его на другое устройство.'),
+      line(button('Создать полную копию',async()=>{await api('backups','POST'); location.reload();},true),
+        link('Только база','/api/admin/backup/db'),link('Код и файлы','/api/admin/backup/code'),link('Расписание','?tab=settings')));
+    if(d.pending)p.append(button('Отменить восстановление',async()=>{
+      await api('backups/cancel','POST',{name:d.pending,external:false}); location.reload();
+    }));
+    for(const b of d.backups){
+      const type={manual:'Ручная',daily:'Ежедневная',upgrade:'До обновления',safety:'До восстановления'}[b.name.split('-')[0]];
+      const box=el('div','aRecord');
+      box.append(el('b','',when(b.time)+' · '+type),hint((b.external?'Внешний диск':'Сервер')+' · '+size(b.size)+' · '+b.name));
+      const job={name:b.name,external:b.external};
+      const row=line(box,link('Скачать','/api/admin/backups/'+b.name+'?external='+b.external),
+        button('Проверить',async()=>alert((await api('backups/verify','POST',job)).message)));
+      if(!d.pending)row.append(button('Восстановить',async()=>{
+        const confirmation=prompt('При перезапуске службы данные обоих складов, пользователей и сайта будут заменены копией от '+when(b.time)+'. Более поздние изменения останутся в страховочной копии. Введите ВОССТАНОВИТЬ');
+        if(!confirmation)return;
+        await api('backups/restore','POST',{...job,confirmation}); location.reload();
+      }));
+      p.append(row);
+    }
+  }
+  function server(d,version){
+    const s=d.stats;
+    const grid=el('div','aGrid');
+    for(const [k,v] of Object.entries({'Процессор':s.cpu==null?'—':s.cpu+' %','Температура':s.temp==null?'—':s.temp+' °C',
+       'Оперативная память':size(s.used)+' / '+size(s.memory),'Свободно на диске':size(s.free)+' / '+size(s.total),
+       'База данных':size(s.database),'Загруженные файлы':size(s.files),
+       'Время работы':s.uptime==null?'—':Math.floor(s.uptime/86400)+' д. '+Math.floor(s.uptime%86400/3600)+' ч. '+Math.floor(s.uptime%3600/60)+' мин.',
+       'Последняя копия':when(d.backups[0]?.time),'Версия':version})){
+      const box=el('div','aRecord'); box.append(hint(k),el('strong','',v)); grid.append(box);
+    }
+    panel('Сервер · '+(d.warnings.length?'требует внимания':'работает'),grid,button('Обновить показатели',()=>location.reload()));
+  }
+  async function start(){
+    const data=await api('overview');
+    labels=data.labels;
+    $('#summary').textContent='Пользователи '+data.users.length+' · Сессии '+data.sessions.length+' · '+data.version;
+    if(tab==='users')users(data);
+    if(tab==='sessions')sessions(data);
+    if(tab==='settings')settings(data.settings);
+    if(tab==='roles'){
+      const grid=el('div','aGrid');
+      panel('Шаблоны прав',hint('Выберите шаблон в профиле или при создании. Кладовщику ТЭЧ выдайте отдельные права на Склад ТЭЧ.'),grid,link('К пользователям','?tab=users'));
+      for(const [title,keys] of Object.entries(roles)){
+        const box=el('div','aRecord');
+        box.append(el('b','',title),hint(keys.map(k=>labels[k]).join(' · ')||'Полный доступ к управлению сайтом'));
+        grid.append(box);
+      }
+    }
+    const d=await api('status');
+    if(d.warnings.length){
+      const alerts=$('#alerts'); alerts.hidden=false;
+      for(const w of d.warnings) alerts.append(el('div','',w));
+    }
+    if(tab==='backups')backups(d,data.settings);
+    if(tab==='server')server(d,data.version);
+    if(tab==='updates') panel('Версия · '+data.version,hint('История установленных изменений'),...d.changes.map(c=>el('div','aRecord',c)));
+  }
+  start().catch(e=>{const n=$('#alerts'); n.hidden=false; n.textContent=e.message;});
+})();

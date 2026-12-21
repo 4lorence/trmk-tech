@@ -2,6 +2,7 @@
 import io
 import re
 import sqlite3
+from security import record_change
 from datetime import datetime
 from typing import Optional
 from urllib.parse import urlparse
@@ -71,7 +72,7 @@ def check_customer(db, name):
 
 
 @router.post("/api/items")
-def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
+def add_item(item: ItemCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
     title = (item.title or "").strip()
     qty = (item.quantity or "").strip()
     author = (item.created_by or "").strip()
@@ -88,6 +89,7 @@ def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
         "VALUES (?, ?, ?, 'active', ?, ?, ?, ?)",
         (title, qty, item.urgency, author, now, comment, url),
     )
+    record_change(db, request, "item", "Создана заявка", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid}
 
@@ -130,6 +132,7 @@ def change_status(item_id: int, data: StatusUpdate, request: Request, db: sqlite
     if data.status not in ("active", "purchased", "archived"):
         raise HTTPException(status_code=400, detail="Некорректный статус")
     db.execute("UPDATE items SET status = ? WHERE id = ?", (data.status, item_id))
+    record_change(db, request, "item", "Изменён статус")
     db.commit()
     return {"status": "ok"}
 
@@ -138,6 +141,7 @@ def change_status(item_id: int, data: StatusUpdate, request: Request, db: sqlite
 def delete_item(item_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "items.delete")
     db.execute("UPDATE items SET is_deleted = 1 WHERE id = ?", (item_id,))
+    record_change(db, request, "item", "Удаление заявки", "delete")
     db.commit()
     return {"status": "deleted"}
 
@@ -146,6 +150,7 @@ def delete_item(item_id: int, request: Request, db: sqlite3.Connection = Depends
 def restore_item(item_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "items.delete")
     db.execute("UPDATE items SET is_deleted = 0 WHERE id = ?", (item_id,))
+    record_change(db, request, "item", "Восстановление заявки")
     db.commit()
     return {"status": "restored"}
 

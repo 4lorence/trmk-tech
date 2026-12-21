@@ -1,5 +1,6 @@
 """Раздел Задачи."""
 import sqlite3
+from security import record_change
 from datetime import datetime
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -34,8 +35,8 @@ def tasks_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     
     users_list = []
     if can_assign:
-        rows = db.execute("SELECT username FROM users ORDER BY username").fetchall()
-        users_list = [r["username"] for r in rows]
+        from security import staff_names
+        users_list = staff_names(db, "tasks")
 
     status_html = '<span class="dot admin"></span><span>Режим администратора</span>' if user["role"] == "admin" else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
 
@@ -125,6 +126,7 @@ def create_task(item: TaskCreate, request: Request, db: sqlite3.Connection = Dep
         INSERT INTO tasks (title, description, created_by, assigned_to, due_date, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
     """, (item.title.strip(), item.description.strip(), user["username"], assigned_to, item.due_date, now, now))
+    record_change(db, request, "task", "Создана задача", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid}
 
@@ -156,6 +158,7 @@ def update_task(task_id: int, item: TaskUpdate, request: Request, db: sqlite3.Co
     params.append(task_id)
 
     db.execute(f"UPDATE tasks SET {', '.join(updates)} WHERE id = ?", params)
+    record_change(db, request, "task", "Изменение задачи")
     db.commit()
     return {"status": "ok"}
 
@@ -172,5 +175,6 @@ def delete_task(task_id: int, request: Request, db: sqlite3.Connection = Depends
         raise HTTPException(status_code=403, detail="Нет прав на удаление")
 
     db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
+    record_change(db, request, "task", "Удаление задачи", "delete")
     db.commit()
     return {"status": "ok"}

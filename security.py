@@ -1,6 +1,7 @@
 """Сессии, хеширование паролей, проверка прав."""
-import hashlib
 import hmac
+import time
+from maintenance import settings
 import json
 import secrets
 import sqlite3
@@ -27,31 +28,54 @@ SESSION_SECRET = _load_or_create_secret()
 pwd_context = CryptContext(schemes=["bcrypt"], deprecated="auto")
 
 
-def make_session(user_id: int) -> str:
-    payload = str(user_id)
-    sig = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()[:16]
-    return f"{payload}.{sig}"
+def token_key(token):
+    return hmac.digest(SESSION_SECRET.encode(), token.encode(), "sha256").hex()
 
 
-def verify_session(token: str) -> Optional[int]:
-    if not token or "." not in token:
-        return None
-    payload, sig = token.rsplit(".", 1)
-    expected = hmac.new(SESSION_SECRET.encode(), payload.encode(), hashlib.sha256).hexdigest()[:16]
-    if not secrets.compare_digest(sig, expected):
-        return None
-    try:
-        return int(payload)
-    except ValueError:
-        return None
+def session_key(request):
+    return token_key(request.cookies.get("session", ""))
 
 
-def get_session_user(request: Request, db: sqlite3.Connection) -> Optional[dict]:
-    uid = verify_session(request.cookies.get("session") or "")
-    if uid is None:
+def make_session(user_id, request, db):
+    token = secrets.token_urlsafe(32)
+    now = int(time.time())
+    db.execute("DELETE FROM admin_sessions WHERE token=? OR started<=?",
+               (session_key(request), now - 30 * 86400))
+    db.execute("INSERT INTO admin_sessions(token,uid,started,seen,ip,browser) VALUES(?,?,?,?,?,?)",
+               (token_key(token), user_id, now, now,
+                request.client.host if request.client else "", request.headers.get("user-agent", "")[:240]))
+    db.execute("INSERT OR IGNORE INTO admin_profiles(uid) VALUES(?)", (user_id,))
+    db.execute("UPDATE admin_profiles SET last_seen=? WHERE uid=?", (now, user_id))
+    return token
+
+
+def expire(db, now):
+    idle = settings(db)["idle"]
+    db.execute("DELETE FROM admin_sessions WHERE started<=? OR (? > 0 AND seen<=?)",
+               (now - 30 * 86400, idle, now - idle * 60))
+
+
+def get_session_user(request: Request, db: sqlite3.Connection, touch=False) -> Optional[dict]:
+    if not request.cookies.get("session"):
         return None
-    row = db.execute("SELECT * FROM users WHERE id = ?", (uid,)).fetchone()
-    return dict(row) if row else None
+    now = int(time.time())
+    key = session_key(request)
+    row = db.execute("""SELECT u.*, s.seen, s.started, p.avatar IS NOT NULL AS has_avatar FROM admin_sessions s
+        JOIN users u ON u.id=s.uid LEFT JOIN admin_profiles p ON p.uid=u.id
+        WHERE s.token=? AND COALESCE(p.blocked,0)<=?""", (key, now)).fetchone()
+    if not row:
+        return None
+    idle = settings(db)["idle"]
+    if now - row["started"] >= 30 * 86400 or (idle and now - row["seen"] >= idle * 60):
+        if touch:
+            db.execute("DELETE FROM admin_sessions WHERE token=?", (key,))
+            db.commit()
+        return None
+    if touch and now - row["seen"] >= 60:
+        db.execute("UPDATE admin_sessions SET seen=? WHERE token=?", (now, key))
+        db.execute("UPDATE admin_profiles SET last_seen=? WHERE uid=?", (now, row["id"]))
+        db.commit()
+    return dict(row)
 
 
 def user_perms_set(user: Optional[dict]) -> set:
@@ -71,9 +95,13 @@ def is_kiosk(user):
 
 def staff_names(db, section):
     """Имена для новых операций. Учётные записи терминалов исключены."""
+    if section == "tasks":
+        rows = db.execute("""SELECT username, role, permissions FROM users u
+            LEFT JOIN admin_profiles p ON p.uid=u.id WHERE COALESCE(p.show_tasks,1)=1""")
+        return sorted((r["username"] for r in rows if not is_kiosk(dict(r))), key=str.casefold)
     flag = {"kiosk": "show_in_kiosk", "registry": "show_in_registry"}[section]
     rows = db.execute(f"""SELECT username, role, permissions FROM users
-                          WHERE role='user' OR (role='admin' AND {flag}=1)""")
+                          u LEFT JOIN admin_profiles p ON p.uid=u.id WHERE (role='user' AND COALESCE(p.hide_{section},0)=0) OR (role='admin' AND {flag}=1)""")
     return sorted((r["username"] for r in rows if not is_kiosk(dict(r))), key=str.casefold)
 
 
@@ -118,3 +146,14 @@ def require_perm(request: Request, db: sqlite3.Connection, perm: str) -> dict:
     if not user_can(user, perm):
         raise HTTPException(status_code=403, detail="Недостаточно прав")
     return user
+
+
+def record_change(db, request, section, label, action="update"):
+    """Keep the event in the same transaction as the change."""
+    from maintenance import audit
+    user = get_session_user(request, db)
+    if not user:
+        raise HTTPException(401, "Сеанс завершён")
+    ref = next((v for v in request.path_params.values() if isinstance(v, int)), 0)
+    context = " · ".join(str(v) for v in request.path_params.values())
+    audit(db, user, label + (" · " + context if context else ""), ref, section, action)
