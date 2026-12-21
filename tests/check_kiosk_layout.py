@@ -31,6 +31,8 @@ def run():
             page.set_viewport_size({"width": width, "height": height})
             page.goto("http://kiosk.test/kiosk")
             page.wait_for_selector(".item-row")
+            page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt'))")
+            assert page.is_visible("#installApp")
             submit = page.locator("#submitBtn")
             initial = submit.bounding_box()
             assert submit.is_disabled()

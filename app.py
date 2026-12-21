@@ -18,6 +18,7 @@ import database
 from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
+from routers.pwa import PUBLIC as PWA_ASSETS, router as pwa_router
 from routers.auth import router as auth_router
 from routers.dashboard import router as dashboard_router
 from routers.search import router as search_router
@@ -100,6 +101,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 os.makedirs("static/uploads", exist_ok=True)
 os.makedirs("static/uploads/documents", exist_ok=True)
 os.makedirs("static/uploads/info", exist_ok=True)
+app.include_router(pwa_router)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
 # ============================================================
@@ -170,6 +172,8 @@ SECTION_PATHS = {
 @app.middleware("http")
 async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
+    if request.method in ("GET", "HEAD") and request.url.path in PWA_ASSETS:
+        return await call_next(request)
     resource = path.startswith(("/api/", "/static/"))
     page = request.method == "GET" and not resource
     user = None

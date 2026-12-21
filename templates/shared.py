@@ -215,11 +215,57 @@ DRAWER_JS = ""
 
 MARK = '<svg width="36" height="36" viewBox="0 0 36 36" aria-hidden="true"><rect width="36" height="36" rx="10" fill="#42e5c4"/><path d="M7 9h24l-3 5H17l-7 13H5l7-13H5zM21 17h6l-6 10h-6z" fill="#102238"/></svg>'
 
-PWA_HEAD = """
-<link rel="manifest" href="/static/manifest.json">
+def install_head(kiosk=False):
+    manifest = 'kiosk.webmanifest' if kiosk else 'manifest.json'
+    app = 'kiosk' if kiosk else 'tech'
+    return f"""
+<link rel="manifest" href="/static/{manifest}?v=23">
+<link rel="icon" type="image/png" href="/pwa/{app}-192.png">
+<link rel="apple-touch-icon" href="/pwa/{app}-192.png">
+<meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-<link rel="apple-touch-icon" href="/static/icon.svg">
+""" + INSTALL_SCRIPT
+
+
+INSTALL_SCRIPT = """
+<script>
+(() => {
+  let promptEvent;
+  const button = () => document.getElementById('installApp');
+  const ready = () => {
+    if (button()) button().hidden = !promptEvent || matchMedia('(display-mode: standalone)').matches;
+  };
+  window.addEventListener('beforeinstallprompt', event => {
+    event.preventDefault();
+    promptEvent = event;
+    ready();
+  });
+  window.addEventListener('appinstalled', () => { promptEvent = null; ready(); });
+  document.addEventListener('DOMContentLoaded', () => {
+    ready();
+    button()?.addEventListener('click', async () => {
+      if (!promptEvent) return;
+      const event = promptEvent;
+      promptEvent = null;
+      ready();
+      try { await event.prompt(); }
+      catch { alert('Откройте меню Chrome и выберите установку приложения.'); }
+    });
+  });
+  if ('serviceWorker' in navigator) {
+    navigator.serviceWorker.register('/sw.js', {scope:'/'}).then(async () => {
+      const old = await navigator.serviceWorker.getRegistration('/static/');
+      if (old?.active?.scriptURL === location.origin + '/static/sw.js') await old.unregister();
+    }).catch(console.error);
+  }
+})();
+</script>
+<style>#installApp[hidden]{display:none!important}</style>
+"""
+
+
+PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
 <link rel="stylesheet" href="/static/workspace.css?v=12">
@@ -227,9 +273,6 @@ PWA_HEAD = """
 <script src="/static/js/app.js?v=21" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
-  if ('serviceWorker' in navigator) {
-    window.addEventListener('load', () => { navigator.serviceWorker.register('/static/sw.js').catch(console.error); });
-  }
 </script>
 """
 
@@ -297,7 +340,9 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         links += f'<a href="/admin" class="drawer-link {"active" if active_page == "admin" else ""}"><span class="drawer-icon">{ICONS["admin"]}</span><span>Админ-панель</span></a>'
 
     links += '<div class="drawer-divider"></div>'
-    links += f"""<button class="drawer-theme-btn" onclick="toggleTheme()" title="Сменить тему">
+    links += f"""<button class="drawer-theme-btn" id="installApp" hidden title="Установить TRMK TECH">
+        <span class="drawer-icon">{ICONS['download']}</span><span>Установить</span></button>
+        <button class="drawer-theme-btn" onclick="toggleTheme()" title="Сменить тему">
         <span class="drawer-icon">{ICONS['theme']}</span><span id="themeLabel">Тёмная тема</span></button>
         <button class="drawer-theme-btn rail-compact"><span class="drawer-icon">{ICONS['compact']}</span>
         <span>Компактное меню</span></button>"""
