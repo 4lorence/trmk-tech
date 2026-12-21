@@ -126,7 +126,7 @@
   window.removeStock=(b,ref,balance,moves)=>{
     const d=b.dataset;
     if(confirm('Удалить «'+d.name+'» из раздела «'+d.cat+'»? Остаток '+balance+' '+d.unit+'. История сохранится.'))
-      send('remove',{ref,balance,moves,confirm:true});
+      send('remove',{ref,balance,moves,name:d.name,confirm:true});
   };
   function edit(k=''){
     if(!form.hidden || draft.readonly)return;

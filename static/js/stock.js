@@ -61,8 +61,16 @@
 
   const lastMove = location.hash.match(/^#changed-(\d+)$/);
   if (lastMove) {
-    table.querySelector('[data-ref="'+lastMove[1]+'"]')?.classList.add('changed');
-    history.replaceState(null, '', location.pathname + location.search);
+    const changed = table.querySelector('[data-ref="'+lastMove[1]+'"]');
+    changed?.classList.add('changed');
+    const url = new URL(location.href);
+    url.hash = '';
+    if (url.searchParams.has('focus_ref')) {
+      url.searchParams.delete('focus_ref');
+      url.searchParams.set('page',document.querySelector('.stock-footer [aria-current=page]')?.textContent || '1');
+      changed?.scrollIntoView({block:'center'});
+    }
+    history.replaceState(null, '', url);
   }
   const picks = [...table.querySelectorAll('.pick')];
   const all = byId('pickAll');
@@ -100,7 +108,7 @@
   const box=byId('stockCard'), form=byId('cardForm'), body=byId('cardBody');
   const message=byId('cardMsg'), minimum=byId('cardMin'), place=byId('cardPlace');
   const fmt = n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
-  const order=byId('makeOrder');
+  const order=byId('makeOrder'), title=byId('cardName'), error=byId('cardError');
   let current, previous, saving=false, revision=0;
   function close() {if(!saving) box.close();}
   byId('closeCard').onclick=close;
@@ -183,6 +191,13 @@
     try {
       const data=await request(row);
       if(token!==revision || !box.open)return;
+      if (data.name !== name(row)) throw Error('Название изменилось. Обновите страницу.');
+      error.hidden=true;
+      if (title) {
+        title.value=data.name;
+        title.disabled=data.counting;
+        byId('renameHint').hidden=!data.counting;
+      }
       const photo=row.querySelector('a:has(img)');
       byId('cardPhoto').replaceChildren(...(photo?[photo.cloneNode(true)]:[]));
       byId('cardMeta').textContent=row.dataset.category+' · '+row.dataset.unit;
@@ -202,10 +217,29 @@
   form.onsubmit=async e=>{
     e.preventDefault();
     if(saving || minimum.disabled)return;
-    const payload={minimum:minimum.valueAsNumber,location:place.value,previous};
+    error.hidden=true;
+    const previousName=name(current);
+    const payload={minimum:minimum.valueAsNumber,location:place.value,previous,previousName};
+    if (title && !title.disabled && title.value.trim() !== previousName) {
+      payload.name=title.value.trim();
+      if (!payload.name) {
+        error.textContent='Укажите наименование.';
+        error.hidden=false;
+        title.focus();
+        return;
+      }
+      if (!confirm('Переименовать «'+previousName+'» в «'+payload.name+'»? В действующих движениях будет показано новое название.')) return;
+    }
     saving=true;body.inert=true;message.textContent='Сохранение…';
     try {
       const result=await request(current,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      if (result.name !== previousName) {
+        const params=new URLSearchParams(new FormData(byId('stockSearch')));
+        if (params.get('q')) params.set('q',result.name);
+        params.set('focus_ref',current.dataset.ref);
+        location.replace(tools.dataset.path+'?'+params+'#changed-'+current.dataset.ref);
+        return;
+      }
       previous=[result.minimum,result.location];
       minimum.value=result.minimum;place.value=result.location;
       current.querySelector('[data-col=minimum]').textContent=result.minimum?fmt(result.minimum):'—';
@@ -229,7 +263,12 @@
         refresh.style.color='var(--accent)';
         message.append(' · ', refresh);
       }
-    } catch(e) {message.textContent=e.message;}
+    } catch(e) {
+      message.textContent='';
+      error.textContent=e.message;
+      error.hidden=false;
+      error.scrollIntoView({block:'nearest'});
+    }
     finally {saving=false;body.inert=false;}
   };
 })();

@@ -245,6 +245,7 @@ def process(db, user, data, can_delete, audit, store=TECH):
             row
             and row["balance"] == data.get("balance")
             and row["moves"] == data.get("moves")
+            and row["name"] == data.get("name", row["name"])
         )
         archive(db, row, store=store)
         audit(db, row["ref"], "delete", user, "Удалено наименование " + describe(row))

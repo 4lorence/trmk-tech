@@ -53,14 +53,14 @@ PERMISSION_GROUPS = {
     "Склад ТЭЧ": {
         "tech_warehouse.inventory": "Проведение инвентаризации",
         "tech_warehouse.reports": "Просмотр и выгрузка ведомостей",
-        "tech_warehouse.edit": "Приход, расход и импорт",
+        "tech_warehouse.edit": "Приход, расход, переименование и импорт",
         "tech_warehouse.delete": "Удаление записей",
     },
     "Склад": {
         "warehouse.inventory": "Проведение инвентаризации",
         "warehouse.reports": "Просмотр и выгрузка ведомостей",
         "warehouse.create": "Добавление позиций",
-        "warehouse.edit": "Приход, расход, фото и комментарии",
+        "warehouse.edit": "Приход, расход, переименование, фото и комментарии",
         "warehouse.delete": "Удаление позиций",
     },
     "АКБ": {
