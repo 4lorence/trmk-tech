@@ -267,7 +267,27 @@ async function loadItems() {
   } catch(e) { toast('Ошибка загрузки', 'error'); }
 }
 
-function openAddModal() { document.getElementById('addModal').classList.add('show'); setTimeout(()=>document.getElementById('userSelect').focus(),60); }
+let customerRequest=0;
+async function refreshCustomers(){
+  const id=++customerRequest;
+  const select=document.getElementById('userSelect');
+  try{
+    const response=await fetch('/api/items/customers',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const names=await response.json();
+    if(id!==customerRequest)return;
+    const selected=select.value;
+    const prompt=new Option(names.length?'— Кто заказывает? —':'— Добавьте сотрудников в админке —','',true,true);
+    prompt.disabled=true;
+    select.replaceChildren(prompt,...names.map(name=>new Option(name,name)));
+    if(names.includes(selected))select.value=selected;
+  }catch{toast('Не удалось обновить список заказчиков','error');}
+}
+function openAddModal() {
+  document.getElementById('addModal').classList.add('show');
+  refreshCustomers();
+  setTimeout(()=>document.getElementById('userSelect').focus(),60);
+}
 function closeAddModal() { document.getElementById('addModal').classList.remove('show'); }
 
 function openEditModal(id) {
@@ -296,6 +316,11 @@ document.getElementById('addForm').addEventListener('submit', async (e) => {
         created_by: author, comment: document.getElementById('itemComment').value.trim(), url: document.getElementById('itemUrl').value.trim()
       })
     });
+    if (r.status===422) {
+      toast('Проверьте заказчика и данные заявки','error');
+      await refreshCustomers();
+      return;
+    }
     if (!r.ok) throw new Error();
     document.getElementById('itemTitle').value = ''; document.getElementById('itemQuantity').value = ''; document.getElementById('itemComment').value = ''; document.getElementById('itemUrl').value = '';
     toast('Заявка добавлена', 'success'); closeAddModal(); await loadItems();

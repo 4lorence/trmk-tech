@@ -261,6 +261,12 @@ def init_db() -> None:
             try: c.execute(f"ALTER TABLE users ADD COLUMN {col} {definition}")
             except sqlite3.OperationalError: pass
 
+        # Видимость администраторов отделена от их полного доступа к разделам.
+        user_columns = {r[1] for r in c.execute("PRAGMA table_info(users)")}
+        for column in ("show_in_kiosk", "show_in_registry"):
+            if column not in user_columns:
+                c.execute(f"ALTER TABLE users ADD COLUMN {column} INTEGER NOT NULL DEFAULT 0")
+
         for col, definition in [("is_deleted", "INTEGER DEFAULT 0"), ("url", "TEXT DEFAULT ''"), ("reject_reason", "TEXT DEFAULT ''")]:
             try: c.execute(f"ALTER TABLE items ADD COLUMN {col} {definition}")
             except sqlite3.OperationalError: pass

@@ -258,7 +258,8 @@ async function readKiosk(url){
 async function refreshCount(){
   const version=++statusVersion;
   try{
-    const {active,finished}=await readKiosk('/api/kiosk/inventory');
+    const {active,finished,recipients}=await readKiosk('/api/kiosk/inventory?recipients=true');
+    if(version===statusVersion && !busy && recipients)syncRecipients(recipients);
     if(version!==statusVersion)return;
     $('activity').hidden=!active;
     $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
@@ -405,19 +406,40 @@ $('jump').onclick=()=>{
   target.scrollIntoView({block:invalid?'center':'start'});
 };
 $('back').onclick=()=>{search.focus({preventScroll:true});$('picker').scrollIntoView();};
-const chips=Array.from(document.querySelectorAll('.user-chip'));
-$('findUser').oninput=()=>{
-  user='';
-  chips.forEach(b=>b.setAttribute('aria-pressed','false'));
-  update();
-  chips.forEach(b=>b.hidden=!fold(b.dataset.user).includes(fold($('findUser').value)));
+const grid=document.querySelector('.users-grid');
+let chips=Array.from(grid.querySelectorAll('.user-chip'));
+function filterRecipients(){
+  chips.forEach(b=>{
+    b.setAttribute('aria-pressed',String(b.dataset.user===user));
+    b.hidden=!fold(b.dataset.user).includes(fold($('findUser').value));
+  });
   $('noUsers').hidden=!chips.length||chips.some(b=>!b.hidden);
-};
-chips.forEach(btn=>btn.onclick=()=>{
-  user=btn.dataset.user;
-  chips.forEach(b=>b.setAttribute('aria-pressed',String(b===btn)));
   update();
-});
+}
+function syncRecipients(names){
+  if(chips.length===names.length && chips.every((b,i)=>b.dataset.user===names[i]))return;
+  if(user && !names.includes(user)){
+    user='';
+    notify('Получатель больше недоступен. Выберите другого сотрудника.',true);
+  }
+  chips=names.map(name=>{
+    const b=document.createElement('button');
+    b.type='button'; b.className='user-chip'; b.dataset.user=name; b.textContent=name;
+    return b;
+  });
+  grid.replaceChildren(...chips);
+  if(!chips.length)grid.textContent='Добавьте сотрудников в админ-панели.';
+  $('findUser').hidden=chips.length<=8;
+  if($('findUser').hidden)$('findUser').value='';
+  filterRecipients();
+}
+$('findUser').oninput=()=>{user='';filterRecipients();};
+grid.onclick=e=>{
+  const btn=e.target.closest('.user-chip');
+  if(!btn)return;
+  user=btn.dataset.user;
+  filterRecipients();
+};
 function resetIssue(){
   cart.clear();$('basket').replaceChildren();search.value='';limit=30;
   $('category').value='';$('available').checked=false;
