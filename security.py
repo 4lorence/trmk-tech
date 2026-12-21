@@ -69,6 +69,14 @@ def is_kiosk(user):
     return bool(user and user.get("role") == "user" and "kiosk" in user_perms_set(user))
 
 
+def staff_names(db, section):
+    """Имена для новых операций. Учётные записи терминалов исключены."""
+    flag = {"kiosk": "show_in_kiosk", "registry": "show_in_registry"}[section]
+    rows = db.execute(f"""SELECT username, role, permissions FROM users
+                          WHERE role='user' OR (role='admin' AND {flag}=1)""")
+    return sorted((r["username"] for r in rows if not is_kiosk(dict(r))), key=str.casefold)
+
+
 def user_can(user: Optional[dict], perm: str) -> bool:
     if not user:
         return False

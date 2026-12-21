@@ -3,6 +3,17 @@ import json
 from config import PERMISSION_GROUPS, PERMISSIONS_DEF
 from utils import _esc
 
+def _admin_lists(user=None):
+    labels = (("kiosk", "Получатель в киоске"), ("registry", "Заказчик в закупках"))
+    controls = ""
+    for section, label in labels:
+        key = "show_in_" + section
+        attrs = f'name="{key}"' if user is None else f'data-list="{section}"'
+        checked = "checked" if user and user.get(key) else ""
+        controls += f'<label class="perm-check"><input type="checkbox" {attrs} {checked}> {label}</label>'
+    return f'<div class="admin-lists"><b>Показывать в списках</b>{controls}</div>'
+
+
 def _render_user_row(u) -> str:
     uid = u.get("id") or 0
     name = _esc(u.get("username") or "")
@@ -11,15 +22,15 @@ def _render_user_row(u) -> str:
     
     if role == "admin":
         return f"""
-        <div class="user-item" data-uid="{uid}">
-          <div class="user-row" style="padding: 12px 16px;">
+        <div class="user-item admin-row" data-uid="{uid}">
+          <div class="user-row">
             <div class="user-info">
               <span class="user-name">{name}</span>
-              <span class="chip chip-med">ADMIN</span>
+              <span class="chip chip-med">ADMIN</span><span class="user-desc">Полный доступ</span>
               {'<span class="chip chip-low" style="color:var(--success)">🔑</span>' if has_login else ''}
             </div>
           </div>
-          <div class="user-desc" style="padding: 0 16px 12px;">Полный доступ</div>
+          {_admin_lists(u)}
         </div>"""
         
     try: perms = set(json.loads(u.get("permissions") or "[]"))
@@ -53,7 +64,7 @@ def _render_user_row(u) -> str:
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
-ENTITY_LABELS = {"model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
+ENTITY_LABELS = {"user": "Пользователь", "model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
     "download": ("Скачивание", "chip-low"),
     "view": ("Просмотр", "chip-low"),
@@ -155,6 +166,10 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 .user-form-row .input{flex:1;min-width:130px}
 .user-form-row .select{width:auto;min-width:140px}
 
+.admin-row .user-row{padding-bottom:8px}
+.admin-lists{display:flex;align-items:center;gap:4px 20px;flex-wrap:wrap;font-size:12px;color:var(--text-secondary)}
+.admin-lists label{min-height:38px}
+.user-form [hidden]{display:none!important}
 .user-list{display:flex;flex-direction:column;gap:8px;}
 details.user-item{background:var(--surface-1);border-radius:var(--radius-sm);border:1px solid var(--border-color);overflow:hidden;}
 details.user-item summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;padding:12px 16px;user-select:none;}
@@ -300,6 +315,7 @@ __DRAWER_CSS__
             </select>
             <button type="submit" class="btn btn-primary">Добавить</button>
           </div>
+          <div hidden id="newAdminLists">__ADMIN_LISTS__</div>
           <div class="perm-checks">__ADD_CHECKS__</div>
           <p style="font-size:11px;color:var(--text-muted);margin-top:8px">
             Без пароля — только имя. С паролем — может войти. Права применяются к роли «Пользователь».
@@ -417,12 +433,15 @@ function applyKioskMode(root) {
   if(!box)return;
   const role=root.querySelector('[name="role"]');
   if(role){
-    box.disabled=role.value==='admin';
+    const admin=role.value==='admin';
+    root.querySelector('.perm-checks').hidden=admin;
+    root.querySelector('#newAdminLists').hidden=!admin;
+    box.disabled=admin;
     if(box.disabled)box.checked=false;
     root.querySelector('[name="password"]').required=box.checked;
   }
   root.querySelectorAll('input[data-perm],input[name="perm"]').forEach(el=>{
-    if(el!==box)el.disabled=box.checked;
+    if(el!==box)el.disabled=box.checked || role?.value==='admin';
   });
   const badge=root.querySelector('.user-info .chip');
   if(badge)badge.textContent=box.checked?'КИОСК':'USER';
@@ -430,6 +449,24 @@ function applyKioskMode(root) {
 document.querySelectorAll('details.user-item,form.user-form').forEach(root=>{
   applyKioskMode(root);
   if(root.matches('form'))root.addEventListener('change',()=>applyKioskMode(root));
+});
+document.querySelectorAll('.admin-row input[data-list]').forEach(box=>{
+  box.onchange=async()=>{
+    const uid=box.closest('[data-uid]').dataset.uid;
+    box.disabled=true;
+    try {
+      const r=await fetch('/api/admin/users/'+uid+'/visibility',{
+        method:'PATCH', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({section:box.dataset.list,visible:box.checked})
+      });
+      if(!r.ok)throw Error();
+      box.checked=(await r.json()).visible;
+      toast('Настройка списка сохранена','success');
+    }catch{
+      box.checked=!box.checked;
+      toast('Не удалось сохранить настройку. Обновите страницу.','error');
+    }finally{box.disabled=false;}
+  };
 });
 async function togglePerm(uid,changed) {
   const item = document.querySelector(`[data-uid="${uid}"]`); if (!item) return;
@@ -564,6 +601,7 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
     return (
         ADMIN_HTML
         .replace("__USERS_COUNT__", str(len(users)))
+        .replace("__ADMIN_LISTS__", _admin_lists())
         .replace("__ADD_CHECKS__", add_checks)
         .replace("__USER_ROWS__", user_rows)
         .replace("__AUDIT_ROWS__", audit_rows_html)

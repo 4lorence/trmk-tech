@@ -3,11 +3,11 @@ import json
 import sqlite3
 import traceback
 from datetime import datetime
-from typing import List
+from typing import List, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import RedirectResponse, PlainTextResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, StrictBool
 
 from config import PERMISSIONS_DEF
 from database import get_db
@@ -31,10 +31,40 @@ def _require_admin(request: Request, db: sqlite3.Connection) -> dict:
     return user
 
 
+class ListVisibility(BaseModel):
+    section: Literal["kiosk", "registry"]
+    visible: StrictBool
+
+
+def _set_visibility(db, admin, target, section, visible):
+    column, label = {"kiosk": ("show_in_kiosk", "Киоск · получатели"),
+                     "registry": ("show_in_registry", "Закупки · заказчики")}[section]
+    if bool(target[column]) == visible:
+        return
+    db.execute(f"UPDATE users SET {column}=? WHERE id=?", (visible, target["id"]))
+    action = "показан" if visible else "скрыт"
+    db.execute("""INSERT INTO audit_log(entity_type,entity_id,action,user_id,user_name,details,created_at)
+                  VALUES('user',?,'update',?,?,?,?)""",
+               (target["id"], admin["id"], admin["username"],
+                f"{label} · {target['username']} · {action}", datetime.now().strftime("%d.%m.%Y %H:%M")))
+
+
+@router.patch("/api/admin/users/{user_id}/visibility")
+def set_visibility(user_id: int, data: ListVisibility, request: Request, db=Depends(get_db)):
+    admin = _require_admin(request, db)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        if not target or target["role"] != "admin":
+            raise HTTPException(404, "Администратор не найден")
+        _set_visibility(db, admin, target, data.section, data.visible)
+    return {"visible": data.visible}
+
+
 @router.post("/api/admin/users")
 async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)):
     try:
-        _require_admin(request, db)
+        admin = _require_admin(request, db)
         form = await request.form()
         username = str(form.get("username") or "").strip()
         password = str(form.get("password") or "").strip()
@@ -72,6 +102,11 @@ async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)
                 "INSERT INTO users (username, password_hash, role) VALUES (?, ?, ?)",
                 (username, pwd_hash, role),
             )
+        if role == "admin":
+            target = db.execute("SELECT * FROM users WHERE username=?", (username,)).fetchone()
+            for section in ("kiosk", "registry"):
+                if form.get("show_in_" + section) == "on":
+                    _set_visibility(db, admin, target, section, True)
         db.commit()
     except HTTPException:
         raise

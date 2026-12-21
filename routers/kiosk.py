@@ -2,7 +2,7 @@
 
 import sqlite3
 from fastapi import Response, Request
-from security import is_kiosk
+from security import is_kiosk, staff_names
 from inventory import current_count, stock_rows, last_count, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
@@ -42,17 +42,14 @@ class Basket(BaseModel):
 
 @router.get("/kiosk", response_class=HTMLResponse)
 def kiosk_page(db: sqlite3.Connection = Depends(get_db)):
-    rows = db.execute(
-        "SELECT username,role,permissions FROM users WHERE role != 'admin' ORDER BY username COLLATE NOCASE ASC"
-    ).fetchall()
-    users_list = [r["username"] for r in rows if not is_kiosk(dict(r))]
+    users_list = staff_names(db, "kiosk")
     html = render_kiosk_page(users_list, THEME_INIT_SCRIPT, DRAWER_CSS)
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/api/kiosk/inventory")
-def kiosk_inventory(response: Response, db: sqlite3.Connection = Depends(get_db)):
-    """Киоску нужны только номер пересчёта, имя и дата последней сверки."""
+def kiosk_inventory(response: Response, recipients: bool = False, db: sqlite3.Connection = Depends(get_db)):
+    """Статус пересчёта и, по запросу терминала, актуальные имена получателей."""
     response.headers["Cache-Control"] = "no-store"
     with db:
         db.execute("BEGIN")
@@ -63,7 +60,10 @@ def kiosk_inventory(response: Response, db: sqlite3.Connection = Depends(get_db)
                 "id": row["id"],
                 "author": row["username"] or "Пользователь удалён",
             }
-        return {"active": active, "finished": last_count(db)}
+        status = {"active": active, "finished": last_count(db)}
+        if recipients:
+            status["recipients"] = staff_names(db, "kiosk")
+        return status
 
 
 @router.get("/api/kiosk/items")
@@ -111,11 +111,7 @@ def issue(db, terminal, username, lines):
 
     with db:
         db.execute("BEGIN IMMEDIATE")
-        recipient = db.execute(
-            "SELECT username,role,permissions FROM users WHERE username=? AND role='user'",
-            (uname,),
-        ).fetchone()
-        if not recipient or is_kiosk(dict(recipient)):
+        if uname not in staff_names(db, "kiosk"):
             raise HTTPException(422, "Выберите сотрудника из списка")
 
         for (name, category, unit), qty in positions.items():

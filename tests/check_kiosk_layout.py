@@ -24,7 +24,7 @@ def run():
         page = browser.new_page()
         page.route("**/kiosk", lambda route: route.fulfill(content_type="text/html; charset=utf-8", body=html))
         page.route("**/api/kiosk/items", lambda route: route.fulfill(json=items))
-        page.route("**/api/kiosk/inventory", lambda route: route.fulfill(
+        page.route("**/api/kiosk/inventory*", lambda route: route.fulfill(
             json={"active": {"id": 1, "author": "Сотрудник"}, "finished": ""}
         ))
         for width, height in [(1366, 768), (820, 1024), (390, 844), (320, 620), (740, 360)]:

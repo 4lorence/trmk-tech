@@ -18,7 +18,7 @@ except ImportError:
     Workbook = None
 
 from database import get_db
-from security import require_perm
+from security import require_perm, staff_names
 
 router = APIRouter()
 
@@ -60,6 +60,16 @@ def list_items(db: sqlite3.Connection = Depends(get_db)):
     return [dict(r) for r in rows]
 
 
+@router.get("/api/items/customers")
+def customers(db=Depends(get_db)):
+    return staff_names(db, "registry")
+
+
+def check_customer(db, name):
+    if name not in staff_names(db, "registry"):
+        raise HTTPException(422, "Заказчик недоступен. Выберите другого сотрудника.")
+
+
 @router.post("/api/items")
 def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
     title = (item.title or "").strip()
@@ -69,6 +79,8 @@ def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
     url = _normalize_url(item.url or "")
     if not title or not qty or not author:
         raise HTTPException(status_code=400, detail="Заполните поля")
+    db.execute("BEGIN IMMEDIATE")
+    check_customer(db, author)
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     cur = db.cursor()
     cur.execute(
@@ -83,6 +95,7 @@ def add_item(item: ItemCreate, db: sqlite3.Connection = Depends(get_db)):
 @router.patch("/api/items/{item_id}")
 def update_item(item_id: int, data: ItemUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "items.edit")
+    db.execute("BEGIN IMMEDIATE")
     old = db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
     if not old: raise HTTPException(status_code=404, detail="Заявка не найдена")
     
@@ -90,7 +103,10 @@ def update_item(item_id: int, data: ItemUpdate, request: Request, db: sqlite3.Co
     if data.title is not None: updates.append("title = ?"); params.append(data.title.strip())
     if data.quantity is not None: updates.append("quantity = ?"); params.append(data.quantity.strip())
     if data.urgency is not None: updates.append("urgency = ?"); params.append(data.urgency)
-    if data.created_by is not None: updates.append("created_by = ?"); params.append(data.created_by.strip())
+    if data.created_by is not None and data.created_by.strip() != old["created_by"]:
+        check_customer(db, data.created_by.strip())
+        updates.append("created_by = ?")
+        params.append(data.created_by.strip())
     if data.comment is not None: updates.append("comment = ?"); params.append(data.comment.strip())
     if data.url is not None: updates.append("url = ?"); params.append(_normalize_url(data.url))
     

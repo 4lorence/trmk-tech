@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse
 
 from database import get_db
-from security import get_session_user, user_can
+from security import get_session_user, user_can, staff_names
 from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
 from templates.index import MAIN_HTML
 from utils import _esc
@@ -17,11 +17,11 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     can_delete_items = user_can(user, "items.delete")
     can_edit_items = user_can(user, "items.edit")
 
-    fighters = db.execute("SELECT id, username FROM users WHERE role != 'admin' ORDER BY username COLLATE NOCASE ASC").fetchall()
-    if fighters:
+    names = staff_names(db, "registry")
+    if names:
         options = '<option value="" disabled selected>— Кто заказывает? —</option>'
-        for f in fighters:
-            options += f'<option value="{_esc(f["username"])}">{_esc(f["username"])}</option>'
+        for name in names:
+            options += f'<option value="{_esc(name)}">{_esc(name)}</option>'
     else:
         options = '<option value="" disabled selected>— Нет пользователей. Добавьте в админке —</option>'
 
