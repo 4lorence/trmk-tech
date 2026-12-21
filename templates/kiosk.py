@@ -2,11 +2,11 @@
 from pathlib import Path
 
 from inventory import CATEGORIES
-from templates.shared import MARK, ICONS
+from templates.shared import MARK, ICONS, install_head
 from utils import _esc
 
 
-# Терминалу доступна только страница киоска и его API, включая при первом входе.
+# Основные стили встроены, чтобы терминалу не требовался доступ к файлам основного сайта.
 WORKSPACE_CSS = (Path(__file__).resolve().parents[1] / "static" / "workspace.css").read_text(encoding="utf-8")
 
 
@@ -20,11 +20,13 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Выдача · Склад ТЭЧ</title>
+{install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
 <body><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
+<button id="installApp" hidden title="Установить киоск" aria-label="Установить киоск">{ICONS["download"]}<span>Установить</span></button>
 <button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
 <a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
 <div id="activity" role="status" hidden></div>
@@ -119,7 +121,7 @@ footer{position:relative;background:var(--surface-0);border-top:1px solid var(--
 }
 header,.filters,.item-row,h2{display:flex;align-items:center;gap:10px}
 header{margin-bottom:20px;gap:14px}
-body header a,#theme{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-secondary);text-decoration:none;background:var(--surface-0);border-color:var(--border-color)}
+body header a,#theme,#installApp{display:flex;align-items:center;justify-content:center;gap:8px;color:var(--text-secondary);text-decoration:none;background:var(--surface-0);border-color:var(--border-color)}
 header a:hover{color:var(--accent)}
 .brand{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.03em;padding-right:20px;border-right:1px solid var(--border-color)}
 .brand span{color:var(--success)}
@@ -140,8 +142,8 @@ section{box-shadow:var(--shadow-sm)}
 #resultsList .item-row[aria-pressed=true]{border-radius:11px}
 @media(max-width:980px){.brand b{display:none}.brand{border:0;padding:0}}
 @media(max-width:760px){
-  header a span{display:none}
-  body header a,#theme{width:42px;padding:4px;flex:none}
+  header a span,#installApp span{display:none}
+  body header a,#theme,#installApp{width:42px;padding:4px;flex:none}
   #count-date{font-size:12px}
   .filters select{flex:1}
   .filters #matches{flex-basis:100%;text-align:left}
