@@ -1,0 +1,179 @@
+"""Каталог 3D-моделей. Файлы версий неизменяемы и недоступны через /static."""
+from datetime import datetime
+from pathlib import Path
+from threading import Lock
+from typing import Optional
+from uuid import uuid4
+from zipfile import BadZipFile
+
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi.responses import FileResponse, HTMLResponse, Response
+from PIL import Image
+
+from database import get_db
+from model_preview import prepare, geometry
+from security import require_perm, user_can
+from templates.models import models_page
+
+router = APIRouter()
+ROOT = Path("model_files")
+# Ограничиваем пиковый расход памяти при параллельной обработке на Raspberry Pi.
+RENDER_LOCK = Lock()
+LIMIT = 50 * 1024 * 1024
+FIELDS = "f.version,f.filename,f.size,f.format,f.author,f.created,f.dimensions,f.preview,f.changes"
+
+
+def viewer(request: Request, db=Depends(get_db)):
+    return require_perm(request, db, 'menu.models')
+
+
+def check(user, action):
+    if not user_can(user, 'models.' + action):
+        raise HTTPException(403, 'Недостаточно прав')
+
+
+def audit(db, user, mid, action, details):
+    db.execute("""INSERT INTO audit_log(entity_type,entity_id,action,user_id,user_name,details,created_at)
+                  VALUES('model',?,?,?,?,?,?)""",
+               (mid, action, user['id'], user['username'], details, datetime.now().strftime('%d.%m.%Y %H:%M')))
+
+
+@router.get('/models', response_class=HTMLResponse)
+def library(user=Depends(viewer)):
+    return models_page(user)
+
+
+@router.get('/api/models')
+def catalog(archive: bool = False, user=Depends(viewer), db=Depends(get_db)):
+    if archive:
+        check(user, 'archive')
+    return [dict(row) for row in db.execute(f"""SELECT m.*, {FIELDS} FROM print_models m
+        JOIN print_files f ON m.id=f.model_id AND m.version=f.version
+        WHERE m.archived=? ORDER BY m.updated DESC,m.id DESC""", (archive,))]
+
+
+def get_model(db, mid, user):
+    row = db.execute('SELECT * FROM print_models WHERE id=?', (mid,)).fetchone()
+    if not row:
+        raise HTTPException(404, 'Модель не найдена')
+    if row['archived']:
+        check(user, 'archive')
+    return row
+
+
+@router.get('/api/models/{mid}')
+def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
+    model = get_model(db, mid, user)
+    files = db.execute(f'SELECT {FIELDS} FROM print_files f WHERE model_id=? ORDER BY version DESC', (mid,))
+    return dict(model, files=[dict(row) for row in files])
+
+
+@router.get('/api/models/{mid}/{version}/{kind}')
+def content(mid: int, version: int, kind: str, user=Depends(viewer), db=Depends(get_db)):
+    model = get_model(db, mid, user)
+    row = db.execute('SELECT * FROM print_files WHERE model_id=? AND version=?', (mid, version)).fetchone()
+    if not row or kind not in ('preview', 'mesh', 'download'):
+        raise HTTPException(404, 'Версия не найдена')
+    path = ROOT / row['token']
+    if kind == 'preview':
+        path = path.with_suffix('.png')
+    else:
+        check(user, 'download')
+    if not path.is_file():
+        raise HTTPException(404, 'Файл недоступен')
+    if kind == 'preview':
+        return FileResponse(path, media_type='image/png')
+    if kind == 'mesh':
+        if row['format'] not in ('STL', 'OBJ'):
+            raise HTTPException(404, 'Нет 3D-просмотра')
+        with RENDER_LOCK:
+            triangles, _ = geometry(path, row['format'])
+        response = Response(triangles.astype('<f4', copy=False).tobytes(), media_type='application/octet-stream')
+    else:
+        response = FileResponse(path, filename=row['filename'], media_type='application/octet-stream',
+                                headers={'X-Content-Type-Options': 'nosniff'})
+    with db:
+        audit(db, user, mid, 'view' if kind == 'mesh' else 'download', f"{model['title']} · v{version}")
+    return response
+
+
+def store(upload, path):
+    name = Path(upload.filename.replace('\\', '/')).name
+    fmt = Path(name).suffix[1:].upper()
+    if fmt not in ('STL', 'OBJ', '3MF', 'STEP', 'STP') or len(name.encode()) > 240 or not name.isprintable():
+        raise HTTPException(422, 'Проверьте имя и формат файла')
+    ROOT.mkdir(exist_ok=True, mode=0o700)
+    size = 0
+    with path.open('xb') as out:
+        while chunk := upload.file.read(1024 * 1024):
+            size += len(chunk)
+            if size > LIMIT:
+                raise HTTPException(413, 'Максимальный размер файла — 50 МБ')
+            out.write(chunk)
+    try:
+        with RENDER_LOCK:
+            dimensions, png = prepare(path, fmt)
+    except (ValueError, OverflowError, BadZipFile, OSError, RuntimeError, Image.DecompressionBombError):
+        raise HTTPException(422, 'Неверный формат, повреждённый файл или более 1 млн треугольников')
+    if png:
+        path.with_suffix('.png').write_bytes(png)
+    return name, size, fmt, dimensions, bool(png)
+
+
+@router.post('/api/models')
+def save(title: str = Form(..., max_length=140), category: str = Form('', max_length=60),
+         material: str = Form('', max_length=60), tags: str = Form('', max_length=200),
+         notes: str = Form('', max_length=4000), changes: str = Form('', max_length=400),
+         mid: int = Form(0), revision: int = Form(0), upload: Optional[UploadFile] = File(None),
+         user=Depends(viewer), db=Depends(get_db)):
+    check(user, 'edit' if mid else 'create')
+    title = title.strip()
+    if not title or (not mid and not upload):
+        raise HTTPException(422, 'Укажите название и выберите файл')
+    if mid:
+        get_model(db, mid, user)
+    path = ROOT / uuid4().hex
+    try:
+        if upload:
+            name, size, fmt, dimensions, preview = store(upload, path)
+        now = datetime.now().isoformat(timespec='seconds')
+        values = (title, category.strip() or 'Без категории', material.strip(), tags.strip(), notes.strip(), now)
+        with db:
+            if mid:
+                changed = db.execute("""UPDATE print_models SET title=?,category=?,material=?,tags=?,notes=?,
+                    updated=?,revision=revision+1,version=version+? WHERE id=? AND revision=? AND archived=0""",
+                    (*values, bool(upload), mid, revision))
+                if not changed.rowcount:
+                    raise HTTPException(409, 'Карточка изменилась. Откройте её заново перед сохранением')
+                action = 'update'
+            else:
+                mid = db.execute("""INSERT INTO print_models(title,category,material,tags,notes,updated)
+                                    VALUES(?,?,?,?,?,?)""", values).lastrowid
+                action = 'create'
+            version = get_model(db, mid, user)['version']
+            if upload:
+                db.execute("""INSERT INTO print_files(model_id,version,filename,token,size,format,author,
+                    created,dimensions,preview,changes) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
+                    (mid, version, name, path.name, size, fmt, user['username'], now,
+                     dimensions, preview, changes.strip()))
+            audit(db, user, mid, action, f'{title} · v{version} · ' + (name if upload else 'Карточка'))
+    except Exception:
+        path.unlink(missing_ok=True)
+        path.with_suffix('.png').unlink(missing_ok=True)
+        raise
+    return {'id': mid, 'version': version}
+
+
+@router.post('/api/models/{mid}/archive')
+def archive(mid: int, archived: bool = Form(...), revision: int = Form(...),
+            user=Depends(viewer), db=Depends(get_db)):
+    check(user, 'archive')
+    with db:
+        row = get_model(db, mid, user)
+        result = db.execute('UPDATE print_models SET archived=?,revision=revision+1 WHERE id=? AND revision=?',
+                            (archived, mid, revision))
+        if not result.rowcount:
+            raise HTTPException(409, 'Обновите карточку и повторите действие')
+        audit(db, user, mid, 'delete' if archived else 'restore',
+              ('В архив · ' if archived else 'Из архива · ') + row['title'])
+    return {'archived': archived}

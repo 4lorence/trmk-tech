@@ -55,7 +55,7 @@ def run():
         for width, height in [(820, 390), (390, 844), (320, 568)]:
             page.set_viewport_size(dict(width=width, height=height))
             for path in ['/', '/admin', '/documents', '/search', '/tasks', '/info', '/registry',
-                         '/uchet/warehouse', '/uchet/tech-warehouse', '/uchet/akb']:
+                         '/models', '/uchet/warehouse', '/uchet/tech-warehouse', '/uchet/akb']:
                 visit(path)
             if width <= 760:
                 assert page.is_visible('#akbSort') and not page.is_visible('#akbChem')

@@ -1,0 +1,203 @@
+import {showMesh} from './model-viewer.js?v=22';
+
+const $ = id => document.getElementById(id);
+const rights = new Set(document.body.dataset.rights.split(' '));
+const form = $('modelForm'), editor = $('editor'), details = $('details');
+const filters = {category:'Все категории', material:'Все материалы', format:'Все форматы'};
+let items = [], archive = false, limit = 24, current, editing, loadId = 0, detailId = 0;
+const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ';
+const date = value => new Date(value).toLocaleDateString('ru-RU');
+const fold = value => value.toLowerCase().replaceAll('ё', 'е');
+const art = (id, file) => file.preview ?
+  `<img loading="lazy" alt="Предпросмотр модели" src="/api/models/${id}/${file.version}/preview">` :
+  `<span class="placeholder"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2">
+  <path d="M24 3 5 14v20l19 11 19-11V14L24 3ZM5 14l19 11 19-11M24 25v20M14 9l19 11v9"/></svg>${esc(file.format)}</span>`;
+
+async function request(path, data) {
+  const response = await fetch('/api/models' + path, data ? {method:'POST', body:data} : {});
+  const result = await response.json().catch(() => null);
+  if (!response.ok || !result) {
+    throw Error(typeof result?.detail === 'string' ? result.detail : 'Не удалось выполнить запрос. Проверьте соединение и данные.');
+  }
+  return result;
+}
+
+function render() {
+  const query = fold($('modelSearch').value.trim());
+  const selected = Object.keys(filters).filter(k => $(k).value);
+  const rows = items.filter(m => selected.every(k => m[k] === $(k).value) &&
+    fold([m.title,m.category,m.tags,m.notes,m.filename,m.author,m.material].join(' ')).includes(query));
+  if ($('order').selectedIndex === 1) rows.sort((a,b) => a.title.localeCompare(b.title,'ru',{numeric:true}));
+  if ($('order').selectedIndex === 2) rows.sort((a,b) => b.size-a.size);
+  $('found').textContent = rows.length + ' из ' + items.length;
+  $('clear').hidden = !query && !selected.length;
+  $('more').hidden = rows.length <= limit;
+  $('gallery').innerHTML = rows.slice(0, limit).map(m => `
+    <button class="model-card" data-id="${m.id}">
+      <span class="model-art">${art(m.id,m)}<span class="card-top"><span>${esc(m.format)}</span><span>v${m.version}</span></span></span>
+      <span class="caption"><small>${esc(m.category)}${m.material ? ' · ' + esc(m.material) : ''}</small>
+      <strong>${esc(m.title)}</strong><small>${size(m.size)} · ${date(m.updated)}</small></span>
+    </button>`).join('') || `<div class="empty-models"><h2>${items.length ? 'Модели не найдены' : archive ? 'Архив пуст' : 'Здесь будут модели для печати'}</h2>
+      <p>${items.length ? 'Измените запрос или сбросьте фильтры.' : !archive && rights.has('create') ? 'Нажмите «Добавить», чтобы загрузить первый файл.' : ''}</p></div>`;
+}
+
+async function load(reset=false) {
+  const token = ++loadId;
+  $('newModel').hidden = archive || !rights.has('create');
+  $('live').setAttribute('aria-pressed', String(!archive));
+  $('archived').setAttribute('aria-pressed', String(archive));
+  if (reset) $('modelSearch').value = '';
+  try {
+    const data = await request('?archive=' + archive);
+    if (token !== loadId) return;
+    items = data;
+    for (const [k,label] of Object.entries(filters)) {
+      const values = [...new Set(items.map(m => m[k]).filter(Boolean))].sort((a,b)=>a.localeCompare(b,'ru'));
+      const prev = $(k).value;
+      $(k).replaceChildren(new Option(label,''), ...values.map(v => new Option(v,v)));
+      if (!reset && values.includes(prev)) $(k).value = prev;
+      if (k === 'category') $('categories').replaceChildren(...values.map(v => new Option(v,v)));
+    }
+    limit = 24;
+    render();
+  } catch (e) {
+    items = [];
+    render();
+    $('gallery').textContent = e.message;
+  }
+}
+
+function showFile(file) {
+  const m = current, url = `/api/models/${m.id}/${file.version}/`;
+  const interactive = rights.has('download') && ['STL','OBJ'].includes(file.format);
+  $('detailsBody').innerHTML = `
+    <div class="stage">${art(m.id,file)}${interactive ? '<button id="rotate" class="btn btn-primary">Открыть в 3D</button>' : ''}</div>
+    <div class="model-info">
+      <div class="model-meta">${[m.category,m.material,...m.tags.split(',')].map(v=>v.trim()).filter(Boolean).map(v=>'<span>'+esc(v)+'</span>').join('')}</div>
+      <select class="select" aria-label="Версия файла" id="versions"></select>
+      <div><strong>${esc(file.filename)}</strong><br><small>${size(file.size)} · ${esc(file.author)} · ${date(file.created)}</small></div>
+      ${file.changes ? '<p>'+esc(file.changes)+'</p>' : ''}
+      ${file.dimensions ? '<div>Габариты X × Y × Z<br><strong>'+esc(file.dimensions)+'</strong><br><small>В единицах файла. Проверьте масштаб в слайсере.</small></div>' : ''}
+      ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать ${esc(file.format)} · v${file.version}</a>` : ''}
+      ${m.notes ? '<div><h3>О модели и печати</h3><p>'+esc(m.notes)+'</p></div>' : ''}
+      <div class="actions">
+        ${rights.has('edit') && !m.archived ? '<button class="btn btn-ghost" id="editModel">Изменить</button>' : ''}
+        ${rights.has('archive') ? '<button class="btn btn-ghost" id="moveModel">'+(m.archived?'Восстановить':'В архив')+'</button>' : ''}
+      </div>
+    </div>`;
+  $('versions').replaceChildren(...m.files.map(f => new Option(`v${f.version} · ${date(f.created)}${f.version === m.version ? ' · Текущая' : ''}`, f.version)));
+  $('versions').value = file.version;
+  $('versions').onchange = e => showFile(m.files.find(f => f.version === Number(e.target.value)));
+  if ($('editModel')) $('editModel').onclick = () => edit(m);
+  if ($('moveModel')) $('moveModel').onclick = async () => {
+    if (!confirm((m.archived ? 'Восстановить' : 'Переместить в архив') + ' «' + m.title + '»?')) return;
+    const data = new FormData();
+    data.set('revision', m.revision);
+    data.set('archived', !m.archived);
+    try {
+      await request('/'+m.id+'/archive', data);
+      details.close();
+      load();
+    } catch (e) { details.querySelector('[role=alert]').textContent = e.message; }
+  };
+  if (interactive) $('rotate').onclick = async e => {
+    const button = e.currentTarget;
+    button.disabled = true;
+    button.textContent = 'Загрузка…';
+    try {
+      const r = await fetch(url+'mesh');
+      if (!r.ok) throw Error();
+      const mesh = new Float32Array(await r.arrayBuffer());
+      if (button.isConnected && details.open) showMesh(button.parentNode, mesh);
+    } catch {
+      button.disabled = false;
+      button.textContent = 'Повторить загрузку 3D';
+    }
+  };
+}
+
+async function openModel(id) {
+  const token = ++detailId;
+  $('modelTitle').textContent = 'Загрузка…';
+  $('detailsBody').replaceChildren();
+  details.querySelector('[role=alert]').textContent = '';
+  details.showModal();
+  try {
+    const data = await request('/'+id);
+    if (token !== detailId || !details.open) return;
+    current = data;
+    $('modelTitle').textContent = data.title;
+    showFile(data.files[0]);
+    details.scrollTop = 0;
+  } catch (e) { $('modelTitle').textContent = e.message; }
+}
+
+function edit(m) {
+  editing = m;
+  form.reset();
+  form.elements.upload.setCustomValidity("");
+  for (const name of ['title','category','material','tags','notes']) form.elements[name].value = m?.[name] || '';
+  form.elements.upload.required = !m;
+  $('formTitle').textContent = m ? 'Карточка и новая версия' : 'Добавить модель';
+  $('versionHelp').hidden = !m;
+  $('changeBox').hidden = true;
+  form.querySelector('[role=alert]').textContent = '';
+  editor.showModal();
+  editor.scrollTop = 0;
+}
+form.elements.upload.onchange = e => {
+  const file = e.target.files[0];
+  $('changeBox').hidden = !file;
+  e.target.setCustomValidity(file?.size > 50*1024*1024 ? 'Файл больше 50 МБ' : '');
+  if (file && !form.elements.title.value) form.elements.title.value = file.name.replace(/\.[^.]+$/, '').slice(0,140);
+};
+form.onsubmit = async e => {
+  e.preventDefault();
+  const data = new FormData(form);
+  if (editing) {
+    data.set('mid',editing.id);
+    data.set('revision',editing.revision);
+  }
+  if (!form.elements.upload.files.length) data.delete('upload');
+  const save = form.querySelector('[type=submit]');
+  save.disabled = true;
+  save.textContent = 'Сохранение…';
+  try {
+    const result = await request('',data);
+    editor.close();
+    if (details.open) details.close();
+    await load(!editing);
+    await openModel(result.id);
+  } catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
+  finally { save.disabled = false; save.textContent = 'Сохранить'; }
+};
+editor.oncancel = e => { if (form.querySelector('[type=submit]').disabled) e.preventDefault(); };
+editor.querySelector('.close').onclick = () => { if (!form.querySelector('[type=submit]').disabled) editor.close(); };
+details.querySelector('.close').onclick = () => details.close();
+details.onclose = () => {
+  $('detailsBody').replaceChildren();
+  if (location.hash.startsWith('#model-')) history.replaceState(null,'',location.pathname);
+};
+$('archived').hidden = !rights.has('archive');
+$('newModel').hidden = !rights.has('create');
+$('newModel').onclick = () => edit(null);
+$('gallery').onclick = e => {
+  const card = e.target.closest('[data-id]');
+  if (card) openModel(card.dataset.id);
+};
+$('archived').onclick = () => { archive = true; load(true); };
+$('live').onclick = () => { archive = false; load(true); };
+$('clear').onclick = () => {
+  $('modelSearch').value = '';
+  for (const k of Object.keys(filters)) $(k).value = '';
+  render();
+};
+$('more').onclick = () => { limit += 24; render(); };
+document.querySelector('.library-tools').oninput = () => { limit = 24; render(); };
+function followLink() {
+  const match = location.hash.match(/^#model-(\d+)$/);
+  if (match) openModel(Number(match[1]));
+}
+window.addEventListener('hashchange',followLink);
+load();
+followLink();

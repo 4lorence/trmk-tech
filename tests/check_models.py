@@ -1,0 +1,156 @@
+"""API, изоляция прав, версии и просмотр моделей в Chromium."""
+from io import BytesIO
+import os
+from pathlib import Path
+import sqlite3
+import struct
+import sys
+import tempfile
+from urllib.parse import urlsplit
+from zipfile import ZipFile
+
+from fastapi.testclient import TestClient
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[1]
+OBJ = b'v 0 0 0\nv 30 0 0\nv 30 30 0\nv 0 30 0\nf -4 -3 -2 -1\n'
+STL = bytes(80) + struct.pack('<I12fH', 1, 0,0,1, 0,0,0, 5,0,0, 0,10,0, 0)
+ASCII = b'solid test\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 5 0 0\nvertex 0 10 0\nendloop\nendfacet\nendsolid test'
+
+
+def run():
+    from app import app
+    import database
+    from security import pwd_context
+    client = TestClient(app, follow_redirects=False)
+    db = sqlite3.connect(database.DB_NAME)
+    with db:
+        hashed = pwd_context.hash("test-only")
+        db.execute("UPDATE users SET password_hash=? WHERE role='admin'", (hashed,))
+        db.executemany("INSERT INTO users(username,password_hash,role,permissions) VALUES (?,?,'user',?)",
+                       [('Reader',hashed,'["menu.models"]'), ('Desk',hashed,'["menu.akb"]'),
+                        ('Kiosk',hashed,'["kiosk"]')])
+
+    def login(name):
+        client.cookies.clear()
+        return client.post('/login', data=dict(username=name,password='test-only')).headers['location']
+
+    def save(name, raw, **fields):
+        return client.post('/api/models', data=dict(title='Тест кольца', **fields), files={'upload': (name,raw)})
+
+    assert client.get('/api/models').status_code == 401
+    login('admin')
+    for name in ['broken.stl', 'empty.obj', 'x.3mf', 'x.step', 'x.html']:
+        assert save(name, b'not a file').status_code == 422
+    assert not list(Path('model_files').glob('*'))
+    assert save('тест.stl', STL).json() == {'id':1,'version':1}
+    url = '/api/models/1'
+    preview = client.get(url+'/1/preview').content
+    assert preview.startswith(b'\x89PNG')
+    assert len(client.get(url+'/1/mesh').content) == 36
+    assert save('plate.obj', OBJ, mid=1, revision=1, changes='Новая версия').json()['version'] == 2
+    assert save('old.stl', ASCII, mid=1, revision=1).status_code == 409
+    assert len(list(Path('model_files').glob('*'))) == 4
+    database.ADMIN_PASSWORD = 'test-only'
+    database.init_db()
+    files = client.get(url).json()['files']
+    assert [f['version'] for f in files] == [2,1]
+    assert files[0]['dimensions'] == '30 × 30 × 0'
+    assert client.get(url+'/1/download').content == STL
+    assert client.get(url+'/2/download').content == OBJ
+    assert client.post(url+'/archive',data=dict(archived=True,revision=2)).is_success
+    assert not client.get('/api/models').json()
+    assert client.get('/api/models?archive=true').json()[0]['title'] == 'Тест кольца'
+    assert login('Reader') == '/models'
+    assert client.get(url+'/1/preview').status_code == 403
+    login('admin')
+    assert client.post(url+'/archive',data=dict(archived=False,revision=3)).is_success
+    assert save('a.stl',ASCII).is_success
+    assert save('a.step',b'ISO-10303-21;\nEND-ISO-10303-21;').is_success
+    project = BytesIO()
+    with ZipFile(project,'w') as archive:
+        archive.writestr('3D/3dmodel.model', '<model/>')
+        archive.writestr('[Content_Types].xml','<Types/>')
+        archive.writestr('Metadata/thumbnail.png',preview)
+    assert save('a.3mf',project.getvalue()).is_success
+    assert client.get('/api/models/4/1/preview').content.startswith(b'\x89PNG')
+    backup = client.get('/api/admin/backup/code')
+    assert any(n.startswith('model_files/') for n in ZipFile(BytesIO(backup.content)).namelist())
+    login('Reader')
+    assert client.get(url+'/1/preview').content == preview
+    assert client.get(url+'/2/download').status_code == 403
+    assert client.get(url+'/1/mesh').status_code == 403
+    assert save('x.stl',STL).status_code == 403
+    assert save('x.stl',STL,mid=1,revision=4).status_code == 403
+    assert client.post(url+'/archive',data=dict(archived=True,revision=4)).status_code == 403
+    assert client.get('/api/global_search?q=Кольца').json()[0]['link'].startswith('/models#')
+    assert '/models#model-' in client.get('/search?q=Кольца').text
+    for account in ['Desk','Kiosk']:
+        login(account)
+        assert '/models#model-' not in client.get('/search?q=Кольца').text
+        assert client.get('/api/models').status_code == 403
+        assert client.get(url+'/1/preview').status_code == 403
+    assert {'create','update','delete','restore','download','view'} <= {
+        row[0] for row in db.execute("SELECT action FROM audit_log WHERE entity_type='model'")}
+    login('admin')
+    def serve(route):
+        req = route.request
+        url = urlsplit(req.url)
+        if url.hostname != "mobile.test":
+            return route.abort()
+        if url.path.startswith("/static/"):
+            return route.fulfill(path=ROOT / url.path.lstrip("/"))
+        response = client.request(req.method, url.path + "?" + url.query, content=req.post_data_buffer,
+                                  headers={"content-type": req.headers.get("content-type", "")})
+        route.fulfill(status=response.status_code, content_type=response.headers.get("content-type"),
+                      body=response.content)
+
+    with sync_playwright() as pw:
+        browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        page = browser.new_page(is_mobile=True, has_touch=True)
+        page.set_default_timeout(4000)
+        page.route("**/*", serve)
+        errors = []
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        page.set_viewport_size(dict(width=320,height=660))
+        page.goto('http://mobile.test/models#model-1')
+        page.tap('#rotate')
+        canvas = page.locator('.stage canvas')
+        before = canvas.screenshot()
+        page.tap('[data-cmd="+"]')
+        page.wait_for_timeout(200)
+        assert canvas.screenshot() != before
+        page.select_option('#versions','1')
+        assert page.locator('#details a').get_attribute('href').endswith('/1/download')
+        page.tap('#editModel')
+        page.fill('[name=notes]','Новая заметка')
+        page.tap('#modelForm [type=submit]')
+        page.get_by_text('Новая заметка').wait_for()
+        assert len(client.get(url).json()['files']) == 2
+        page.tap('#details .close')
+        page.tap('#newModel')
+        page.set_input_files('[name=upload]',dict(name='test.obj',mimeType='text/plain',buffer=OBJ))
+        page.tap('#modelForm [type=submit]')
+        page.wait_for_selector('#rotate')
+        assert client.get('/api/models/5/1/download').content == OBJ
+        for width in [320,390,820,1366]:
+            page.set_viewport_size(dict(width=width,height=740))
+            assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+            assert page.eval_on_selector('#details','e => e.scrollWidth <= e.clientWidth')
+        login('Reader')
+        page.goto('about:blank')
+        page.goto('http://mobile.test/models#model-1')
+        page.wait_for_selector('#versions')
+        assert not page.locator('#editModel,#rotate,#moveModel,#details a').count()
+        assert page.is_hidden('#newModel')
+        assert not errors,errors
+        browser.close()
+    db.close()
+    print('OK: models, file versions, restart, backup, previews, access, archive, mobile viewer')
+
+
+if __name__ == '__main__':
+    sys.path.insert(0,str(ROOT))
+    with tempfile.TemporaryDirectory() as tmp:
+        os.chdir(tmp)
+        run()

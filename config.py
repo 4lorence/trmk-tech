@@ -42,6 +42,7 @@ PERMISSION_GROUPS = {
         "menu.tech_warehouse": "Склад ТЭЧ",
         "menu.akb": "АКБ",
         "menu.documents": "Документы",
+        "menu.models": "3D-модели — просмотр каталога",
         "menu.tasks": "Задачи",
         "menu.info": "База знаний",
     },
@@ -64,8 +65,14 @@ PERMISSION_GROUPS = {
     },
     "АКБ": {
         "batteries.create": "Добавление типов",
-        "batteries.edit": "Редактирование количества",
+        "batteries.edit": "Изменение количества, ёмкости, химии и примечания",
         "batteries.delete": "Удаление типов",
+    },
+    "3D-модели": {
+        "models.download": "Скачивание и интерактивный просмотр",
+        "models.create": "Добавление моделей",
+        "models.edit": "Изменение карточек и загрузка версий",
+        "models.archive": "Архив и восстановление",
     },
     "Документы": {
         "docs.view": "Просмотр разделов",

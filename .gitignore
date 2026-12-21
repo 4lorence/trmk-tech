@@ -16,3 +16,4 @@ __pycache__/
 *.zip
 logs/
 static/uploads/
+model_files/

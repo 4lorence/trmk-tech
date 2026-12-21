@@ -3,6 +3,7 @@ from utils import _esc
 from security import user_can
 
 ICONS = {
+    "models": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M8 16l-2-1v-3M16 16l2-1v-3"/></svg>',
     "unit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13H3ZM7 21V11h10v10M7 14h10M7 17h10"/></svg>',
     "stats": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>',
     "edit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z"/></svg>',
@@ -168,7 +169,6 @@ input[type="checkbox"]:checked::after { content: ''; position: absolute; left: 5
 @media(min-width: 761px) { .fab { bottom: 24px; right: 24px; } }
 .fab:hover { transform: translateY(-4px) scale(1.05); box-shadow: 0 16px 40px -8px rgba(0,0,0,0.6); }
 .fab:active { transform: scale(0.95); }
-body.view-mode .fab { display: none !important; }
 
 .toasts { position: fixed; top: 16px; right: 16px; z-index: 200; display: flex; flex-direction: column; gap: 8px; pointer-events: none; }
 .toast { background: rgba(17, 17, 19, 0.9); backdrop-filter: blur(12px); border: 1px solid var(--border-color); color: var(--text-primary); padding: 12px 16px; border-radius: var(--radius-md); font-size: 13px; font-weight: 500; min-width: 280px; max-width: 340px; box-shadow: var(--shadow-lg); transform: translateY(-20px) scale(0.95); opacity: 0; transition: all 0.4s var(--ease); pointer-events: auto; display: flex; align-items: flex-start; gap: 10px; position: relative; overflow: hidden; }
@@ -285,6 +285,8 @@ def build_drawer(current_user, active_page: str = "main") -> str:
             links += f'<a href="/uchet/akb" class="drawer-link {"active" if active_page == "akb" else ""}"><span class="drawer-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
         if user_can(current_user, "menu.documents"):
             links += f'<a href="/documents" class="drawer-link {"active" if active_page == "documents" else ""}"><span class="drawer-icon">{ICONS["documents"]}</span><span>Документы</span></a>'
+        if user_can(current_user, "menu.models"):
+            links += f'<a href="/models" class="drawer-link {"active" if active_page == "models" else ""}"><span class="drawer-icon">{ICONS["models"]}</span><span>3D-модели</span></a>'
         if user_can(current_user, "menu.tasks"):
             links += f'<a href="/tasks" class="drawer-link {"active" if active_page == "tasks" else ""}"><span class="drawer-icon">{ICONS["tasks"]}</span><span>Задачи</span></a>'
         if user_can(current_user, "menu.info"):
@@ -331,6 +333,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         ("warehouse", "/uchet/warehouse", "unit", "Склад"),
         ("akb", "/uchet/akb", "akb", "АКБ"),
         ("documents", "/documents", "documents", "Документы"),
+        ("models", "/models", "models", "3D-модели"),
         ("info", "/info", "info", "Знания"),
     ]
     allowed = [row for row in shortcuts if user_can(current_user, "menu." + row[0])]

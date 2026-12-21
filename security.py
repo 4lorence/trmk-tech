@@ -93,6 +93,7 @@ SECTIONS = {
     "/uchet/warehouse": "menu.warehouse",
     "/uchet/akb": "menu.akb",
     "/documents": "menu.documents",
+    "/models": "menu.models",
     "/tasks": "menu.tasks",
     "/info": "menu.info",
 }

@@ -146,7 +146,6 @@ def akb_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     category_options = "".join(f'<option value="{k}">{_esc(v)}</option>' for k, v in CATEGORIES)
     chem_opts = "".join(f'<option value="{c}">{c}</option>' for c in CHEMISTRIES)
     add = '<button class="btn btn-primary add-btn" onclick="openAddBatModal()">＋ Добавить АКБ</button>'
-    switch = '<button class="btn btn-ghost" id="viewToggleBtn">Просмотр</button>'
 
     html = (
         AKB_HTML
@@ -155,7 +154,6 @@ def akb_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         .replace("__DRAWER_HTML__", build_drawer(user, "akb"))
         .replace("__ACCOUNT__", str(user["id"]))
         .replace("__ADD_BTN__", add if can_create else "")
-        .replace("__VIEW_BTN__", switch if can_create or can_edit or can_delete else "")
         .replace("__CATEGORY_OPTIONS__", category_options)
         .replace("__CHEM_OPTIONS__", chem_opts)
         .replace("__ROWS__", render_rows(batteries, can_edit, can_delete))

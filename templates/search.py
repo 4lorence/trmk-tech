@@ -63,6 +63,10 @@ __DRAWER_CSS__
       <div class="section-title">АКБ</div>
       __RESULTS_BATTERIES__
     </div>
+    <div class="result-group">
+      <div class="section-title">3D-модели</div>
+      __RESULTS_MODELS__
+    </div>
   </div>
   
   <div id="empty" class="no-results" style="display:none">

@@ -49,8 +49,8 @@ AKB_HTML = r"""<!DOCTYPE html>
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/akb.css?v=20">
-<script src="/static/js/akb.js?v=20" defer></script>
+<link rel="stylesheet" href="/static/akb.css?v=22">
+<script src="/static/js/akb.js?v=22" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
 <div class="toasts" id="toasts"></div>
@@ -60,7 +60,6 @@ __DRAWER_CSS__
     <h1>АКБ на складе</h1>
     <div class="akb-actions">
       __ADD_BTN__
-      __VIEW_BTN__
       <a href="/api/export/akb" title="Все позиции без фильтров" class="btn btn-ghost">""" + ICONS["download"] + r""" Excel</a>
     </div>
   </div>

@@ -53,8 +53,9 @@ def _render_user_row(u) -> str:
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
     </details>"""
 
-ENTITY_LABELS = {"battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
+ENTITY_LABELS = {"model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
+    "download": ("Скачивание", "chip-low"),
     "view": ("Просмотр", "chip-low"),
     "update": ("Изменение", "chip-med"),
     "create": ("Добавление", "chip-low"),

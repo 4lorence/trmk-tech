@@ -1,0 +1,71 @@
+"""Библиотека файлов для печати."""
+from security import user_can
+from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+
+
+def models_page(user):
+    rights = ' '.join(k for k in ('download', 'create', 'edit', 'archive') if user_can(user, 'models.' + k))
+    return inject_pwa(PAGE.replace('__THEME__', THEME_INIT_SCRIPT).replace('__CSS__', DRAWER_CSS)
+                      .replace('__RIGHTS__', rights).replace('__MENU__', build_drawer(user, 'models')))
+
+
+PAGE = """<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>3D-модели · TRMK TECH</title>
+<script>__THEME__</script>
+<style>__CSS__</style>
+<link rel="stylesheet" href="/static/models.css?v=22">
+<script type="module" src="/static/js/models.js?v=22"></script>
+</head><body class="models" data-rights="__RIGHTS__">
+__MENU__
+<main class="wrap">
+  <header class="header">
+    <button class="burger" onclick="toggleDrawer()">☰</button>
+    <h1>3D-модели</h1>
+    <button class="btn btn-primary" id="newModel" hidden>＋ Добавить</button>
+  </header>
+  <section class="library-tools" aria-label="Поиск и фильтры">
+    <input class="search" type="search" id="modelSearch" aria-label="Поиск моделей" placeholder="Название, тег, файл или автор…">
+    <select class="select" id="category" aria-label="Категория"></select>
+    <select class="select" id="material" aria-label="Материал"></select>
+    <select class="select" id="format" aria-label="Формат"></select>
+    <select class="select" id="order" aria-label="Сортировка"><option>Сначала новые</option><option>По названию</option><option>По размеру</option></select>
+  </section>
+  <div class="catalog-line">
+    <button class="btn btn-ghost" id="live" aria-pressed="true">Каталог</button>
+    <button class="btn btn-ghost" id="archived" hidden aria-pressed="false">Архив</button>
+    <button class="btn btn-ghost" id="clear" hidden>Сбросить</button>
+    <small id="found" aria-live="polite"></small>
+  </div>
+  <div id="gallery">Загрузка…</div>
+  <button class="btn btn-ghost" id="more" hidden>Показать ещё</button>
+</main>
+<dialog id="details" aria-labelledby="modelTitle">
+  <header><h2 id="modelTitle"></h2><button class="btn btn-ghost close" aria-label="Закрыть">✕</button></header>
+  <div id="detailsBody"></div>
+  <p role="alert"></p>
+</dialog>
+<dialog id="editor" aria-labelledby="formTitle">
+  <header><h2 id="formTitle"></h2><button class="btn btn-ghost close" aria-label="Отменить">✕</button></header>
+  <form id="modelForm">
+    <label class="file-area">Файл модели
+      <input type="file" name="upload" accept=".stl,.obj,.3mf,.step,.stp">
+      <small>STL и OBJ с 3D-просмотром · 3MF с обложкой, если она есть · STEP для скачивания. До 50 МБ и 1 млн треугольников.</small>
+      <small id="versionHelp" hidden>Без файла обновится только карточка. При загрузке новая версия станет основной, старые останутся доступны.</small>
+    </label>
+    <label>Название<input class="input" name="title" maxlength="140" required placeholder="Например, держатель планшета"></label>
+    <div class="pair">
+      <label>Категория<input class="input" name="category" list="categories" maxlength="60" placeholder="Крепления"></label>
+      <label>Материал<input class="input" name="material" list="materials" maxlength="60" placeholder="PETG"></label>
+    </div>
+    <datalist id="categories"></datalist>
+    <datalist id="materials"><option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option><option>ASA</option></datalist>
+    <label>Теги<input name="tags" class="input" maxlength="200" placeholder="планшет, настенный, склад"></label>
+    <label>Описание и параметры печати<textarea name="notes" class="input" maxlength="4000" rows="3" placeholder="Слой, заполнение, поддержки, ориентация и сборка"></textarea></label>
+    <label id="changeBox" hidden>Комментарий к версии<input name="changes" class="input" maxlength="400"></label>
+    <p role="alert"></p>
+    <button class="btn btn-primary" type="submit">Сохранить</button>
+  </form>
+</dialog>
+</body></html>"""

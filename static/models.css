@@ -1,0 +1,77 @@
+body.models {margin:0;font:14px/1.45 var(--font-sans);background:var(--bg-base);color:var(--text-primary)}
+.models [hidden] {display:none!important}
+.models :is(h1,h2,h3,p) {margin:0;overflow-wrap:anywhere}
+.models small,.models time {font-size:12px;color:var(--text-secondary)}
+.models .wrap {display:grid;gap:14px}
+#newModel,#found,.models .close {margin-left:auto}
+.models .library-tools {display:grid;grid-template-columns:minmax(200px,2fr) repeat(4,minmax(115px,1fr));gap:8px}
+.models :is(input,textarea,select,label,button) {min-width:0;max-width:100%}
+.models :is(.catalog-line,dialog header,.actions,.card-top,.model-meta,.camera) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.models .catalog-line [aria-pressed=true] {background:var(--accent-glow);color:var(--accent);border-color:transparent}
+#gallery {display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,255px),1fr));gap:14px}
+#gallery .empty-models {grid-column:1/-1;padding:clamp(35px,8vw,95px) 16px;text-align:center;border:1px dashed var(--border-focus);border-radius:16px}
+.empty-models p {color:var(--text-secondary);margin-top:8px}
+.model-card {display:flex;flex-direction:column;overflow:hidden;padding:0;text-align:left;background:var(--surface-0);border:1px solid var(--border-color);border-radius:15px;box-shadow:var(--shadow-sm);color:inherit;cursor:pointer}
+.model-card:hover {border-color:var(--accent)}
+.model-art,.stage {position:relative;display:grid;place-items:center;background:radial-gradient(var(--border-focus) .8px,transparent 1px) center/14px 14px,var(--surface-1);isolation:isolate}
+.model-art {width:100%;aspect-ratio:1.9;overflow:hidden}
+.model-art img,.stage :is(img,canvas) {width:100%;height:100%;object-fit:contain;position:absolute;inset:0}
+.model-art img {padding:8px}
+.card-top {position:absolute;top:9px;left:9px;right:9px;justify-content:space-between;font-size:11px;font-weight:650}
+.card-top span,.model-meta span,.camera {padding:4px 8px;border-radius:7px;background:var(--surface-0);color:var(--text-secondary)}
+.card-top span:first-child {color:var(--accent)}
+.model-card .caption {padding:13px;width:100%;display:grid;gap:5px;border-top:1px solid var(--border-color);overflow-wrap:anywhere}
+.model-card strong {font-size:16px;line-height:1.3}
+.model-card .caption small:first-child {color:var(--accent);font-weight:600}
+.models .placeholder {color:var(--text-muted);font-size:18px;text-align:center}
+.placeholder svg {display:block;width:52px;height:52px;margin:auto auto 8px;opacity:.7}
+#more {justify-self:center}
+body:has(#details[open],#editor[open]) {overflow:hidden}
+.models dialog {width:min(920px,96vw);max-width:96vw;max-height:92dvh;background:var(--surface-0);color:inherit;border:1px solid var(--border-color);border-radius:18px;padding:0;overscroll-behavior:contain}
+.models dialog::backdrop {background:#060d20a6;backdrop-filter:blur(4px)}
+.models dialog header {padding:12px 18px;position:sticky;top:0;background:var(--surface-0);z-index:3;flex-wrap:nowrap;border-bottom:1px solid var(--border-color)}
+.models h2 {font-size:20px;line-height:1.25}
+.models .close {flex-shrink:0;min-width:42px}
+#editor {width:min(560px,96vw)}
+#modelForm,.model-info {display:grid;gap:14px;padding:18px}
+#modelForm label {display:grid;gap:6px;font-size:13px;font-weight:600}
+#modelForm .pair {display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#modelForm .file-area {padding:14px;border:1px dashed var(--border-focus);background:var(--surface-1);border-radius:12px}
+#modelForm small {font-weight:400}
+#modelForm textarea {resize:vertical}
+.models [role=alert]:empty {display:none}
+.models [role=alert] {color:var(--danger);padding:10px}
+#detailsBody {display:grid;grid-template-columns:1.35fr 1fr;align-items:start}
+.model-info {min-width:0;overflow-wrap:anywhere}
+.model-info p {white-space:pre-wrap}
+.model-meta span {background:var(--surface-1);font-size:12px}
+.stage {height:clamp(320px,58dvh,580px);position:sticky;top:66px}
+.stage canvas {touch-action:none;cursor:grab;object-fit:contain}
+.stage canvas:active {cursor:grabbing}
+.stage .camera,.stage #rotate {position:absolute;bottom:12px;box-shadow:var(--shadow-sm)}
+.stage .camera {gap:4px;padding:4px}
+.camera button {min-width:40px;padding:6px}
+.model-info .actions>* {flex:1}
+.model-info select {font-size:13px}
+@media(max-width:980px) {
+  .models .library-tools {grid-template-columns:repeat(4,minmax(0,1fr))}
+  #modelSearch {grid-column:1/-1}
+}
+@media(max-width:760px) {
+  .models .library-tools {grid-template-columns:1fr 1fr;gap:6px}
+  .models .library-tools select {font-size:13px;padding-left:9px}
+  #gallery {grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+  .model-art {aspect-ratio:1.25}
+  .model-art img {padding:24px 0 0}
+  .model-card .caption {padding:10px}
+  .model-card strong {font-size:14px}
+  .card-top {left:4px;right:4px;top:4px}
+  .models .catalog-line {gap:4px}
+  .models .catalog-line button {padding:6px 8px;font-size:12px}
+  #detailsBody {display:block}
+  .stage {height:clamp(210px,38dvh,360px);position:relative;top:0}
+  #modelForm,.model-info {padding:13px;gap:10px}
+  #modelForm .input {font-size:16px}
+  .models h2 {font-size:17px}
+  .models dialog header {padding:8px 12px}
+}
