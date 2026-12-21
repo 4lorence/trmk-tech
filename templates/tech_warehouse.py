@@ -160,6 +160,7 @@ def render_tech_warehouse_page(
         <tr id="row-menu-{idx}" class="row-menu" style="display:none;background:var(--surface-1);">
           <td colspan="9" style="padding:12px 14px;border-left:2px solid var(--accent);">
             <form action="{path}/move" method="post" class="inline-edit-form">
+              <input type="hidden" name="source_ref" value="{row['ref']}">
               <input type="hidden" name="name" value="{r_name}">
               <input type="hidden" name="category" value="{r_cat}">
               <input type="hidden" name="unit" value="{r_unit}">
@@ -423,8 +424,8 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
-<link rel="stylesheet" href="/static/stock.css?v=16">
-<script src="/static/js/stock.js?v=16" defer></script>
+<link rel="stylesheet" href="/static/stock.css?v=24">
+<script src="/static/js/stock.js?v=24" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
 {inventory_ui}

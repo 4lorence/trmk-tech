@@ -183,3 +183,7 @@ body.stock-page .wrap>.header{margin:0}
   #stockTable .show-card{min-width:0}
   #stockTable .stock-extras{gap:4px;overflow-wrap:anywhere}
 }
+
+#stockCard #cardError{color:var(--danger);font-weight:600}
+#cardName:disabled{cursor:not-allowed;background:var(--surface-2)}
+#cardForm label{min-width:0}

@@ -10,6 +10,10 @@ def tools(state, sort, preferences, store, can_order, can_edit):
     sorts = "".join(f'<option value="{sign}{k}" {"selected" if sign+k==sort else ""}>{v} {arrow}</option>'
                     for k,v in COLUMNS.items() for sign,arrow in (("", "↑"),("-", "↓")))
     edit = "" if can_edit else "disabled"
+    rename = """
+          <label>Наименование<input class="input" type="text" id="cardName" maxlength="500" required></label>
+          <small id="renameHint" hidden>Идёт инвентаризация. Название можно изменить в её черновике.</small>
+    """ if can_edit else ""
     order = '<a id="makeOrder" class="btn btn-ghost" hidden>Создать заявку на закупку</a>' if can_order else ""
     return f"""
     <div id="stockTools" data-key="{preferences}" data-path="{store.path}" data-title="{store.title}">
@@ -42,10 +46,11 @@ def tools(state, sort, preferences, store, can_order, can_edit):
           <button type="button" class="btn btn-ghost" id="cardNote" {edit}>Комментарий</button>
           <button type="button" class="btn btn-ghost" id="cardUpload" {edit}>Загрузить фото</button>
         </div>
-        <form id="cardForm">
+        <form id="cardForm">{rename}
           <label>Минимальный остаток<input class="input" type="number" step="0.01" min="0" max="999999999999.99" id="cardMin" required {edit}></label>
           <label>Место хранения<input class="input" maxlength="120" placeholder="Например, стеллаж 3" id="cardPlace" {edit}></label>
           <small>При остатке на уровне минимума или ниже появится напоминание. Ноль отключает напоминания.</small>
+          <small id="cardError" role="alert" hidden></small>
           <button class="btn btn-primary" type="submit" {edit}>Сохранить</button>
         </form>
         {order}

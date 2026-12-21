@@ -89,6 +89,7 @@ def run():
             page.fill("#stock-q", "")
             page.locator(".show-card").first.click()
             page.wait_for_selector("#cardBody")
+            assert page.is_disabled("#cardName") and page.is_visible("#renameHint")
             page.click("#cardNote")
             page.wait_for_selector(".note-editor textarea")
             page.click(".note-editor[open] [type=button]")
@@ -128,6 +129,25 @@ def run():
             assert page.input_value("[name=size]") == "50"
             assert page.is_visible("#activeCountBanner")
             assert before == snapshot()
+        page.on("dialog", lambda d: d.accept())
+        for store, width in [(UNIT, 390), (TECH, 1366)]:
+            # Завершаем проверку сохранности черновиков до отмены тестовых сессий.
+            endpoint = store.path + "/inventory"
+            draft = client.post(endpoint, json={"op": "start"}).json()
+            assert client.post(endpoint, json=dict(op="cancel", id=draft["id"], version=draft["version"])).is_success
+            page.set_viewport_size(dict(width=width, height=800))
+            page.goto("http://stock.test" + store.path + "?size=20&sort=name")
+            first = page.locator(".show-card").first
+            old = first.inner_text()
+            first.click()
+            page.wait_for_selector("#cardName")
+            assert page.input_value("#cardName") == old
+            page.fill("#cardName", "Ящик № 999")
+            page.click("#cardForm button")
+            page.wait_for_selector(".stock-line.changed")
+            assert page.inner_text(".stock-line.changed .show-card") == "Ящик № 999"
+            assert int(page.inner_text(".stock-footer [aria-current]")) > 1
+            assert not page.evaluate("document.documentElement.scrollWidth > innerWidth")
         assert not errors, errors
         browser.close()
     db.close()

@@ -55,6 +55,10 @@ def run():
     assert before == drafts()
     paths = {s:s.path+"/card/"+refs[s] for s in (TECH,UNIT)}
     change = dict(minimum=8,location="Полка 17",previous=[0,""])
+    rename = dict(change, previousName="Тест", name="Новое")
+    assert admin.post(paths[UNIT], json=rename).status_code == 409
+    assert reader.post(paths[UNIT], json=rename).status_code == 403
+    assert 'id="cardName"' not in reader.get(UNIT.path).text
     assert reader.get(paths[TECH]).status_code == 403
     assert reader.get(paths[UNIT]).is_success
     assert reader.post(paths[UNIT],json=change).status_code == 403
@@ -78,6 +82,31 @@ def run():
         ref = db.execute(f"SELECT MAX(id) FROM {store.moves} WHERE name='После сверки'").fetchone()[0]
         card = admin.get(store.path + "/card/" + str(ref)).json()
         assert card["balance"] == 101.25 and card["minimum"] == (8 if store==UNIT else 0)
+    for store in (TECH, UNIT):
+        with db:
+            cat = store.categories[0]
+            for label, qty, op in [("Гайка", 10, "in"), ("Гайка", 3, "out"), ("Втулка", 2, "in")]:
+                db.execute(f"INSERT INTO {store.moves}(name,category,qty,operation) VALUES(?,?,?,?)",
+                           (label, cat, qty, op))
+            db.execute(f"INSERT INTO {store.notes} VALUES(?,?,?,?)", ("Гайка",cat,"шт.","Тест"))
+            db.execute(f"INSERT INTO {store.photos} VALUES(?,?,?,?)", ("Гайка",cat,"шт.","test.png"))
+            db.execute(f"INSERT INTO {store.cards} VALUES(?,?,?,?,?)", ("Гайка",cat,"шт.",3,"А"))
+    for store in (TECH, UNIT):
+        ref = db.execute(f"SELECT MAX(id) FROM {store.moves} WHERE name='Гайка'").fetchone()[0]
+        url = store.path + "/card/" + str(ref)
+        payload = dict(minimum=3,location="А",previous=[3,"А"],previousName="Гайка")
+        for invalid, status in [("  ",422), ("  вТуЛКА ",409), (None,422)]:
+            assert admin.post(url,json=dict(payload,name=invalid)).status_code == status
+        assert admin.post(url,json=dict(payload,name="  Гайка М6  ")).is_success
+        assert admin.post(url,json=dict(payload,name="Старая вкладка")).status_code == 409
+        card = admin.get(url).json()
+        assert card["name"] == "Гайка М6" and card["balance"] == 7 and len(card["moves"]) == 2
+        assert card["minimum"] == 3 and card["location"] == "А"
+        for table in (store.notes, store.photos):
+            assert db.execute(f"SELECT name FROM {table} WHERE name='Гайка М6'").fetchone()
+        assert db.execute("SELECT 1 FROM audit_log WHERE entity_type=? AND details LIKE '%Гайка%Гайка М6%'",
+                          (store.code,)).fetchone()
+        assert admin.post(store.path + "/move", data=dict(source_ref=ref,name="Гайка",qty=1)).status_code == 409
     db.close()
     print("OK: draft preservation, independent cards, access, filters, alerts and rename")
 

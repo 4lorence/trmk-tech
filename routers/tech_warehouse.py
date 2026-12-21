@@ -102,6 +102,7 @@ def build_router(store):
         q: str = "",
         tab: str = "stock",
         page: int = 1,
+        focus_ref: int = 0,
         size: str = "",
         db: sqlite3.Connection = Depends(get_db),
     ):
@@ -182,6 +183,8 @@ def build_router(store):
             """, params).fetchone()[0]
         limit = max(total, 1) if size == "all" else int(size)
         pages = max(1, (total + limit - 1) // limit)
+        if focus_ref and tab == "stock":
+            page = next((i // limit + 1 for i, row in enumerate(stock) if row["ref"] == focus_ref), page)
         page = max(1, min(page, pages))
         offset = (page - 1) * limit
         moves = []
@@ -289,6 +292,7 @@ def build_router(store):
         serial_number: str = Form(""),
         comment: str = Form(""),
         item_note: str = Form(""),
+        source_ref: int = Form(0),
         db: sqlite3.Connection = Depends(get_db),
     ):
         user = get_session_user(request, db)
@@ -302,6 +306,11 @@ def build_router(store):
         if not clean_name or not clean_qty or category not in store.categories:
             raise HTTPException(422, "Проверьте название, раздел и количество")
         db.execute("BEGIN IMMEDIATE")
+        if source_ref and not db.execute(
+            f"SELECT 1 FROM {store.moves} WHERE id=? AND archived=0 AND name=? AND category=? AND unit=?",
+            (source_ref, clean_name, category, clean_unit)
+        ).fetchone():
+            raise HTTPException(409, "Позиция изменилась. Обновите страницу перед проведением движения.")
         exists = db.execute(f"SELECT 1 FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=?",
                             (clean_name, category, clean_unit)).fetchone()
         needed = "warehouse.create" if store == UNIT and not exists else store.code + ".edit"
