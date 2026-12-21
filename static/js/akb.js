@@ -26,11 +26,8 @@ const category = akb('akbCategory');
 const chem = akb('akbChem');
 const stock = akb('akbStock');
 const search = akb('searchField');
-const viewButton = akb('viewToggleBtn');
-const viewKey = 'akb.view.' + document.body.dataset.account;
 const number = n => Number(n).toLocaleString('ru-RU');
 const fold = value => value.toLowerCase().replaceAll('ё', 'е');
-let readOnly = false;
 let sortKey = 'capacity';
 let direction = -1;
 let deleting = null;
@@ -127,38 +124,12 @@ let preferredSort;
 try { preferredSort = localStorage.getItem(sortPreference); } catch {}
 if (preferredSort && [...sortSelect.options].some(o => o.value === preferredSort)) sortRows(preferredSort);
 
-function applyMode() {
-  document.body.classList.toggle('view-mode', readOnly);
-  if (viewButton) viewButton.textContent = readOnly ? 'Включить изменения' : 'Только просмотр';
-  for (const cell of table.querySelectorAll(".note")) {
-    const field = cell.querySelector("input");
-    if (!field) continue;
-    field.hidden = readOnly;
-    cell.querySelector("span")?.remove();
-    if (readOnly) {
-      const text = document.createElement("span");
-      text.textContent = field.value || "—";
-      cell.append(text);
-    }
-  }
-  for (const input of table.querySelectorAll('input,select')) input.disabled = readOnly || !!input.dataset.saving;
-}
-if (viewButton) {
-  try { readOnly = (localStorage.getItem(viewKey) ?? localStorage.getItem('app_view_mode')) === 'true'; } catch {}
-  viewButton.onclick = () => {
-    readOnly = !readOnly;
-    try { localStorage.setItem(viewKey, String(readOnly)); } catch {}
-    applyMode();
-  };
-  applyMode();
-}
-
 async function saveField(input) {
   const row = input.closest('tr');
   const field = input.name;
   const old = row.dataset[field];
   const value = input.type === 'number' ? input.valueAsNumber : input.value.trim();
-  if (readOnly || !input.validity.valid || (input.type === 'number' && !Number.isSafeInteger(value))) {
+  if (!input.validity.valid || (input.type === 'number' && !Number.isSafeInteger(value))) {
     input.value = old;
     toast('Проверьте значение', 'error');
     return;
@@ -191,8 +162,7 @@ async function saveField(input) {
     toast('Не удалось сохранить изменение', 'error');
   } finally {
     delete input.dataset.saving;
-    input.disabled = readOnly;
-    if (readOnly) applyMode();
+    input.disabled = false;
   }
 }
 table.onchange = e => saveField(e.target);
@@ -202,7 +172,7 @@ table.onkeydown = e => {
   if (e.key === 'Enter' || e.key === 'Escape') e.target.blur();
 };
 table.addEventListener('click', e => {
-  if (readOnly || !e.target.closest('.row-del')) return;
+  if (!e.target.closest('.row-del')) return;
   deleting = e.target.closest('tr');
   const d = deleting.dataset;
   akb('confirmText').textContent = [d.capacity + ' мАч', d.chemistry, deleting.querySelector('.category').textContent, d.quantity + ' шт.'].join(' · ');
@@ -216,7 +186,7 @@ function closeConfirm() {
 async function doConfirm() {
   const row = deleting;
   closeConfirm();
-  if (!row || readOnly) return;
+  if (!row) return;
   try {
     const res = await fetch('/api/batteries/' + row.dataset.id, {method:'DELETE'});
     if (!res.ok) throw Error();

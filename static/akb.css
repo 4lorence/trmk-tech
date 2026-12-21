@@ -3,7 +3,7 @@ body.akb{--gap:clamp(16px,1.35vw,26px)}
 body.akb .wrap>.header{margin:0}
 .akb-actions,.akb-tools,#akbStats,.quantity div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .akb-actions{margin-left:auto}
-.akb .wrap [hidden],.akb.view-mode :is(.add-btn,.row-del){display:none!important}
+.akb .wrap [hidden]{display:none!important}
 #akbStats{border-block:1px solid var(--border-color);padding:6px 0;gap:4px}
 #akbStats button,#akbTable button{font:inherit;color:inherit;background:none;border:none;cursor:pointer}
 #akbStats button{padding:7px 12px;border-radius:8px;font-size:13px;color:var(--text-secondary)}

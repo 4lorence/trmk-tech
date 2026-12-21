@@ -2,7 +2,8 @@
 import sqlite3
 import json
 import os
-import io
+import tempfile
+from starlette.background import BackgroundTask
 import zipfile
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -59,7 +60,7 @@ def backup_database(request: Request, db: sqlite3.Connection = Depends(get_db)):
 def backup_code(request: Request, db: sqlite3.Connection = Depends(get_db)):
     _require_admin(request, db)
     
-    zip_buffer = io.BytesIO()
+    zip_buffer = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
     with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zip_file:
         for root, dirs, files in os.walk("."):
             # Исключаем системные папки и кэш
@@ -79,7 +80,8 @@ def backup_code(request: Request, db: sqlite3.Connection = Depends(get_db)):
     filename = f"site_backup_{datetime.now().strftime('%Y%m%d_%H%M')}.zip"
     
     return StreamingResponse(
-        zip_buffer,
+        iter(lambda: zip_buffer.read(256 * 1024), b""),
+        background=BackgroundTask(zip_buffer.close),
         media_type="application/zip",
         headers={"Content-Disposition": f"attachment; filename={filename}"}
     )

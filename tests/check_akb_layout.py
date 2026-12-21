@@ -48,6 +48,7 @@ def run():
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         url = f"http://akb.test/uchet/akb#bat-{ref}"
+        page.add_init_script("localStorage.setItem('app_view_mode', 'true')")
         page.goto(url)
         row = page.locator(f"#bat-{ref}")
         for width in [1859, 1366, 1100, 900, 820, 761, 760, 390, 320]:
@@ -86,10 +87,8 @@ def run():
         assert "admin" in row.locator(".updated").inner_text()
         page.set_viewport_size(dict(width=1366, height=768))
         assert field.input_value() == "17"
-        page.click("#viewToggleBtn")
-        assert field.is_disabled() and row.locator("select").is_disabled()
-        assert not page.is_visible(".add-btn")
-        page.click("#viewToggleBtn")
+        assert not page.locator("#viewToggleBtn").count()
+        assert field.is_enabled() and row.locator("select").is_enabled()
         page.click("#akbFocus")
         assert not page.is_visible("#drawer")
         page.keyboard.press("Escape")
@@ -112,6 +111,7 @@ def run():
         page.goto(url)
         page.reload()
         assert row.is_visible()
+        assert client.patch(f"/api/batteries/{ref}", json={"quantity": 0}).status_code == 403
         assert not page.locator("#akbTable input, #akbTable select, .row-del, .add-btn").count()
         assert not errors, errors
         browser.close()

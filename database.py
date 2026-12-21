@@ -309,6 +309,19 @@ def init_db() -> None:
                 order += 10
                 c.execute("INSERT INTO warehouse_items (sheet, name, extra, tech_qty, stock_qty, display_order) VALUES (?, ?, ?, ?, ?, ?)", (sheet, name, extra, tech, stock, order))
 
+        c.execute("""CREATE TABLE IF NOT EXISTS print_models (
+            id INTEGER PRIMARY KEY, title TEXT NOT NULL, category TEXT NOT NULL,
+            material TEXT NOT NULL, tags TEXT NOT NULL, notes TEXT NOT NULL,
+            archived INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1,
+            revision INTEGER NOT NULL DEFAULT 1, updated TEXT NOT NULL
+        )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS print_files (
+            model_id INTEGER NOT NULL REFERENCES print_models(id), version INTEGER NOT NULL,
+            filename TEXT NOT NULL, token TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
+            format TEXT NOT NULL, author TEXT NOT NULL, created TEXT NOT NULL,
+            dimensions TEXT NOT NULL, preview INTEGER NOT NULL, changes TEXT NOT NULL,
+            PRIMARY KEY(model_id, version)
+        )""")
         migrate_unit_stock(c)
         from stock_details import migrate_cards
         migrate_cards(c)

@@ -14,6 +14,15 @@ from utils import _esc
 
 router = APIRouter()
 
+def find_models(db, user, query, limit):
+    if not user_can(user, "menu.models") or len(query) < 2:
+        return []
+    db.create_function("search_lower", 1, lambda value: str(value or "").lower())
+    return db.execute("""SELECT id,title,category FROM print_models WHERE archived=0
+        AND instr(search_lower(title||' '||category||' '||tags||' '||material),?)
+        ORDER BY updated DESC LIMIT ?""", (query, limit)).fetchall()
+
+
 @router.get("/search", response_class=HTMLResponse)
 def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(get_db)):
     # Оставляем старую страницу для совместимости, но основной поиск теперь через модалку
@@ -47,6 +56,10 @@ def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(
                 link = f"/registry#item-{r['id']}"
                 title = _esc(r["title"])
                 meta = f"Заказчик: {_esc(r['created_by'])} · Статус: {_esc(r['status'])}"
+            elif type_ == "model":
+                link = f"/models#model-{r['id']}"
+                title = _esc(r["title"])
+                meta = _esc(r["category"])
             elif type_ == "warehouse":
                 link = f"/uchet/warehouse?category={quote(r['category'])}&amp;q={quote(r['name'],safe='')}"
                 title = _esc(r["name"])
@@ -81,6 +94,7 @@ def search_page(request: Request, q: str = "", db: sqlite3.Connection = Depends(
         .replace("__RESULTS_ITEMS__", res_items)
         .replace("__RESULTS_WAREHOUSE__", res_warehouse)
         .replace("__RESULTS_BATTERIES__", res_bat)
+        .replace("__RESULTS_MODELS__", render_results(find_models(db, user, q, 30), "model"))
     )
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
 
@@ -136,5 +150,8 @@ def global_search(q: str = "", request: Request = None, db: sqlite3.Connection =
         rows = db.execute("SELECT id, title FROM tasks WHERE assigned_to = ? AND search_lower(title) LIKE ? LIMIT 3", (user["username"], f"%{q}%")).fetchall()
         for r in rows:
             results.append({"type": "Мои задачи", "icon": "✅", "title": r["title"], "link": "/tasks"})
+
+    for r in find_models(db, user, q, 3):
+        results.append({"type": "3D-модели", "icon": "◇", "title": r["title"], "link": f"/models#model-{r['id']}"})
 
     return results
