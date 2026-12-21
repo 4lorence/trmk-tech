@@ -15,6 +15,12 @@ def _fmt(v) -> str:
         return str(v)
 
 
+def _move_detail(label, value, style="color:var(--text-secondary)"):
+    css = "" if value else "no-value"
+    return (f'<td data-label="{label}" class="{css}" style="font-size:12px;{style}">'
+            f'{_esc(value or "—")}</td>')
+
+
 def _delete_move(m, can_delete, path):
     return (
         f'<form action="{path}/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
@@ -191,10 +197,10 @@ def render_tech_warehouse_page(
           <td>{badge}</td>
           <td style="font-weight:500;color:var(--text-primary);">{_esc(m["name"])}</td>
           <td class="tabular" style="white-space:nowrap;">{_fmt(m["qty"])} {_esc(m["unit"])}</td>
-          <td style="font-size:12px;color:var(--text-secondary);">{_esc(m["invoice"] or "—")}</td>
-          <td style="font-size:12px;color:var(--text-muted);font-family:var(--font-mono);">{_esc(m["serial_number"] or "—")}</td>
-          <td style="font-size:12px;color:var(--text-secondary);">{_esc(m["comment"] or "—")}</td>
-          <td style="font-size:12px;color:var(--text-muted);">{_esc((m["user_name"] if "user_name" in m.keys() else "") or "—")}</td>
+          {_move_detail("Накладная", m["invoice"])}
+          {_move_detail("Серийный №", m["serial_number"], "color:var(--text-muted);font-family:var(--font-mono)")}
+          {_move_detail("Примечание", m["comment"])}
+          {_move_detail("Кто", m["user_name"] if "user_name" in m.keys() else "", "color:var(--text-muted)")}
           <td style="text-align:right;">{del_btn}</td>
         </tr>"""
     if not move_rows:
@@ -304,7 +310,7 @@ def render_tech_warehouse_page(
         </table>"""
     else:
         table_html = f"""
-        <table>
+        <table id="moveHistory">
           <thead>
             <tr>
               <th>Раздел / Лист</th>

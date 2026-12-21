@@ -45,7 +45,7 @@ __DRAWER_CSS__
   </div>
 
   <form action="/search" method="GET" class="glass search-bar">
-    <input type="text" name="q" class="search-input" placeholder="Введите название, имя или емкость АКБ…" value="__QUERY__" autofocus>
+    <input type="text" aria-label="Глобальный поиск" name="q" class="search-input" placeholder="Название, имя или ёмкость…" value="__QUERY__" autofocus>
   </form>
 
   <div id="results">

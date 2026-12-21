@@ -5,7 +5,7 @@ INFO_HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#09090b"><title>База знаний</title>
 <script>__THEME_INIT__</script>
-<script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+<script defer src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
 <style>
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
@@ -107,13 +107,14 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 .lightbox { position: fixed; inset: 0; background: rgba(0,0,0,0.9); z-index: 9999; display: none; align-items: center; justify-content: center; padding: 20px; }
 .lightbox img { max-width: 95vw; max-height: 95vh; object-fit: contain; border-radius: 4px; }
 
-/* Hide mobile elements */
+.sidebar[hidden] { display:none; }
 .mobile-back-btn { display: none; margin-bottom: 12px; }
 
 @media(max-width: 900px) {
   .doc-layout { flex-direction: column; }
   .sidebar { width: 100%; max-height: none; display: none; }
-  .sidebar.show { display: flex; }
+  .sidebar.show:not([hidden]) { display: flex; }
+  .sidebar.show:not([hidden]) + .content { display:none; }
   .content { width: 100%; padding: 16px; }
   .mobile-back-btn { display: inline-flex; }
   .video-grid { grid-template-columns: 1fr; }
@@ -268,12 +269,13 @@ function switchView(view) {
   const btnNew = document.getElementById('btnNewArticle');
 
   if (view === 'articles') {
-    sidebar.style.display = window.innerWidth <= 900 ? 'none' : 'flex';
+    sidebar.hidden = false;
+    sidebar.classList.add('show');
     btnNew.style.display = CAN_CREATE ? 'inline-flex' : 'none';
     content.innerHTML = '<div class="empty-state">Выберите статью в меню слева...</div>';
-    loadArticles();
+    loadArticles(document.getElementById('searchInput').value.trim());
   } else {
-    sidebar.style.display = 'none';
+    sidebar.hidden = true;
     btnNew.style.display = 'none';
     loadVideos();
   }
@@ -400,7 +402,7 @@ function debouncedSearch() {
 // --- СТАТЬИ ---
 async function loadArticle(id) {
   currentArticleId = id;
-  if (window.innerWidth <= 900) document.getElementById('sidebar').classList.remove('show');
+  document.getElementById('sidebar').classList.remove('show');
   
   const content = document.getElementById('mainContent');
   content.innerHTML = '<div class="skeleton skeleton-title" style="width:50%"></div><div class="skeleton skeleton-text"></div><div class="skeleton skeleton-text"></div>';
@@ -416,6 +418,10 @@ async function loadArticle(id) {
     
     renderArticleView(data);
   } catch(e) { content.innerHTML = 'Ошибка загрузки статьи'; }
+}
+
+function renderMarkdown(text) {
+  return window.marked?.parse ? marked.parse(text) : esc(text).replaceAll("\n", "<br>");
 }
 
 function renderArticleView(article) {
@@ -439,7 +445,7 @@ function renderArticleView(article) {
     }
   });
 
-  let mdContent = marked.parse(article.content || '');
+  let mdContent = renderMarkdown(article.content || "");
   const tempDiv = document.createElement('div');
   tempDiv.innerHTML = mdContent;
   tempDiv.querySelectorAll('img').forEach(img => {
@@ -479,7 +485,7 @@ function renderArticleView(article) {
   }
 
   content.innerHTML = `
-    <button class="btn btn-ghost mobile-back-btn" onclick="document.getElementById('sidebar').classList.add('show'); this.style.display='none';">← К списку статей</button>
+    <button class="btn btn-ghost mobile-back-btn" onclick="document.getElementById('sidebar').classList.add('show');">← К списку статей</button>
     
     <div class="article-header">
       <div style="display:flex; justify-content:space-between; align-items:flex-start; gap:16px; flex-wrap:wrap;">
@@ -518,9 +524,7 @@ function renderArticleView(article) {
     </div>
   `;
   
-  if (window.innerWidth <= 900) {
-     content.querySelector('.mobile-back-btn').style.display = 'inline-flex';
-  }
+
 }
 
 // --- РЕДАКТОР ---
@@ -541,7 +545,7 @@ function openEditor(id) {
 function openEditorWithData(article) {
   const isEdit = !!article;
   const content = document.getElementById('mainContent');
-  if (window.innerWidth <= 900) document.getElementById('sidebar').classList.remove('show');
+  document.getElementById('sidebar').classList.remove('show');
 
   const catOptions = {
     'instructions': '📖 Инструкции',
@@ -580,7 +584,7 @@ function openEditorWithData(article) {
       
       <div style="display:flex; gap:12px; margin-top:12px;">
         <button class="btn btn-primary" onclick="saveArticle(${isEdit ? article.id : 'null'})">💾 Сохранить</button>
-        <button class="btn btn-ghost" onclick="${isEdit ? `loadArticle(${article.id})` : `document.getElementById('mainContent').innerHTML='<div class=\\'empty-state\\'>Выберите статью...</div>'`}">Отмена</button>
+        <button class="btn btn-ghost" onclick="${isEdit ? `loadArticle(${article.id})` : `switchView('articles')`}">Отмена</button>
       </div>
     </div>
   `;
@@ -606,7 +610,7 @@ function updatePreview() {
   const text = document.getElementById('editContent').value;
   const preview = document.getElementById('previewArea');
   if (preview) {
-    preview.innerHTML = marked.parse(text);
+    preview.innerHTML = renderMarkdown(text);
   }
 }
 
@@ -650,8 +654,7 @@ async function deleteArticle(id) {
     if (!r.ok) throw new Error();
     toast('Удалено', 'success');
     currentArticleId = null;
-    document.getElementById('mainContent').innerHTML = '<div class="empty-state">Выберите статью...</div>';
-    await loadArticles();
+    switchView('articles');
   } catch(e) { toast('Ошибка удаления', 'error'); }
 }
 
