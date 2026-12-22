@@ -36,10 +36,12 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <section class="catalog">
 <h2><span>1</span> Выберите позицию<button id="reset" hidden>Сбросить</button></h2>
 <div id="picker">
-<div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
+<div class="stock-search"><div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
+<button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки">↻ Обновить<small id="stockTime">…</small></button></div>
 <div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
 <label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small></div>
+<button id="showAllSections" hidden></button>
 <div id="resultsList">Загружаем остатки…</div>
 </div>
 </section>
@@ -125,7 +127,12 @@ body header a,#theme,#installApp{display:flex;align-items:center;justify-content
 header a:hover{color:var(--accent)}
 .brand{display:flex;align-items:center;gap:9px;font-size:17px;letter-spacing:.03em;padding-right:20px;border-right:1px solid var(--border-color)}
 .brand span{color:var(--success)}
-.lookup{position:relative}
+.stock-search{display:flex;align-items:stretch;gap:8px;flex:none}
+.lookup{position:relative;min-width:0;flex:1}
+#syncStock{font-size:13px;min-width:98px;padding:3px 6px;color:var(--accent)}
+#stockTime{font-size:12px;font-variant-numeric:tabular-nums}
+#showAllSections{flex:none;color:var(--ink);font-size:14px;margin-bottom:6px}
+@media(max-width:480px){#picker #searchInput{padding-left:10px;font-size:16px}.lookup svg{display:none}}
 .lookup svg{position:absolute;top:50%;left:16px;transform:translateY(-50%);color:var(--text-muted)}
 #searchInput{padding-left:44px;min-height:52px}
 #reset{margin-left:auto;font-size:14px;background:none;border:none;color:var(--accent);padding:4px;min-height:36px}
@@ -234,7 +241,8 @@ const search=$('searchInput'),submit=$('submitBtn'),list=$('resultsList');
 const fold=s=>s.trim().toLowerCase().replaceAll('ё','е');
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
 let items=[],user='',limit=30,busy=false,online=false;
-let stockVersion=0,statusVersion=0,previousStamp=null,previousCount=null;
+let stockVersion=0,statusVersion=0,searchTimer,lastSync=0;
+const syncButton=$('syncStock'),stockTime=$('stockTime'),showAll=$('showAllSections');
 function notify(msg,error=false){
   const b=$('banner');
   b.textContent=msg;b.hidden=false;b.classList.toggle('error',error);
@@ -264,9 +272,6 @@ async function refreshCount(){
     $('activity').hidden=!active;
     $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
     $('count-date').textContent=finished?'Последняя инвентаризация · '+finished:'Завершённых инвентаризаций пока нет';
-    if(previousStamp!==null&&(previousStamp!==finished||previousCount!==active?.id))loadItems();
-    previousCount=active?.id;
-    previousStamp=finished;
   }catch{
     if(version!==statusVersion)return;
     $('activity').hidden=false;
@@ -274,13 +279,18 @@ async function refreshCount(){
     $('count-date').textContent='';
   }
 }
-function matches(){
+function matches(all=false){
   const section=$('category').value,q=fold(search.value);
-  return items.filter(r=>(!$('available').checked||r.balance>0)&&(!section||r.category===section)&&fold(r.name+' '+r.category).includes(q));
+  return items.filter(r=>(all||((!$('available').checked||r.balance>0)&&(!section||r.category===section)))&&
+    fold(r.name+' '+r.category).includes(q));
 }
 function render(){
   const found=matches(),top=list.scrollTop;
   $('matches').textContent='Найдено '+found.length;
+  const hidden=fold(search.value)&&($('category').value||$('available').checked)
+    ? matches(true).length-found.length : 0;
+  showAll.hidden=!hidden;
+  showAll.textContent='Скрыто фильтрами · '+hidden+' — показать все совпадения';
   list.replaceChildren();
   if(!found.length)list.textContent='Нет совпадений. Проверьте раздел или измените запрос.';
   for(const r of found.slice(0,limit)){
@@ -375,21 +385,52 @@ function update(){
   submit.disabled=busy||!valid||!user;
   submit.textContent=busy?'Списываем…':cart.size?'Списать ('+cart.size+')':'Списать';
 }
-async function loadItems(){
+async function loadItems(force=false){
+  if(!force&&(busy||syncButton.disabled))return;
+  clearTimeout(searchTimer);
   const version=++stockVersion;
+  syncButton.disabled=true;
+  stockTime.textContent='Проверяем…';
   try{
     const result=await readKiosk('/api/kiosk/items');
     if(version!==stockVersion)return;
-    if(online&&JSON.stringify(items)===JSON.stringify(result))return;
-    items=result;online=true;
-    const indexed=new Map(items.map(r=>[keyOf(r),r]));
-    for(const [key,line] of cart)line.record=indexed.get(key);
-    render();
-  }catch{if(version===stockVersion)online=false;}
-  $('offline').hidden=online;update();
+    if(!Array.isArray(result))throw Error();
+    const changed=!online||JSON.stringify(items)!==JSON.stringify(result);
+    online=true;
+    if(changed){
+      items=result;
+      const indexed=new Map(items.map(r=>[keyOf(r),r]));
+      for(const [key,line] of cart)line.record=indexed.get(key);
+      render();
+    }
+    lastSync=Date.now();
+  }catch{
+    if(version!==stockVersion)return;
+    online=false;
+  }finally{
+    if(version===stockVersion){
+      syncButton.disabled=false;
+      stockTime.textContent=lastSync?new Date(lastSync).toLocaleTimeString('ru-RU'):'Нет данных';
+      $('offline').hidden=online;
+      update();
+    }
+  }
 }
-search.oninput=$('category').onchange=$('available').onchange=()=>{
+function filterStock(){
   limit=30;list.scrollTop=0;render();
+}
+showAll.onclick=()=>{
+  $('category').value='';$('available').checked=false;
+  filterStock();
+};
+$('category').onchange=$('available').onchange=filterStock;
+search.oninput=()=>{
+  filterStock();
+  clearTimeout(searchTimer);
+  if(fold(search.value)){
+    // Recheck the catalog after typing, even when the periodic timer was suspended.
+    searchTimer=setTimeout(()=>{if(!busy&&fold(search.value))loadItems(true);},450);
+  }
 };
 search.onkeydown=e=>{
   if(e.key!=='Enter'||!fold(search.value))return;
@@ -472,16 +513,24 @@ submit.onclick=async()=>{
     }
   }catch{notify('Нет подтверждения выдачи. Проверьте историю перед повтором.',true);}
   finally{
-    await loadItems();busy=false;$('workspace').inert=false;update();
+    await loadItems(true);busy=false;$('workspace').inert=false;update();
     if(!cart.size&&matchMedia('(pointer:fine)').matches)search.focus({preventScroll:true});
   }
 };
-function refresh(){if(!document.hidden){refreshCount();loadItems();}}
-$('retry').onclick=refresh;
+function refresh(){
+  if(document.hidden||busy||syncButton.disabled)return;
+  refreshCount();
+  loadItems();
+}
+$('retry').onclick=syncButton.onclick=refresh;
 document.addEventListener('visibilitychange',refresh);
-window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
+window.addEventListener('pageshow',refresh);
 window.addEventListener('focus',refresh);
-setInterval(()=>{if(!document.hidden)refreshCount();},15000);
-setInterval(()=>{if(!document.hidden&&!busy)loadItems();},30000);
+window.addEventListener('online',refresh);
+document.addEventListener('resume',refresh);
+document.addEventListener('pointerdown',()=>{
+  if(Date.now()-lastSync>15000)refresh();
+});
+setInterval(refresh,15000);
 update();refresh();
 """
