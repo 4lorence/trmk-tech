@@ -299,6 +299,11 @@ def init_db() -> None:
         c.execute("CREATE INDEX IF NOT EXISTS idx_audit_created ON audit_log(created_at DESC)")
 
         migrate_kiosk_issues(c)
+        # NULL issue_id фиксирует отмену запроса, который ещё мог быть в пути.
+        c.execute("""CREATE TABLE IF NOT EXISTS kiosk_requests(
+            terminal_id INTEGER NOT NULL, request_id TEXT NOT NULL,
+            issue_id INTEGER, fingerprint TEXT,
+            PRIMARY KEY(terminal_id, request_id))""")
 
         c.execute("""CREATE TABLE IF NOT EXISTS admin_meta(key TEXT PRIMARY KEY, value TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS admin_sessions(

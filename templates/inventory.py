@@ -26,6 +26,7 @@ PANEL = """
 <div class="bar">
 <input type="search" id="countQuery" class="input grow" aria-label="Поиск по названию" placeholder="Поиск по названию">
 <select id="countSection" class="select" aria-label="Раздел инвентаризации"><option value="all">Все разделы</option>COUNT_OPTIONS</select>
+<button id="countResetView" class="btn btn-ghost" hidden>К началу списка</button>
 <button id="countRefresh" class="btn btn-ghost">Обновить остатки</button>
 <button id="countUndo" class="btn btn-ghost">Отменить действие</button>
 <button id="countAdd" class="btn btn-primary">+ Добавить</button>
@@ -61,7 +62,7 @@ PANEL = """
 <button class="btn btn-primary" id="countFinish">Завершить инвентаризацию</button>
 </footer>
 </div></dialog>
-<script src="/static/js/inventory.js?v=24" defer></script>
+<script src="/static/js/inventory.js?v=29" defer></script>
 """
 
 

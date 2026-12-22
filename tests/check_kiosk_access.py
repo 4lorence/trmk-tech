@@ -1,5 +1,7 @@
 """Integration checks with test accounts in a disposable SQLite database."""
 
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import os
 import sqlite3
 import sys
@@ -127,7 +129,16 @@ def run():
     assert basket(lines).status_code == 409
     assert terminal.get("/api/kiosk/items").json() == before
     lines[1]["qty"] = 1.25
-    issued = basket(lines)
+    payload = dict(user_name="Reader", items=lines, request_id="a"*32)
+    issued = terminal.post(url, json=payload)
+    retry = terminal.post(url, json=payload)
+    assert retry.json() == issued.json(), (issued.json(), retry.json())
+    resolve = "/api/kiosk/resolve/"
+    assert terminal.post(resolve + "a"*32).json()["id"] == issued.json()["id"]
+    assert terminal.post(url, json=dict(payload, items=lines[:1])).status_code == 409
+    assert employee.post(resolve + "b"*32).status_code == 403
+    assert terminal.post(resolve + "b"*32).json()["status"] == "cancelled"
+    assert terminal.post(url, json=dict(payload, request_id="b"*32)).status_code == 409
     assert issued.is_success and issued.json()["count"] == 2
     balances = {r["name"]: r["balance"] for r in terminal.get("/api/kiosk/items").json()}
     assert balances["Box"] == 2 and balances["Pen"] == 2.75
@@ -172,6 +183,25 @@ def run():
         assert "Pen" in content and "Box" in content
     # Архивная выдача одной позиции также остаётся в истории.
     assert "Архив" in second and "Paper" in second
+
+    # Две кассы одновременно пытаются забрать последнюю единицу.
+    database.init_db()
+    assert terminal.post(url, json=payload).json() == issued.json()
+    def compete(name, token):
+        client = TestClient(app, cookies=terminal.cookies, follow_redirects=False)
+        gate.wait(timeout=5)
+        return client.post(url, json=dict(user_name="Reader", items=[dict(name=name, qty=1)], request_id=token))
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        for i, tokens in enumerate([("c"*32, "d"*32), ("e"*32, "e"*32)]):
+            gate = Barrier(2)
+            jobs = [pool.submit(compete, f"Тест {i}", token) for token in tokens]
+            a, b = [job.result() for job in jobs]
+            if i == 0:
+                assert sorted([a.status_code,b.status_code]) == [200,409]
+            else:
+                assert a.is_success and a.json() == b.json()
+    balances = {r["name"]: r["balance"] for r in terminal.get("/api/kiosk/items").json()}
+    assert balances["Тест 0"] == balances["Тест 1"] == 0
 
     # Имитация базы прежней версии. Строки без известного номера оставляем отдельно.
     with sqlite3.connect(":memory:") as old:

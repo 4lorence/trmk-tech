@@ -1,6 +1,10 @@
 """Режим Киоск (/kiosk) для планшета с логированием в audit_log."""
 
+import hashlib
+import json
 import sqlite3
+from typing import Optional
+from uuid import UUID
 from fastapi import Response, Request
 from security import is_kiosk, staff_names
 from inventory import current_count, stock_rows, last_count, require_balance, amount
@@ -32,18 +36,20 @@ class TakeLine(BaseModel):
 
 
 class KioskTake(TakeLine):
+    request_id: Optional[UUID] = None
     user_name: str
 
 
 class Basket(BaseModel):
+    request_id: Optional[UUID] = None
     user_name: str
     items: list[TakeLine]
 
 
 @router.get("/kiosk", response_class=HTMLResponse)
-def kiosk_page(db: sqlite3.Connection = Depends(get_db)):
+def kiosk_page(terminal=Depends(require_terminal), db: sqlite3.Connection = Depends(get_db)):
     users_list = staff_names(db, "kiosk")
-    html = render_kiosk_page(users_list, THEME_INIT_SCRIPT, DRAWER_CSS)
+    html = render_kiosk_page(users_list, THEME_INIT_SCRIPT, DRAWER_CSS, terminal["id"])
     return HTMLResponse(content=html, headers={"Cache-Control": "no-store"})
 
 
@@ -100,7 +106,7 @@ def kiosk_take(
     terminal=Depends(require_terminal),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    return issue(db, terminal, data.user_name, [data])
+    return issue(db, terminal, data.user_name, [data], data.request_id)
 
 
 @router.post("/api/kiosk/basket")
@@ -109,10 +115,23 @@ def kiosk_basket(
     terminal=Depends(require_terminal),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    return issue(db, terminal, data.user_name, data.items)
+    return issue(db, terminal, data.user_name, data.items, data.request_id)
 
 
-def issue(db, terminal, username, lines):
+@router.post("/api/kiosk/resolve/{request_id}")
+def resolve_issue(request_id: UUID, terminal=Depends(require_terminal), db: sqlite3.Connection = Depends(get_db)):
+    """Сверка после обрыва связи. Никогда не инициирует выдачу."""
+    key = (terminal["id"], request_id.hex)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        db.execute("INSERT OR IGNORE INTO kiosk_requests(terminal_id,request_id) VALUES(?,?)", key)
+        number = db.execute(
+            "SELECT issue_id FROM kiosk_requests WHERE terminal_id=? AND request_id=?", key
+        ).fetchone()[0]
+    return {"status": "ok" if number is not None else "cancelled", "id": number}
+
+
+def issue(db, terminal, username, lines, request_id=None):
     uname = username.strip()
     if not lines:
         raise HTTPException(422, "Корзина пуста")
@@ -126,6 +145,18 @@ def issue(db, terminal, username, lines):
 
     with db:
         db.execute("BEGIN IMMEDIATE")
+        if request_id:
+            token = (terminal["id"], request_id.hex)
+            canonical = json.dumps([uname, sorted(positions.items())])
+            fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
+            previous = db.execute(
+                "SELECT issue_id,fingerprint FROM kiosk_requests WHERE terminal_id=? AND request_id=?", token
+            ).fetchone()
+            if previous:
+                if previous[0] is None or previous[1] != fingerprint:
+                    raise HTTPException(409, "Запрос отменён или состав выдачи изменился.")
+                return {"status": "ok", "count": len(positions), "id": previous[0]}
+
         if uname not in staff_names(db, "kiosk"):
             raise HTTPException(422, "Выберите сотрудника из списка")
 
@@ -154,5 +185,10 @@ def issue(db, terminal, username, lines):
                 (cur.lastrowid, terminal["id"], terminal["username"],
                  f"Киоск · Выдача №{first_id} · Получатель {uname} — Расход [{category}]: {name} -{qty:g} {unit}",
                  now),
+            )
+        if request_id:
+            db.execute(
+                "INSERT INTO kiosk_requests(terminal_id,request_id,issue_id,fingerprint) VALUES(?,?,?,?)",
+                (*token, first_id, fingerprint),
             )
     return {"status": "ok", "count": len(positions), "id": first_id}

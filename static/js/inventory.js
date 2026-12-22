@@ -8,6 +8,26 @@
   const field=k=>form.elements.namedItem(k);
   let draft={}, busy=false, page=1, mode='all', sorted=[], filtered=[], checked, pending, diff;
   let nextKey=null;
+  // Only view preferences, never draft quantities or unsaved form values.
+  const viewKey='count-view:'+path;
+  function rememberView(){
+    if(!box.open||busy||draft.readonly||!draft.id)return;
+    const view={id:draft.id,version:draft.version,mode,page,query:query.value,
+      section:section.value,top:rows.scrollTop};
+    try{sessionStorage.setItem(viewKey,JSON.stringify(view));}catch{}
+  }
+  function resumeView(){
+    let view;
+    try{view=JSON.parse(sessionStorage.getItem(viewKey));}catch{}
+    if(!view||draft.readonly||view.id!==draft.id||view.version!==draft.version)return;
+    if(!['all','checked','unchecked','review','diff'].includes(view.mode))return;
+    if(!Number.isSafeInteger(view.page)||view.page<1)return;
+    mode=view.mode;page=view.page;query.value=view.query;
+    section.value=view.section;
+    if(!section.value)section.value='all';
+    draw();rows.scrollTop=view.top;
+  }
+  window.addEventListener('pagehide',rememberView);
   try {size.value=localStorage.getItem(box.dataset.size)||'20';} catch {}
   if(!size.value) size.value='20';
   const node=(tag,text,cls='')=>{
@@ -69,9 +89,11 @@
     const before=saved.textContent;
     saved.textContent=op==='preview'?'Готовим ведомость…':'Сохранение…';
     el('Content').inert=true;
+    const controller=new AbortController();
+    const timeout=setTimeout(()=>controller.abort(),30000);
     try {
       const res=await fetch(path+'/inventory',{
-        method:'POST',headers:{'Content-Type':'application/json'},
+        method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},
         body:JSON.stringify({op,id:draft.id,version:draft.version,...data})
       });
       const result=await res.json();
@@ -103,15 +125,19 @@
       el('Content').hidden=false;
       el('Content').inert=false;
       draw(advance||focus);
+      if(op==='start')resumeView();
       if(advance && filtered.includes(advance)) edit(advance);
     } catch(e) {
       saved.textContent=op==='preview'?before:'Проверьте сохранение';
-      if(op==='start'){box.close();window.syncCountStatus();alert(e.message);}
+      const message=e.name==='AbortError'||e instanceof TypeError ?
+        (op==='preview'?'Не удалось получить ведомость. Проверьте связь и попробуйте снова.':
+        'Нет подтверждения от сервера. Проверьте связь и состояние склада перед повтором.'):e.message;
+      if(op==='start'){box.close();window.syncCountStatus();alert(message);}
       else if(box.open){
-        el('Error').textContent=e.message;
+        el('Error').textContent=message;
         el('Error').scrollIntoView({block:'nearest'});
-      } else alert(e.message);
-    } finally {busy=false;el('Content').inert=false;el('Loading').hidden=true;}
+      } else alert(message);
+    } finally {clearTimeout(timeout);busy=false;el('Content').inert=false;el('Loading').hidden=true;}
   }
   window.openCount=()=>{
     if(busy||box.open)return;
@@ -161,6 +187,8 @@
       b.disabled=!form.hidden;
     }
     query.disabled=section.disabled=size.disabled=!form.hidden;
+    el('ResetView').hidden=mode==='all'&&!query.value&&section.value==='all'&&page===1;
+    el('ResetView').disabled=!form.hidden;
     rows.replaceChildren();
     const needle=fold(query.value.trim());
     const keys=mode==='diff'?[...diff].sort((a,b)=>order.compare(row(a).name,row(b).name)):sorted;
@@ -236,6 +264,7 @@
     query.value='';section.value='all';resetPage();
   };
   query.oninput=section.onchange=resetPage;
+  el('ResetView').onclick=()=>{mode='all';query.value='';section.value='all';resetPage();};
   size.onchange=()=>{try{localStorage.setItem(box.dataset.size,size.value);}catch{}resetPage();};
   el('Prev').onclick=()=>{page--;rows.scrollTop=0;draw();};
   el('Next').onclick=()=>{page++;rows.scrollTop=0;draw();};
@@ -249,8 +278,8 @@
     el('Expand').setAttribute('aria-pressed',String(full));
   };
   const safeClose=()=>!busy&&(form.hidden||confirm('Закрыть без сохранения открытой строки? Остальной черновик сохранится.'));
-  el('Close').onclick=()=>{if(safeClose())box.close();};
-  box.oncancel=e=>{if(!safeClose())e.preventDefault();};
+  el('Close').onclick=()=>{if(safeClose()){rememberView();box.close();}};
+  box.oncancel=e=>{if(!safeClose())e.preventDefault();else rememberView();};
   window.addEventListener('beforeunload',e=>{
     if(box.open&&!form.hidden){e.preventDefault();e.returnValue='';}
   });

@@ -89,6 +89,17 @@ def run():
         assert field.input_value() == "17"
         assert not page.locator("#viewToggleBtn").count()
         assert field.is_enabled() and row.locator("select").is_enabled()
+        # A second device changes stock while this screen still shows 17.
+        api=f"/api/batteries/{ref}"
+        assert client.patch(api,json={"quantity":19}).is_success
+        field.fill("21")
+        field.press("Enter")
+        page.wait_for_selector(f'#bat-{ref}[data-quantity="19"]',timeout=2500)
+        assert field.input_value()=="19"
+        assert db.execute("SELECT quantity FROM batteries WHERE id=?", (ref,)).fetchone()==(19,)
+        field.fill("17")
+        field.press("Enter")
+        page.wait_for_selector(f'#bat-{ref}[data-quantity="17"]')
         page.click("#akbFocus")
         assert not page.is_visible("#drawer")
         page.keyboard.press("Escape")
@@ -106,6 +117,15 @@ def run():
         page.fill("#newQty", "9")
         page.click("#addBatBtn")
         page.wait_for_selector('[data-capacity="98766"]')
+        assert client.patch(api,json={"quantity":-1}).status_code==422
+        assert client.patch(api,json={"capacity":0}).status_code==422
+        example=dict(capacity=87654,chemistry="LiPO",category="not_bg",quantity=2)
+        original=client.post("/api/batteries",json=example).json()["id"]
+        old_url=f"/api/batteries/{original}"
+        assert client.delete(old_url).is_success
+        assert client.patch(old_url,json={"quantity":3}).status_code==404
+        assert client.post("/api/batteries",json=example).is_success
+        assert client.post(old_url+"/restore").status_code==409
         assert client.get("/api/export/akb").status_code == 200
         assert client.post("/login", data=dict(username="Reader", password="test-only")).status_code == 303
         page.goto(url)
