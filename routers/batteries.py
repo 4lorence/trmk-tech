@@ -6,8 +6,8 @@ import json
 from datetime import datetime
 from typing import Optional
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, StreamingResponse, RedirectResponse
-from pydantic import BaseModel
+from fastapi.responses import JSONResponse, HTMLResponse, StreamingResponse, RedirectResponse
+from pydantic import BaseModel, Field
 
 try:
     from openpyxl import Workbook
@@ -25,9 +25,10 @@ from utils import _esc
 router = APIRouter()
 
 class BatteryUpdate(BaseModel):
-    capacity: Optional[int] = None
+    expected: Optional[str] = None
+    capacity: Optional[int] = Field(None, gt=0)
     chemistry: Optional[str] = None
-    quantity: Optional[int] = None
+    quantity: Optional[int] = Field(None, ge=0)
     note: Optional[str] = None
 
 class BatteryCreate(BaseModel):
@@ -69,12 +70,37 @@ def list_batteries(db: sqlite3.Connection = Depends(get_db)):
     rows = db.execute("SELECT * FROM batteries WHERE is_deleted=0 OR is_deleted IS NULL ORDER BY capacity DESC, chemistry ASC").fetchall()
     return [dict(r) for r in rows]
 
+def check_unique(db, capacity, chemistry, category, exclude=None):
+    duplicate = db.execute(
+        """SELECT 1 FROM batteries WHERE capacity=? AND chemistry=? AND category=?
+           AND COALESCE(is_deleted,0)=0 AND id IS NOT ?""",
+        (capacity, chemistry, category, exclude),
+    ).fetchone()
+    if duplicate:
+        raise HTTPException(409, "АКБ с такой ёмкостью и химией уже есть в этой категории.")
+
+
 @router.patch("/api/batteries/{bat_id}")
 def update_battery(bat_id: int, data: BatteryUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "batteries.edit")
-    old = db.execute("SELECT * FROM batteries WHERE id = ?", (bat_id,)).fetchone()
+    db.execute("BEGIN IMMEDIATE")
+    old = db.execute("SELECT * FROM batteries WHERE id = ? AND COALESCE(is_deleted,0)=0", (bat_id,)).fetchone()
     if not old: raise HTTPException(status_code=404, detail="Позиция не найдена")
     
+    if data.expected is not None:
+        fields = [k for k in ("quantity", "note", "capacity", "chemistry") if getattr(data, k) is not None]
+        if len(fields) != 1:
+            raise HTTPException(422, "Изменяйте одно поле за раз.")
+        current = old[fields[0]]
+        if str(current if current is not None else "") != data.expected:
+            return JSONResponse(status_code=409, content={
+                "current": current if current is not None else "",
+                "updated_at": old["updated_at"], "updated_by": old["updated_by"],
+                "detail": "Значение уже изменено. Показаны данные с сервера. Проверьте их перед повторной правкой.",
+            })
+    if data.capacity is not None or data.chemistry is not None:
+        check_unique(db, data.capacity or old["capacity"],
+                     old["chemistry"] if data.chemistry is None else data.chemistry, old["category"], bat_id)
     old_dict = dict(old)
     updates, params, changes = [], [], []
     
@@ -100,8 +126,8 @@ def update_battery(bat_id: int, data: BatteryUpdate, request: Request, db: sqlit
 def create_battery(data: BatteryCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "batteries.create")
     if data.capacity <= 0 or data.quantity < 0: raise HTTPException(status_code=400, detail="Некорректные значения")
-    dup = db.execute("SELECT id FROM batteries WHERE capacity = ? AND chemistry = ? AND category = ? AND (is_deleted=0 OR is_deleted IS NULL)", (data.capacity, data.chemistry, data.category)).fetchone()
-    if dup: raise HTTPException(status_code=400, detail="Такой тип уже есть")
+    db.execute("BEGIN IMMEDIATE")
+    check_unique(db, data.capacity, data.chemistry, data.category)
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     try:
         cur = db.cursor()
@@ -113,7 +139,8 @@ def create_battery(data: BatteryCreate, request: Request, db: sqlite3.Connection
 @router.delete("/api/batteries/{bat_id}")
 def delete_battery(bat_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "batteries.delete")
-    old = db.execute("SELECT * FROM batteries WHERE id = ?", (bat_id,)).fetchone()
+    db.execute("BEGIN IMMEDIATE")
+    old = db.execute("SELECT * FROM batteries WHERE id = ? AND COALESCE(is_deleted,0)=0", (bat_id,)).fetchone()
     if not old: raise HTTPException(status_code=404, detail="Не найдена")
     old_dict = dict(old)
     try:
@@ -125,6 +152,11 @@ def delete_battery(bat_id: int, request: Request, db: sqlite3.Connection = Depen
 @router.post("/api/batteries/{bat_id}/restore")
 def restore_battery(bat_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
     user = require_perm(request, db, "batteries.delete")
+    db.execute("BEGIN IMMEDIATE")
+    old = db.execute("SELECT * FROM batteries WHERE id=? AND is_deleted=1", (bat_id,)).fetchone()
+    if not old:
+        raise HTTPException(404, "Удалённая позиция не найдена")
+    check_unique(db, old["capacity"], old["chemistry"], old["category"], bat_id)
     db.execute("UPDATE batteries SET is_deleted = 0 WHERE id = ?", (bat_id,))
     _audit(db, "battery", bat_id, "update", user, f"Восстановлена АКБ №{bat_id}")
     db.commit()

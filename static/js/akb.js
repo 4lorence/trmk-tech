@@ -140,11 +140,18 @@ async function saveField(input) {
   input.disabled = true;
   try {
     const result = await fetch('/api/batteries/' + row.dataset.id, {
-      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({[field]:value})
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({[field]:value,expected:old})
     });
-    if (!result.ok) throw Error();
     const data = await result.json();
-    row.dataset[field] = value;
+    const conflict = result.status === 409 && Object.hasOwn(data,'current');
+    if (!result.ok && !conflict) {
+      input.value = old;
+      toast(result.status===404 ? 'АКБ удалён. Обновите страницу.' :
+        typeof data.detail==='string' ? esc(data.detail) : 'Не удалось сохранить изменение', 'error');
+      return;
+    }
+    if (conflict) input.value = data.current;
+    row.dataset[field] = input.value;
     if (sortKey === field) {
       // Не перемещаем строку под курсором во время редактирования.
       const button = table.querySelector("button[data-sort=" + field + "]");
@@ -162,7 +169,8 @@ async function saveField(input) {
       row.animate([{backgroundColor:'var(--accent-glow)'},{backgroundColor:'transparent'}],450);
     totals();
     filter(false);
-    toast('Сохранено', 'success');
+    if(conflict) toast(esc(data.detail),'error');
+    else toast('Сохранено', 'success');
   } catch {
     input.value = old;
     toast('Не удалось сохранить изменение', 'error');
@@ -211,6 +219,11 @@ async function undoDelete(id, btn) {
   btn.disabled = true;
   try {
     const res = await fetch('/api/batteries/' + id + '/restore', {method:'POST'});
+    if (res.status===409) {
+      btn.closest('.toast').remove();
+      toast('Такой АКБ уже создан. Обновите страницу.', 'error');
+      return;
+    }
     if (!res.ok) throw Error();
     delete akb('bat-' + id).dataset.deleted;
     totals();

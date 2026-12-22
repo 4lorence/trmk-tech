@@ -102,6 +102,18 @@ def run():
             page.wait_for_selector("#countRows .count-row:has-text('Черновик')")
             assert page.inner_text("#countRows .count-row strong") == ("71 шт." if store == UNIT else "19 шт.")
             page.click("#countClose")
+            page.reload()
+            page.click("#openInventory")
+            page.wait_for_selector("#countContent")
+            assert page.input_value("#countQuery")=="Черновик"
+            page.click("#countResetView")
+            assert page.input_value("#countQuery")==""
+            page.click("#countNext")
+            page.click("#countClose")
+            page.click("#openInventory")
+            page.wait_for_selector("#countContent")
+            assert page.inner_text("#countRange").startswith("2 /")
+            page.click("#countClose")
             page.click("#stockSummary summary")
             assert not page.is_visible("#stockSummary b") and page.is_visible("#activeCountBanner")
             page.click("#stockSummary summary")

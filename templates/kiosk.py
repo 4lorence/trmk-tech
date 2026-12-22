@@ -10,7 +10,7 @@ from utils import _esc
 WORKSPACE_CSS = (Path(__file__).resolve().parents[1] / "static" / "workspace.css").read_text(encoding="utf-8")
 
 
-def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str:
+def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, terminal_id: int = 0) -> str:
     users = "".join(
         f'<button type="button" class="user-chip" aria-pressed="false" data-user="{_esc(u)}">{_esc(u)}</button>'
         for u in sorted(users_list, key=str.casefold)
@@ -22,7 +22,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <title>Выдача · Склад ТЭЧ</title>
 {install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
-<body class="kiosk"><main id="screen"><div class="page">
+<body class="kiosk" data-terminal="{terminal_id}"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
@@ -305,6 +305,16 @@ const search=$('searchInput'),submit=$('submitBtn'),list=$('resultsList');
 const fold=s=>s.trim().toLowerCase().replaceAll('ё','е');
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
 let items=[],user='',limit=30,busy=false,online=false;
+const storageKey='kiosk-pending-'+document.body.dataset.terminal;
+let pending='';
+try{pending=sessionStorage.getItem(storageKey)||'';}catch{}
+function remember(id){
+  pending=id;
+  try{
+    if(id)sessionStorage.setItem(storageKey,id);
+    else sessionStorage.removeItem(storageKey);
+  }catch{}
+}
 let stockVersion=0,statusVersion=0,searchTimer,lastSync=0;
 const syncButton=$('syncStock'),stockTime=$('stockTime'),showAll=$('showAllSections');
 function notify(msg,error=false){
@@ -458,6 +468,15 @@ function update(){
     user?user:cart.size?'Выберите сотрудника':'Корзина пуста';
   status.title=status.textContent;
   status.classList.toggle('error',!online||!!cart.size&&!valid);
+  $('workspace').inert=busy||!!pending;
+  if(pending){
+    $('jump').disabled=true;
+    $('jumpLabel').textContent='Выдача не подтверждена';
+    status.textContent=busy?'Ждём ответ':'Нужна сверка';
+    submit.disabled=busy;
+    submit.textContent=busy?'Проверяем…':'Проверить';
+    return;
+  }
   submit.disabled=busy||!valid||!user;
   submit.textContent=busy?'Списываем…':cart.size?'Списать ('+cart.size+')':'Списать';
 }
@@ -586,33 +605,72 @@ $('reset').onclick=()=>{
   if(cart.size&&!confirm('Очистить корзину и сбросить получателя?'))return;
   resetIssue();search.focus();
 };
-submit.onclick=async()=>{
+async function send(url,data){
+  const controller=new AbortController();
+  const timer=setTimeout(()=>controller.abort(),10000);
+  try{
+    const response=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},
+      signal:controller.signal,body:JSON.stringify(data)});
+    if([401,403].includes(response.status))location.replace('/login');
+    const result=await response.json();
+    if(response.ok && ['ok','cancelled'].includes(result.status))return result;
+    if([409,422].includes(response.status)&&data.items){
+      return {status:'rejected',detail:typeof result.detail==='string'?result.detail:'Проверьте данные выдачи'};
+    }
+    throw Error();
+  }finally{clearTimeout(timer);}
+}
+async function checkout(lines){
+  if(busy)return;
+  busy=true;
+  const issuing=!!lines;
+  if(issuing){
+    const bytes=crypto.getRandomValues(new Uint8Array(16));
+    remember(Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join(''));
+  }
+  update();
+  if(issuing)submit.textContent='Списываем…';
+  try{
+    let result;
+    if(issuing){
+      try{
+        result=await send('/api/kiosk/basket',{request_id:pending,items:lines,user_name:user});
+      }catch{
+        submit.textContent='Проверяем…';
+      }
+    }
+    // A check only looks up the receipt or cancels an unprocessed token.
+    if(!result)result=await send('/api/kiosk/resolve/'+pending,{});
+    remember('');
+    if(result.status==='ok'){
+      const summary=lines?.length===1?lines[0].name+' — '+fmt(lines[0].qty)+' '+lines[0].unit:
+        cart.size?'позиций: '+cart.size:'';
+      notify(['Списано №'+result.id,summary,user,wish()].filter(Boolean).join(' · '));
+      online=false;resetIssue();
+    }else{
+      notify(result.detail||'Списания не было. Проверьте корзину перед новой выдачей.',true);
+    }
+  }catch{
+    notify('Нет ответа. Нажмите «Проверить» после восстановления связи.',true);
+  }finally{
+    busy=false;update();
+    if(!pending){
+      refreshCount();loadItems(true);
+      if(!cart.size&&matchMedia('(pointer:fine)').matches)search.focus({preventScroll:true});
+    }
+  }
+}
+submit.onclick=()=>{
   if(busy||submit.disabled)return;
+  if(pending)return checkout();
   const lines=Array.from(cart.values(),({record:{name,unit,category},input})=>
     ({name,unit,category,qty:input.valueAsNumber}));
-  busy=true;$('workspace').inert=true;update();
-  try{
-    const r=await fetch('/api/kiosk/basket',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({items:lines,user_name:user})});
-    if([401,403].includes(r.status))location.replace('/login');
-    if(!r.ok){
-      const err=await r.json();
-      notify(typeof err.detail==='string'?err.detail:'Проверьте данные выдачи',true);
-    }else{
-      const result=await r.json();
-      if(result.status!=='ok')throw Error();
-      const summary=lines.length===1?lines[0].name+' — '+fmt(lines[0].qty)+' '+lines[0].unit:'позиций: '+result.count;
-      notify('Списано · '+summary+' · '+user+' · '+wish());
-      online=false;resetIssue();
-    }
-  }catch{notify('Нет подтверждения выдачи. Проверьте историю перед повтором.',true);}
-  finally{
-    await loadItems(true);busy=false;$('workspace').inert=false;update();
-    if(!cart.size&&matchMedia('(pointer:fine)').matches)search.focus({preventScroll:true});
-  }
+  return checkout(lines);
 };
 function refresh(){
-  if(document.hidden||busy||syncButton.disabled)return;
+  if(document.hidden||busy)return;
+  if(pending)return checkout();
+  if(syncButton.disabled)return;
   refreshCount();
   loadItems();
 }

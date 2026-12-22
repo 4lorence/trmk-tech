@@ -30,13 +30,23 @@ def run():
     assert client.post("/login",data=dict(username="Desk",password="test-only")).headers["location"]=="/kiosk"
     fail = False
 
+    drop = set()
+    posts = []
     def serve(route):
         url = urlsplit(route.request.url)
         if url.hostname != "sync.test":
             return route.abort()
         if fail and url.path == "/api/kiosk/items":
             return route.abort()
-        result = client.get(url.path+"?"+url.query)
+        if route.request.method=="POST":
+            posts.append(url.path)
+            if ("before" in drop and url.path.endswith("/basket")) or ("resolve" in drop and "/resolve/" in url.path):
+                return route.abort()
+            result = client.post(url.path,json=route.request.post_data_json)
+            if "after" in drop and url.path.endswith("/basket"):
+                return route.abort()
+        else:
+            result = client.get(url.path+"?"+url.query)
         route.fulfill(status=result.status_code,content_type=result.headers.get("content-type"),body=result.content)
 
     with sync_playwright() as pw:
@@ -73,6 +83,25 @@ def run():
         assert page.input_value(".stepper input")=="2" and page.is_enabled("#submitBtn")
         assert "Анна" in page.inner_text("#remaining")
         assert ":" in page.inner_text("#stockTime")
+        def issued():
+            return db.execute("SELECT qty FROM tech_warehouse_moves WHERE operation='out'").fetchall()
+        drop.add("before")
+        page.click("#submitBtn")
+        page.get_by_text("Списания не было",exact=False).wait_for()
+        assert issued()==[] and page.input_value(".stepper input")=="2"
+        drop.clear()
+        drop.update(["after","resolve"])
+        page.click("#submitBtn")
+        page.get_by_role("button",name="Проверить",exact=True).wait_for()
+        assert issued()==[(2,)] and page.locator("#workspace").evaluate("el=>el.inert")
+        page.reload()
+        page.get_by_role("button",name="Проверить",exact=True).wait_for()
+        drop.clear()
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        page.get_by_text("Списано №",exact=False).wait_for()
+        assert issued()==[(2,)] and posts.count("/api/kiosk/basket")==2
+        page.wait_for_selector(".item-row")
+        assert page.is_disabled("#submitBtn") and not page.is_visible("#selectedUser")
         # Run the real timer as well, without touching or reloading the open page.
         live = browser.new_page()
         live.route("**/*",serve)

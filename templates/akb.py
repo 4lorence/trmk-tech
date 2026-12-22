@@ -52,7 +52,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/akb.css?v=22">
-<script src="/static/js/akb.js?v=28" defer></script>
+<script src="/static/js/akb.js?v=29" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
 <div class="toasts" id="toasts"></div>
