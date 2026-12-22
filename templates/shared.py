@@ -3,6 +3,11 @@ from utils import _esc
 from security import user_can
 
 ICONS = {
+    "menu": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18M3 12h18M3 19h18"/></svg>',
+    "trash": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15m-8 4v7m4-7v7"/></svg>',
+    "link": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14l4-4m-7 1-2 2a4 4 0 0 0 6 6l3-3m-4-8 3-3a4 4 0 0 1 6 6l-2 2"/></svg>',
+    "video": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h12v14H3zM15 10l6-4v12l-6-4"/></svg>',
+    "key": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4a5 5 0 1 1-1 8L5 20H2v-4l8-8a5 5 0 0 1 4-4M6 13l3 3m7-9h.1"/></svg>',
     "models": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M8 16l-2-1v-3M16 16l2-1v-3"/></svg>',
     "unit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13H3ZM7 21V11h10v10M7 14h10M7 17h10"/></svg>',
     "stats": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>',
@@ -268,8 +273,8 @@ INSTALL_SCRIPT = """
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
-<link rel="stylesheet" href="/static/workspace.css?v=12">
-<link rel="stylesheet" href="/static/mobile.css?v=21">
+<link rel="stylesheet" href="/static/workspace.css?v=28">
+<link rel="stylesheet" href="/static/mobile.css?v=28">
 <script src="/static/js/app.js?v=21" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
@@ -292,7 +297,7 @@ SEARCH_MODAL_HTML = """
 """
 
 def inject_pwa(html: str) -> str:
-    html = html.replace('onclick="toggleDrawer()">☰', 'aria-label="Меню" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()">☰')
+    html = html.replace('onclick="toggleDrawer()">☰', 'aria-label="Меню" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()">' + ICONS["menu"])
     html = html.replace("</head>", PWA_HEAD + "</head>")
     html = html.replace("</body>", SEARCH_MODAL_HTML + "</body>")
     return html

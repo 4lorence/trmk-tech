@@ -67,6 +67,32 @@ def run():
                 page.tap('#akbReset')
                 assert page.inner_text('.mobile-filters') == 'Фильтры'
 
+        page.emulate_media(reduced_motion="reduce")
+        page.set_viewport_size(dict(width=390,height=844))
+        for path in ['/uchet/warehouse','/uchet/tech-warehouse']:
+            visit(path)
+            # The first inventory notice stays visible above the toolbar.
+            notice=page.locator('.wrap>.panel')
+            offset=sum(n.bounding_box()['height']+7 for n in notice.all() if n.is_visible())
+            assert page.locator('#stock-q').bounding_box()['y']-offset < 200
+            page.tap('#stockFilters summary')
+            assert page.is_visible('#stockFilters [name=category]')
+            assert page.evaluate("new FormData(document.getElementById('stockSearch')).get('category')")=="all"
+            page.tap('.stock-more>summary')
+            assert page.is_visible('#stockSummary summary')
+            was_open=page.is_visible('#stockSummary span')
+            page.tap('#stockSummary summary',timeout=3000)
+            assert page.is_visible('#stockSummary span') != was_open
+            page.tap('.stock-more>summary')
+            page.set_viewport_size(dict(width=1200,height=800))
+            page.wait_for_selector('#stockSearch [name=category]')
+            page.set_viewport_size(dict(width=390,height=844))
+        visit('/uchet/akb')
+        note=page.locator('#akbTable .add-note:visible').first
+        note.tap()
+        assert page.is_visible('#akbTable .writing [name=note]')
+        page.keyboard.press('Escape')
+        assert not page.is_visible('#akbTable .writing')
         visit('/uchet/tech-warehouse?tab=moves')
         assert page.is_visible('#moveHistory .tabular')
         assert page.eval_on_selector('#moveHistory', 't => t.scrollWidth <= t.clientWidth')

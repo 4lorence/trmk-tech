@@ -1,5 +1,6 @@
 """Отдельная админ-страница: пользователи + права + история изменений."""
 import json
+from templates.shared import ICONS
 from config import PERMISSION_GROUPS, PERMISSIONS_DEF
 from utils import _esc
 
@@ -26,8 +27,8 @@ def _render_user_row(u) -> str:
           <div class="user-row">
             <div class="user-info">
               <span class="user-name">{name}</span>
-              <span class="chip chip-med">ADMIN</span><span class="user-desc">Полный доступ</span>
-              {'<span class="chip chip-low" style="color:var(--success)">🔑</span>' if has_login else ''}
+              <span class="chip chip-med">Администратор</span>
+              {'<span class="chip chip-low" style="color:var(--success)">Вход</span>' if has_login else ''}
             </div>
           </div>
           {_admin_lists(u)}
@@ -36,7 +37,7 @@ def _render_user_row(u) -> str:
     try: perms = set(json.loads(u.get("permissions") or "[]"))
     except Exception: perms = set()
     
-    login_badge = '<span class="chip chip-low" style="border-color:var(--success);color:var(--success)">🔑 Вход</span>' if has_login else '<span class="chip chip-low">Только имя</span>'
+    login_badge = '<span class="chip chip-low" style="border-color:var(--success);color:var(--success)">Вход</span>' if has_login else '<span class="chip chip-low">Только имя</span>'
     
     checks_html = ""
     for group_name, group_perms in PERMISSION_GROUPS.items():
@@ -53,12 +54,12 @@ def _render_user_row(u) -> str:
       <summary class="user-row">
         <div class="user-info">
           <span class="user-name">{name}</span>
-          <span class="chip chip-low">USER</span>
+          <span class="chip chip-low">Пользователь</span>
           {login_badge}
         </div>
         <div class="user-actions">
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" title="Пароль">🔑</button>
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" title="Удалить" style="color:var(--danger)">✕</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" aria-label="Пароль" title="Пароль">{ICONS["key"]}</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}</button>
         </div>
       </summary>
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
@@ -412,7 +413,7 @@ function applyKioskMode(root) {
     if(el!==box)el.disabled=box.checked || role?.value==='admin';
   });
   const badge=root.querySelector('.user-info .chip');
-  if(badge)badge.textContent=box.checked?'КИОСК':'USER';
+  if(badge)badge.textContent=box.checked?'Киоск':'Пользователь';
 }
 document.querySelectorAll('details.user-item,form.user-form').forEach(root=>{
   applyKioskMode(root);

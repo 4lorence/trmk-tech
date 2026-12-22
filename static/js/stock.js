@@ -6,6 +6,32 @@
   const focus = byId('stockFocus');
   const panels = [...document.querySelectorAll('.stock-more, #viewOptions, #stockFilters')];
   const small = matchMedia('(max-width:760px)');
+  // Reuse the same form and preferences on small screens.
+  const filters=byId('stockFilters');
+  const search=byId('stockSearch');
+  const category=search.querySelector('[name=category]');
+  const extra=document.querySelector('.stock-more>div');
+  const home=document.createComment('summary');
+  summary.before(home);
+  const section=document.createElement('label');
+  section.textContent='Раздел';
+  category.setAttribute('form','stockSearch');
+  function adaptStock(){
+    if(small.matches){
+      extra.prepend(summary);
+      if(filters){
+        filters.querySelector('div').prepend(section);
+        section.append(category);
+        filters.classList.toggle('has-category',category.value!=='all');
+      }
+    }else{
+      home.after(summary);
+      search.prepend(category);
+      section.remove();
+    }
+  }
+  small.addEventListener('change',adaptStock);
+  adaptStock();
   const summaryKey = key + '_collapsed';
   const focusKey = key + '_focus';
   try { summary.open = localStorage.getItem(summaryKey) !== 'true'; } catch {}

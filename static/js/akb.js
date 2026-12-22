@@ -153,7 +153,13 @@ async function saveField(input) {
       sortKey = null;
       sortSelect.value = '';
     }
-    if (data.updated_at) row.querySelector('.updated').textContent = data.updated_at + ' · ' + data.updated_by;
+    if (data.updated_at) {
+      const updated=row.querySelector('.updated');
+      updated.textContent=data.updated_at+' · '+data.updated_by;
+      updated.dataset.empty='0';
+    }
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches)
+      row.animate([{backgroundColor:'var(--accent-glow)'},{backgroundColor:'transparent'}],450);
     totals();
     filter(false);
     toast('Сохранено', 'success');
@@ -172,6 +178,11 @@ table.onkeydown = e => {
   if (e.key === 'Enter' || e.key === 'Escape') e.target.blur();
 };
 table.addEventListener('click', e => {
+  if(e.target.matches('.add-note')){
+    e.target.closest('td').classList.add('writing');
+    e.target.nextElementSibling.focus();
+    return;
+  }
   if (!e.target.closest('.row-del')) return;
   deleting = e.target.closest('tr');
   const d = deleting.dataset;
@@ -231,3 +242,7 @@ totals();
 filter();
 window.addEventListener('load', revealBattery);
 window.addEventListener('hashchange', revealBattery);
+
+table.addEventListener('focusout', e=>{
+  if(e.target.name==='note')e.target.closest('td').classList.remove('writing');
+});

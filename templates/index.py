@@ -12,7 +12,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 .header{display:flex;align-items:center;gap:12px;padding:12px 16px}
 .logo{width:36px;height:36px;border-radius:var(--radius-sm);background:var(--surface-1);display:flex;align-items:center;justify-content:center;font-size:18px;}
 h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
-.status{font-size:12px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:6px}
+.status{font-size:13px;color:var(--text-secondary);margin-top:2px;display:flex;align-items:center;gap:6px}
 .dot{width:6px;height:6px;border-radius:50%;}
 
 .filters{padding:12px 16px;background:var(--surface-0);border:1px solid var(--border-color);border-radius:var(--radius-md);}
@@ -401,7 +401,7 @@ function renderAll() {
 
   visible.forEach(it => {
     const isSel = chosenIds.has(it.id);
-    const urlIcon = it.url ? ` <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="link-icon" title="${esc(it.url)}">🔗</a>` : '';
+    const urlIcon = it.url ? ` <a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer" onclick="event.stopPropagation()" class="link-icon" title="${esc(it.url)}" aria-label="Открыть ссылку">""" + ICONS["link"] + r"""</a>` : '';
 
     const tr = document.createElement('tr'); tr.dataset.id = it.id; tr.id = `item-${it.id}`;
     tr.innerHTML = `
@@ -410,37 +410,31 @@ function renderAll() {
       <td><span class="tabular" style="color:var(--text-primary)">${esc(it.quantity)}</span></td>
       <td>${badgeFor(it.urgency)}</td>
       <td>${statusOptions(it.id, it.status)}</td>
-      <td><div style="font-size:12px;color:var(--text-secondary)">${esc(it.created_by)}</div><div style="font-size:10px;color:var(--text-muted)">${esc(it.created_at)}</div></td>
-      <td><div style="font-size:12px;color:var(--text-secondary);overflow-wrap:anywhere">${it.comment ? esc(it.comment) : '—'}</div></td>
+      <td><div style="font-size:13px;color:var(--text-secondary)">${esc(it.created_by)}</div><div style="font-size:12px;color:var(--text-muted)">${esc(it.created_at)}</div></td>
+      <td><div style="font-size:13px;color:var(--text-secondary);overflow-wrap:anywhere">${it.comment ? esc(it.comment) : '—'}</div></td>
       ${(CAN_EDIT_ITEMS || CAN_DELETE_ITEMS) ? `<td style="text-align:right;white-space:nowrap">
         ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px 8px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
-        ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px 8px;color:var(--danger);border-color:transparent">✕</button>` : ''}
+        ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px 8px;color:var(--danger);border-color:transparent">""" + ICONS["trash"] + r"""</button>` : ''}
       </td>` : ''}
     `; tbody.appendChild(tr);
 
     const card = document.createElement('div'); card.dataset.id = it.id; card.id = `m-item-${it.id}`; card.className = 'card';
     card.innerHTML = `
-      <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:10px">
-        <div style="display:flex;gap:10px;align-items:flex-start">
-          <input type="checkbox" aria-label="Выбрать заявку №${it.id}" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})" style="margin-top:2px">
-          <div>
-            <div style="font-size:14px;font-weight:600;color:var(--text-primary)"><button class="request-name" onclick="showRequest(${it.id})">${esc(it.title)}</button>${urlIcon}</div>
-            <div style="display:flex;gap:6px;margin-top:6px;align-items:center"><span class="tabular" style="color:var(--text-primary)">${esc(it.quantity)}</span>${badgeFor(it.urgency)}</div>
-          </div>
-        </div>
+      <div class="req-head">
+        <input type="checkbox" aria-label="Выбрать заявку №${it.id}" ${isSel ? 'checked' : ''} onchange="toggleChoose(${it.id})">
+        <div><button class="request-name" onclick="showRequest(${it.id})">${esc(it.title)}</button>${urlIcon}</div>
+        <strong class="req-qty">${esc(it.quantity)}</strong>
       </div>
-      ${it.comment ? `<div style="font-size:12px;color:var(--text-secondary);margin-top:8px;padding:8px;background:var(--surface-1);border-radius:4px">${esc(it.comment)}</div>` : ''}
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:12px;padding-top:12px;border-top:1px solid var(--border-color)">
-        <div style="font-size:12px;color:var(--text-secondary)">${esc(it.created_by)} <span style="font-size:10px;color:var(--text-muted)">${esc(it.created_at)}</span></div>
-        <div style="display:flex;gap:6px;align-items:center">
+      ${it.comment ? `<div class="req-comment">${esc(it.comment)}</div>` : ''}
+      <div class="req-meta"><span>${esc(it.created_by)} · ${esc(it.created_at)}</span>${badgeFor(it.urgency)}</div>
+      <div class="req-buttons">
           ${statusOptions(it.id, it.status)}
           ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
-          ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">✕</button>` : ''}
-        </div>
+          ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">""" + ICONS["trash"] + r"""</button>` : ''}
       </div>
     `; mobile.appendChild(card);
   });
 }
 </script>
-<script src="/static/js/registry.js?v=15"></script>
+<script src="/static/js/registry.js?v=28"></script>
 </body></html>"""

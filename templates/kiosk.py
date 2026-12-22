@@ -22,11 +22,12 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <title>Выдача · Склад ТЭЧ</title>
 {install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
-<body><main id="screen"><div class="page">
+<body class="kiosk"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
 <button id="installApp" hidden title="Установить киоск" aria-label="Установить киоск">{ICONS["download"]}<span>Установить</span></button>
+<small id="network" role="status">Проверка</small>
 <button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
 <a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
 <div id="activity" role="status" hidden></div>
@@ -37,7 +38,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 <h2><span>1</span> Выберите позицию<button id="reset" hidden>Сбросить</button></h2>
 <div id="picker">
 <div class="stock-search"><div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
-<button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки">↻ Обновить<small id="stockTime">…</small></button></div>
+<button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-7l2 2M20 2v5h-5"/></svg> Обновить<small id="stockTime">…</small></button></div>
 <div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
 <label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small></div>
@@ -47,7 +48,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str) -> str
 </section>
 <div class="checkout" id="checkout">
 <section id="recipient">
-<h2><span>2</span> Получатель</h2>
+<h2><span>2</span> Получатель<button type="button" id="selectedUser" hidden></button></h2>
 <input type="search" id="findUser" placeholder="Найти сотрудника" aria-label="Поиск сотрудника" autocomplete="off" {"hidden" if len(users_list)<=8 else ""}>
 <div class="users-grid">{users}</div><small id="noUsers" hidden>Совпадений нет</small>
 </section>
@@ -226,6 +227,69 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 #resultsList{max-height:36vh}
 .filters select{font-size:14px;padding:8px}
 }
+
+/* Терминал. Нижняя панель остаётся вне прокручиваемого экрана. */
+.kiosk .page>header{gap:10px}
+.kiosk .page>header .grow{min-width:0}
+.kiosk section{border-radius:16px}
+.kiosk h2{font-weight:650;letter-spacing:-.02em}
+.kiosk h2>span:first-child{border-radius:50%;font-weight:700}
+.kiosk button,.kiosk select{touch-action:manipulation}
+.kiosk .lookup input{background:var(--surface-1)}
+#syncStock svg{vertical-align:middle}
+#network{display:flex;align-items:center;gap:7px;flex:none;color:var(--red);font-size:13px;font-weight:600}
+#network.connected{color:var(--green)}
+#network::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor}
+#resultsList .item-row{min-height:62px;padding:10px 8px;font-weight:550}
+#resultsList .item-row .balance{font:650 16px var(--font-sans);font-variant-numeric:tabular-nums;padding:7px 10px}
+#resultsList .item-row[aria-pressed=true]{background:var(--accent-glow);box-shadow:inset 3px 0 var(--accent)}
+#resultsList .item-row[aria-pressed=true] small{color:var(--ink)}
+#recipient .users-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));align-content:start;gap:7px;padding:3px;scrollbar-gutter:auto}
+#recipient .user-chip{display:flex;align-items:center;text-align:left;gap:8px;min-height:52px;font-weight:550;font-size:16px;line-height:1.2;padding:6px 8px;min-width:0}
+#recipient .user-chip[hidden]{display:none}
+#recipient .user-chip[aria-pressed=true]{background:var(--primary);color:white;box-shadow:none;border-color:transparent}
+#recipient .user-chip::before{display:none}
+.initial{display:grid;place-items:center;position:relative;overflow:hidden;border-radius:50%;flex:none;width:32px;height:32px;background:var(--accent-glow);color:var(--accent);font-size:14px;font-weight:700}
+.initial img{position:absolute;width:100%;height:100%;object-fit:cover}
+[aria-pressed=true] .initial{background:white;color:var(--primary)}
+.recipient-name{min-width:0;overflow-wrap:anywhere}
+#selectedUser{margin-left:auto;min-height:40px;padding:6px 10px;max-width:100%;font-size:14px;background:var(--accent-glow);color:var(--accent);border:0}
+#recipient h2{flex-wrap:wrap}
+#recipient:has(#selectedUser:not([hidden])) h2{margin-bottom:6px}
+#basket .stepper button{min-width:44px;min-height:46px}
+#basket .stepper input{text-align:center;font-size:18px;font-weight:650}
+#basket .cart-line{gap:6px 10px}
+#basket .line-note{font-size:14px}
+.kiosk #submitBtn{background:var(--primary);font-weight:650}
+.kiosk #submitBtn:disabled{background:var(--surface-2);color:var(--text-secondary)}
+.kiosk #banner{font-size:17px;background:var(--surface-0);box-shadow:0 6px 24px #08112222}
+@media(min-width:761px) and (min-height:620px){
+  .kiosk .layout{grid-template-columns:minmax(0,1.28fr) minmax(330px,1fr)}
+  .kiosk #checkout{grid-template-rows:minmax(0,auto) minmax(168px,1fr)}
+  #recipient{min-height:0;display:flex;flex-direction:column}
+  #recipient .users-grid{min-height:0;max-height:clamp(64px,calc(34dvh - 130px),310px)}
+  #checkout:has(#basket:empty) #recipient .users-grid{max-height:52dvh}
+  #recipient:has(#selectedUser:not([hidden])) .users-grid{max-height:clamp(62px,19dvh,190px)}
+  #recipient h2,#findUser{flex:none}
+  #cartPanel{overflow:auto}
+}
+@media(max-width:980px){
+  .kiosk .layout{gap:10px}
+  .kiosk .page>header{gap:7px}
+
+  #network::before{width:11px;height:11px}
+  #recipient .users-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:760px){#network{font-size:0;gap:0}}
+@media(max-width:520px){
+  .kiosk .page>header{flex-wrap:wrap}
+  .kiosk .page>header .grow{flex-basis:45%}
+  #recipient .user-chip{font-size:15px;padding-inline:5px;gap:6px}
+  #recipient .initial{width:28px;height:28px}
+  #resultsList .item-row .balance{font-size:15px;padding:6px}
+  .kiosk .filters #matches{flex-basis:auto;font-size:13px}
+  .kiosk .filters select{min-width:116px}
+}
 """
 JS = """
 const wishes = ['Хорошего дня!', 'Пусть всё получится с первого раза!', 'Лёгкой смены!', 'Удачи в делах!', 'Пусть сегодня всё идёт по плану!', 'Приятных новостей!', 'Пусть хватит времени и на кофе!'];
@@ -266,8 +330,8 @@ async function readKiosk(url){
 async function refreshCount(){
   const version=++statusVersion;
   try{
-    const {active,finished,recipients}=await readKiosk('/api/kiosk/inventory?recipients=true');
-    if(version===statusVersion && !busy && recipients)syncRecipients(recipients);
+    const {active,finished,recipients,photos}=await readKiosk('/api/kiosk/inventory?recipients=true');
+    if(version===statusVersion && !busy && recipients)syncRecipients(recipients,photos);
     if(version!==statusVersion)return;
     $('activity').hidden=!active;
     $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
@@ -349,9 +413,21 @@ function add(r,fromCatalog=true){
     cart.set(key,{record:r,input,minus,plus,note,row});
   }
   update();
+  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){
+    cart.get(key).row.animate([{backgroundColor:'var(--accent-glow)'},{backgroundColor:'transparent'}],450);
+    $('cartCount').animate([{scale:'1.15'},{scale:'1'}],160);
+  }
   if(fromCatalog&&fold(search.value)){search.value='';limit=30;list.scrollTop=0;render();}
 }
 function update(){
+  const connection=$('network');
+  connection.textContent=online?'На связи':stockVersion?'Нет связи':'Проверка';
+  connection.title=connection.textContent;
+  connection.classList.toggle('connected',online);
+  const selected=$('selectedUser');
+  selected.hidden=!user;
+  selected.textContent=user+' ×';
+  selected.setAttribute('aria-label','Снять выбор · '+user);
   let valid=online&&cart.size>0;
   for(const {record,input,minus,plus,note,row} of cart.values()){
     const n=input.valueAsNumber;
@@ -457,15 +533,33 @@ function filterRecipients(){
   $('noUsers').hidden=!chips.length||chips.some(b=>!b.hidden);
   update();
 }
-function syncRecipients(names){
-  if(chips.length===names.length && chips.every((b,i)=>b.dataset.user===names[i]))return;
+function decorateRecipient(button,photo){
+  const name=button.dataset.user;
+  const initial=make('span',name.slice(0,1).toUpperCase(),'initial');
+  initial.setAttribute('aria-hidden','true');
+  button.dataset.photo=photo?String(photo):'';
+  if(photo){
+    const img=new Image();
+    img.alt='';img.loading='lazy';
+    img.onerror=()=>img.remove();
+    img.src='/api/kiosk/recipient-photo/'+photo;
+    initial.append(img);
+  }
+  button.replaceChildren(initial,make('span',name,'recipient-name'));
+}
+chips.forEach(b=>decorateRecipient(b));
+$('selectedUser').onclick=()=>{user='';$('findUser').value='';filterRecipients();};
+function syncRecipients(names,photos={}){
+  const photoId=name=>Number.isSafeInteger(photos[name])?photos[name]:null;
+  if(chips.length===names.length && chips.every((b,i)=>b.dataset.user===names[i] &&
+    b.dataset.photo===String(photoId(names[i])||'')))return;
   if(user && !names.includes(user)){
     user='';
     notify('Получатель больше недоступен. Выберите другого сотрудника.',true);
   }
   chips=names.map(name=>{
     const b=document.createElement('button');
-    b.type='button'; b.className='user-chip'; b.dataset.user=name; b.textContent=name;
+    b.type='button'; b.className='user-chip'; b.dataset.user=name; decorateRecipient(b,photoId(name));
     return b;
   });
   grid.replaceChildren(...chips);

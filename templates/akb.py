@@ -25,6 +25,8 @@ def render_rows(batteries, can_edit, can_delete):
             qty_html = f'<input aria-label="Количество, шт." type="number" min="0" name="quantity" value="{qty}">'
             chem_html = f'<select aria-label="Химия" name="chemistry">{choices}</select>'
             note_html = f'<input aria-label="Примечание" name="note" maxlength="200" value="{_esc(note)}" placeholder="Примечание">'
+        if can_edit:
+            note_html = '<button type="button" class="add-note">+ Примечание</button>' + note_html
         delete = '<button class="row-del" title="Удалить АКБ" aria-label="Удалить АКБ">✕</button>' if can_delete else ""
         rows.append(f"""
         <tr id="bat-{ref}" data-id="{ref}" data-group="{_esc(group)}" data-chemistry="{_esc(chem)}"
@@ -33,7 +35,7 @@ def render_rows(batteries, can_edit, can_delete):
           <td class="chemistry">{chem_html}</td>
           <td class="category">{_esc(label)}</td>
           <td class="note">{note_html}</td>
-          <td class="updated">{_esc(updated)}</td>
+          <td class="updated" data-empty="{int(updated == '—')}">{_esc(updated)}</td>
           <td class="quantity"><div>{qty_html}<small>шт.</small>{delete}</div></td>
         </tr>""")
     return "".join(rows)
@@ -50,7 +52,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/akb.css?v=22">
-<script src="/static/js/akb.js?v=22" defer></script>
+<script src="/static/js/akb.js?v=28" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
 <div class="toasts" id="toasts"></div>

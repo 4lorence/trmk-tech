@@ -145,8 +145,8 @@ def render_tech_warehouse_page(
             {photo_mark}<span class="stock-mark note-mark" title="Есть комментарий" aria-label="Есть комментарий">
               <svg viewBox="0 0 24 24"><path d="M3 4h18v13H10l-5 4v-4H3Z"/></svg></span></div>{note_html}</td>
           <td data-col="category"><span class="chip chip-low">{r_cat}</span></td>
-          <td data-col="total_in" class="tabular" style="color:var(--success);">+{_fmt(row["total_in"])}</td>
-          <td data-col="total_out" class="tabular" style="color:var(--danger);">{"−" if row["total_out"] else ""}{_fmt(row["total_out"])}</td>
+          <td data-col="total_in" class="tabular {'neutral' if not row['total_in'] else ''}" style="color:var(--success);">{"+" if row["total_in"] else ""}{_fmt(row["total_in"])}</td>
+          <td data-col="total_out" class="tabular {'neutral' if not row['total_out'] else ''}" style="color:var(--danger);">{"−" if row["total_out"] else ""}{_fmt(row["total_out"])}</td>
           <td class="balance-cell"><strong class="tabular">{_fmt(bal)}</strong>
             <span class="level {level}" title="{level_label}">{level_label}</span></td>
           <td data-col="unit">{r_unit}</td>
@@ -425,7 +425,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
 <link rel="stylesheet" href="/static/stock.css?v=24">
-<script src="/static/js/stock.js?v=24" defer></script>
+<script src="/static/js/stock.js?v=28" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
 {inventory_ui}
@@ -444,8 +444,8 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
   <details id="stockSummary" open>
     <summary aria-label="Сводка по складу">
       <span>Позиций <b>{total_positions}</b></span>
-      <span>Приход <b style="color:var(--success)">+{_fmt(total_in_sum)}</b></span>
-      <span>Расход <b style="color:var(--danger)">{"−" if total_out_sum else ""}{_fmt(total_out_sum)}</b></span>
+      <span>Приход <b class="{'neutral' if not total_in_sum else ''}" style="color:var(--success)">{"+" if total_in_sum else ""}{_fmt(total_in_sum)}</b></span>
+      <span>Расход <b class="{'neutral' if not total_out_sum else ''}" style="color:var(--danger)">{"−" if total_out_sum else ""}{_fmt(total_out_sum)}</b></span>
       <span>Остаток <b>{_fmt(total_balance_sum)}</b></span>
     </summary>
   </details>
