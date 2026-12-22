@@ -31,7 +31,7 @@ function saveView() {
 function restoreView() {
   try {
     const prefs = JSON.parse(localStorage.getItem(prefKey) || '{}');
-    reg('summary').hidden = prefs.collapsed === true;
+    reg('summary').hidden = prefs.collapsed ?? matchMedia('(max-width:760px)').matches;
     for (const id of viewFields) {
       const field = reg(id);
       if (field.type === 'checkbox') field.checked = prefs[id] !== false;

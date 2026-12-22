@@ -1,5 +1,7 @@
 """Шаблон Базы знаний (Wiki)."""
 
+from templates.shared import ICONS
+
 INFO_HTML = r"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
@@ -135,13 +137,13 @@ __DRAWER_CSS__
       <div class="status">__STATUS_HTML__</div>
     </div>
     <div style="margin-left:auto; display:flex; gap:8px;" id="headerActions">
-      <button class="btn btn-primary" id="btnNewArticle" onclick="openEditor(null)">➕ Новая статья</button>
+      <button class="btn btn-primary" id="btnNewArticle" onclick="openEditor(null)">＋ Новая статья</button>
     </div>
   </div>
 
   <div class="view-tabs">
-    <button class="view-tab active" id="tab-articles" onclick="switchView('articles')">📖 Статьи</button>
-    <button class="view-tab" id="tab-videos" onclick="switchView('videos')">🎬 Видео</button>
+    <button class="view-tab active" id="tab-articles" onclick="switchView('articles')">""" + ICONS["info"] + r""" Статьи</button>
+    <button class="view-tab" id="tab-videos" onclick="switchView('videos')">""" + ICONS["video"] + r""" Видео</button>
   </div>
 
   <div class="doc-layout">
@@ -284,7 +286,7 @@ function switchView(view) {
 // --- ЗАГРУЗКА ВИДЕО (СЕТКА) ---
 async function loadVideos() {
   const content = document.getElementById('mainContent');
-  const btnUpload = CAN_CREATE ? `<button class="btn btn-primary" onclick="openUploadVideoModal()">➕ Загрузить видео</button>` : '';
+  const btnUpload = CAN_CREATE ? `<button class="btn btn-primary" onclick="openUploadVideoModal()">＋ Загрузить видео</button>` : '';
   
   content.innerHTML = `
     <div class="video-header">
@@ -457,7 +459,7 @@ function renderArticleView(article) {
   if (CAN_EDIT || CAN_DELETE) {
     actionsHtml = `
       <div style="display:flex; gap:8px;">
-        ${CAN_EDIT ? `<button class="btn btn-ghost btn-sm" onclick="openEditor(${article.id})">✏️ Ред.</button>` : ''}
+        ${CAN_EDIT ? `<button class="btn btn-ghost btn-sm" onclick="openEditor(${article.id})">Изменить</button>` : ''}
         ${CAN_DELETE ? `<button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteArticle(${article.id})">✕ Удалить</button>` : ''}
       </div>
     `;
@@ -575,7 +577,7 @@ function openEditorWithData(article) {
       
       <div>
         <div class="editor-tabs">
-          <button class="editor-tab active" onclick="switchEditorTab('write')">✏️ Написать</button>
+          <button class="editor-tab active" onclick="switchEditorTab('write')">Написать</button>
           <button class="editor-tab" onclick="switchEditorTab('preview')">👁 Предпросмотр</button>
         </div>
         <textarea id="editContent" class="editor-textarea" placeholder="Текст статьи (поддерживается Markdown)..." oninput="updatePreview()">${article ? esc(article.content) : ''}</textarea>

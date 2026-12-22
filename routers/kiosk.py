@@ -63,7 +63,22 @@ def kiosk_inventory(response: Response, recipients: bool = False, db: sqlite3.Co
         status = {"active": active, "finished": last_count(db)}
         if recipients:
             status["recipients"] = staff_names(db, "kiosk")
+            visible = set(status["recipients"])
+            photos = db.execute("""SELECT u.id, u.username FROM users u JOIN admin_profiles p
+                                   ON u.id=p.uid WHERE p.avatar IS NOT NULL""")
+            status["photos"] = {name: uid for uid, name in photos if name in visible}
         return status
+
+
+@router.get("/api/kiosk/recipient-photo/{uid}")
+def recipient_photo(uid: int, db: sqlite3.Connection = Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        photo = db.execute("""SELECT username,avatar FROM users u JOIN admin_profiles p
+                              ON u.id=p.uid WHERE u.id=? AND avatar IS NOT NULL""", (uid,)).fetchone()
+        if not photo or photo["username"] not in staff_names(db, "kiosk"):
+            raise HTTPException(404, "Фото недоступно")
+        return Response(photo["avatar"], media_type="image/jpeg", headers={"Cache-Control": "private, no-store"})
 
 
 @router.get("/api/kiosk/items")

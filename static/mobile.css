@@ -122,3 +122,94 @@ body .wrap .mobile-filters {display:none}
   #moveHistory td[data-label] {grid-column:1/-1}
   #moveHistory td[data-label]::before {content:attr(data-label) " · ";color:var(--text-muted)}
 }
+
+#akbTable .add-note{display:none}
+@media screen and (max-width:760px){
+  body:has(#drawer) :is(.modal,dialog:not(#stockCard,#requestInfo)){max-width:100%;overscroll-behavior:contain}
+  body:has(#drawer) .wrap>.header h1{font-size:20px;letter-spacing:-.03em}
+  body:has(#drawer) .wrap .header .status{font-size:12px}
+  body:has(#drawer) :is(.btn,.aBtn,.burger,.tab-btn,.filter-btn,.view-tab){min-height:42px}
+  body:has(#drawer) :is(.btn,.tab-btn,.view-tab){font-size:13px}
+  body:has(#drawer) .wrap :is(input:not([type=checkbox],[type=radio]),textarea){font-size:16px}
+  body .bottom-nav-item{font-size:12px}
+  .wrap.overview .welcome{gap:6px;padding:12px 14px}
+  .wrap.overview .welcome h2{font-size:21px}
+  .wrap.overview .metric{padding:12px}
+  .wrap.overview .metric-label{font-size:14px}
+  .wrap.overview .hub a,.wrap .sidebar-link,.wrap .result-title{font-size:14px;min-height:44px}
+  .wrap .article-content,.wrap .task-card{font-size:15px;overflow-wrap:anywhere}
+  body .wrap .task-card,body .wrap .result-group{padding:12px}
+  body .wrap .search-bar{position:sticky;top:0;background:var(--surface-0);z-index:4}
+  .documents .wrap #docGroup{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .documents #sheetBar button,.documents #folderBar button,.documents .doc-tools select{font-size:13px;min-height:42px}
+  .models .wrap .library-tools{gap:6px}
+  .models .wrap .library-tools .select{font-size:13px;min-height:42px}
+  .admin3 .wrap #findUser{max-width:none;margin-bottom:10px}
+  .admin3 .wrap :is(.admin-row,details.user-item summary){padding:10px}
+  .admin3 .wrap .user-name{font-size:15px;font-weight:600}
+  .admin3 .wrap .user-row .user-info{gap:6px}
+  .admin3 .wrap .user-row .user-info .muted{font-size:12px}
+  .admin3 .wrap .user-row{gap:6px}
+  .admin3 .wrap .tabs .tab-btn{font-size:13px}
+  #countBox :is(.bar button,input:not([type=checkbox]),select){min-height:42px}
+  #countBox input:not([type=checkbox]){font-size:16px}
+  #countBox .active-count{font-size:13px;overflow-wrap:anywhere}
+
+  /* Реестр */
+  .registry .wrap .reg-tools .filter-tabs{width:100%;justify-content:space-between}
+  .registry .wrap .reg-tools .filter-btn{font-size:13px}
+  #mobileCards .card{padding:11px 12px}
+  #mobileCards .req-head{display:grid;grid-template-columns:20px minmax(0,1fr) fit-content(30%);gap:8px;align-items:start}
+  #mobileCards .req-head input{width:19px;height:19px}
+  #mobileCards .request-name{font-size:15px;font-weight:600;line-height:1.35}
+  .req-qty{font-size:15px;color:var(--text-primary)}
+  .req-meta,.req-buttons{display:flex;align-items:center;gap:7px;margin-top:7px}
+  .req-meta{justify-content:space-between;font-size:12px;color:var(--text-secondary)}
+  .req-comment{margin-top:5px;font-size:13px;line-height:1.4;color:var(--text-secondary)}
+  #mobileCards .req-buttons select{flex:1;min-width:0;min-height:42px}
+  #mobileCards .req-buttons .btn{width:42px;min-height:42px}
+  #mobileCards .card:has(input:checked){box-shadow:inset 3px 0 var(--accent)}
+
+  /* Склад */
+  body.stock-page .wrap{gap:7px}
+  .stock-page .stock-more>div{width:min(330px,92vw)}
+  .stock-more #stockSummary[open] summary{grid-template-columns:1fr 1fr auto;gap:8px}
+  .stock-more #stockSummary[open] summary::after{grid-column:3;grid-row:1/3}
+  body.stock-page .stock-bar:has(#stockTools){position:sticky;top:0;z-index:5;background:var(--bg-base);padding-bottom:4px;grid-template-columns:minmax(0,1fr) auto}
+  .stock-page .stock-bar:has(#stockTools) .stock-tabs{grid-column:1;grid-row:1}
+  .stock-page .stock-bar:has(#stockTools) #stockTools{grid-row:1;grid-column:2;display:flex;max-width:100%}
+  .stock-page .stock-bar:has(#stockTools) #stockSearch{display:flex;grid-column:1/-1;grid-row:2;flex-wrap:nowrap}
+  .stock-page .stock-bar:has(#stockTools) #stockSearch .stock-query{padding-right:0;flex:1}
+  .stock-page .stock-bar #stockSearch>button{flex:none}
+  .stock-page .stock-bar #stockSearch>a{flex:none;font-size:12px}
+  .stock-page .stock-bar:has(#copyRows:enabled) #stockSearch{margin-bottom:48px}
+  .stock-page .stock-bar #copyRows:enabled{position:absolute;bottom:2px;right:0}
+  .stock-page #stockTools summary.btn{padding:5px 7px;font-size:12px}
+  #stockTools .has-category summary{background:var(--accent-glow);color:var(--accent)}
+  .stock-page .stock-tabs .tab{font-size:12px;padding:3px 4px;min-height:42px;line-height:1.15}
+  .stock-page #viewOptions summary.btn{font-size:0;width:40px;justify-content:center}
+  .stock-page #viewOptions summary.btn::after{content:'';width:18px;height:16px;border:1.5px solid currentColor;border-radius:4px;background:linear-gradient(90deg,transparent 30%,currentColor 30% 38%,transparent 38% 62%,currentColor 62% 70%,transparent 70%)}
+  #stockTable .stock-line{gap:0 7px;padding:5px 10px}
+  #stockTable .stock-line td{padding:1px 0}
+  #stockTable .stock-line .stock-key{flex:1 1 50%;width:auto;background:transparent}
+  #stockTable .stock-line .balance-cell{order:0;max-width:45%;white-space:normal;text-align:right;overflow-wrap:anywhere}
+  #stockTable .stock-line .balance-cell strong{font-weight:700;font-size:16px}
+  #stockTable .stock-line [data-col=unit]{max-width:24%}
+  #stockTable .stock-line [data-col=category]{order:1}
+  #stockTable .stock-line [data-col=minimum],#stockTable .stock-line [data-col=location]{order:4}
+  #stockTable .stock-line td.tabular{font:500 12px var(--font-sans);white-space:normal;overflow-wrap:anywhere}
+  #stockTable .stock-line [data-col=total_in]::before{content:'Приход '}
+  #stockTable .stock-line [data-col=total_out]::before{content:'Расход '}
+  #stockTable .stock-line :is(.row-del,.row-arrow-btn){height:40px;width:38px}
+  #stockTable .stock-line:has(:checked){background:var(--accent-glow)}
+  #stockTable .stock-line .chip{font-size:11px}
+  #stockTable .stock-line::before{content:'';order:1;flex-basis:100%}
+  .stock-page .wrap>.table-wrap:has(#stockTable){overflow:visible;max-height:none}
+  .stock-page .stock-line{scroll-margin-top:106px}
+  /* Примечание по нажатию */
+  #akbTable .updated[data-empty="1"],#akbTable [data-note=""] .note:not(:has(input)){display:none}
+  #akbTable [data-note=""] .note:not(.writing) input{display:none}
+  #akbTable [data-note=""] .note:not(.writing) .add-note{display:block;color:var(--accent);background:none;border:none;padding:4px;min-height:36px;font:500 13px var(--font-sans)}
+  #akbTable .updated{overflow-wrap:anywhere}
+  #akbTable .quantity input{font-weight:700}
+}

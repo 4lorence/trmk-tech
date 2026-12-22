@@ -38,6 +38,14 @@ def run():
     def customers():
         return reader.get('/api/items/customers').json()
 
+    from io import BytesIO
+    from PIL import Image
+    image = BytesIO()
+    Image.new("RGB",(20,20),"blue").save(image,"PNG")
+    assert admin.post(f"/api/admin/users/{uid}/avatar",files={"photo":("avatar.png",image.getvalue())}).is_success
+    photo_url=f"/api/kiosk/recipient-photo/{uid}"
+    assert terminal.get(photo_url).status_code==404
+    assert reader.get(photo_url).status_code==403
     assert recipients() == customers() == ['Reader']
     change = dict(section='kiosk', visible=True)
     for client in (reader,terminal):
@@ -90,10 +98,14 @@ def run():
         desk.set_default_timeout(4000)
         desk.route('**/*',handler(terminal))
         desk.goto('http://staff.test/kiosk')
+        desk.wait_for_selector('[data-user="Сова"] img')
+        assert desk.locator('[data-user="Сова"] img').evaluate('async img=>{await img.decode();return img.naturalWidth}')==128
         desk.click('[data-user="Сова"]')
+        assert 'Сова' in desk.inner_text('#selectedUser')
         desk.locator('.item-row').first.click()
         assert desk.is_enabled('#submitBtn')
         assert admin.patch(path,json=dict(section='kiosk',visible=False)).is_success
+        assert terminal.get(photo_url).status_code==404
         desk.evaluate('refreshCount()')
         desk.wait_for_selector('[data-user="Сова"]', state='detached')
         assert desk.is_disabled('#submitBtn') and desk.locator('.cart-line').count() == 1
@@ -103,7 +115,8 @@ def run():
         assert reader.post('/api/items',json=order).status_code == 422
         assert reader.get('/api/items').json()[0]['created_by'] == 'Сова'
         assert db.execute("SELECT COUNT(*) FROM tech_warehouse_moves WHERE user_name='Сова'").fetchone()[0] == 1
-        assert db.execute("SELECT COUNT(*) FROM audit_log WHERE entity_type='user' AND entity_id=?", (uid,)).fetchone()[0] == 4
+        entries = [r[0] for r in db.execute("SELECT details FROM audit_log WHERE entity_type='user' AND entity_id=?", (uid,))]
+        assert len(entries)==5 and sum(entry.startswith("Фото профиля") for entry in entries)==1
         browser.close()
     db.close()
     print('OK: admin list visibility, permissions, refresh, history, restart')
