@@ -10,7 +10,7 @@ from security import is_kiosk, staff_names
 from inventory import current_count, stock_rows, last_count, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel
 
 from database import get_db
@@ -88,16 +88,18 @@ def recipient_photo(uid: int, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/api/kiosk/items")
-def kiosk_items(response: Response, db: sqlite3.Connection = Depends(get_db)):
+def kiosk_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
     db.execute("BEGIN")
-    response.headers["X-Inventory-Date"] = last_count(db)
-    response.headers["Cache-Control"] = "no-store"
-    result = [
-        {k: r[k] for k in ("name", "unit", "category", "balance")}
-        for r in stock_rows(db)
-    ]
+    token = db.execute("SELECT token FROM kiosk_catalog_version WHERE id=1").fetchone()[0]
+    etag = f'W/"stock-v1-{token}"'
+    headers = {"ETag": etag, "Cache-Control": "no-store"}
+    if request.headers.get("if-none-match") == etag:
+        db.commit()
+        return Response(status_code=304, headers=headers)
+    headers["X-Inventory-Date"] = last_count(db)
+    result = stock_rows(db, balances_only=True)
     db.commit()
-    return result
+    return JSONResponse(result, headers=headers)
 
 
 @router.post("/api/kiosk/take")

@@ -2,7 +2,7 @@
 Точка входа. Запуск: python app.py
 """
 import asyncio
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, closing
 from maintenance import scheduler
 import traceback
 import os
@@ -93,7 +93,13 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             process_time = (time.time() - start_time) * 1000
             status_code = response.status_code
             
-            if not request.url.path.startswith("/static"):
+            # Частый опрос терминалов не должен постоянно писать на SD-карту.
+            poll = request.method == "GET" and (
+                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory")
+                or request.url.path.endswith("/inventory/status"))
+            if not request.url.path.startswith("/static") and not (
+                poll and status_code in (200, 304) and process_time < 1000
+            ):
                 network_logger.info(
                     f'{ip} - "{request.method} {request.url.path}" {status_code} ({process_time:.1f}ms)'
                 )
@@ -120,43 +126,36 @@ app.mount("/static", StaticFiles(directory="static"), name="static")
 # ============================================================
 # MIDDLEWARE ДЛЯ ОТСЛЕЖИВАНИЯ ПОСЕЩЕНИЙ
 # ============================================================
+def record_visit(user, path, ip):
+    uname = user["username"] if user else "Гость"
+    uid = user["id"] if user else None
+    now = datetime.now()
+    threshold = (now - timedelta(minutes=10)).strftime("%Y%m%d%H%M")
+    with closing(sqlite3.connect(DB_NAME)) as db, db:
+        exists = db.execute(
+            "SELECT 1 FROM visit_log WHERE user_name=? AND path=? AND "
+            "substr(created_at,7,4)||substr(created_at,4,2)||substr(created_at,1,2)||"
+            "substr(created_at,12,2)||substr(created_at,15,2) >= ? LIMIT 1",
+            (uname, path, threshold)
+        ).fetchone()
+        if not exists:
+            db.execute(
+                "INSERT INTO visit_log (user_id, user_name, path, ip, created_at) VALUES (?, ?, ?, ?, ?)",
+                (uid, uname, path, ip, now.strftime("%d.%m.%Y %H:%M"))
+            )
+
+
 @app.middleware("http")
 async def track_visits(request: Request, call_next):
     response = await call_next(request)
-    
-    if request.method == "GET":
-        path = request.url.path
-        if not path.startswith(("/static/", "/api/", "/favicon.ico")):
-            accept = request.headers.get("accept", "")
-            if "text/html" in accept:
-                try:
-                    with sqlite3.connect(DB_NAME, check_same_thread=False) as db:
-                        db.row_factory = sqlite3.Row
-                        user = get_session_user(request, db)
-                        uname = user["username"] if user else "Гость"
-                        uid = user["id"] if user else None
-                        
-                        now = datetime.now()
-                        time_threshold = (now - timedelta(minutes=10)).strftime("%Y%m%d%H%M")
-                        now_str = now.strftime("%d.%m.%Y %H:%M")
-                        
-                        exists = db.execute(
-                            "SELECT id FROM visit_log WHERE user_name=? AND path=? AND "
-                            "substr(created_at,7,4)||substr(created_at,4,2)||substr(created_at,1,2)||"
-                            "substr(created_at,12,2)||substr(created_at,15,2) >= ?",
-                            (uname, path, time_threshold)
-                        ).fetchone()
-                        
-                        if not exists:
-                            ip = request.client.host if request.client else "unknown"
-                            db.execute(
-                                "INSERT INTO visit_log (user_id, user_name, path, ip, created_at) "
-                                "VALUES (?, ?, ?, ?, ?)",
-                                (uid, uname, path, ip, now_str)
-                            )
-                            db.commit()
-                except Exception as e:
-                    error_logger.error(f"Ошибка при логировании посещения: {e}")
+    path = request.url.path
+    if (request.method == "GET" and "text/html" in request.headers.get("accept", "")
+            and not path.startswith(("/static/", "/api/", "/favicon.ico"))):
+        try:
+            ip = request.client.host if request.client else "unknown"
+            await asyncio.to_thread(record_visit, getattr(request.state, "visit_user", None), path, ip)
+        except Exception as e:
+            error_logger.error(f"Ошибка при логировании посещения: {e}")
 
     return response
 
@@ -184,6 +183,12 @@ SECTION_PATHS = {
 }
 
 
+def session_user(request):
+    with closing(sqlite3.connect(DB_NAME)) as db:
+        db.row_factory = sqlite3.Row
+        return get_session_user(request, db, touch=True)
+
+
 @app.middleware("http")
 async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
@@ -193,12 +198,8 @@ async def access_control(request: Request, call_next):
     page = request.method == "GET" and not resource
     user = None
     if request.cookies.get("session"):
-        db = sqlite3.connect(DB_NAME)
-        try:
-            db.row_factory = sqlite3.Row
-            user = get_session_user(request, db, touch=True)
-        finally:
-            db.close()
+        user = await asyncio.to_thread(session_user, request)
+    request.state.visit_user = user
 
     if path == "/logout":
         return await call_next(request)
@@ -253,10 +254,10 @@ app.include_router(info_router) # <-- НОВЫЙ РОУТЕР
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(
-        "app:app", 
+        app,
         host="0.0.0.0", 
         port=8000, 
         reload=False,
         log_config=None,
-        timeout_keep_alive=900
+        timeout_keep_alive=30
     )

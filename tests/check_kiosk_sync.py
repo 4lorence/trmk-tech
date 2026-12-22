@@ -28,7 +28,33 @@ def run():
         db.execute("INSERT INTO users(username) VALUES('Анна')")
     receive("Кабель")
     assert client.post("/login",data=dict(username="Desk",password="test-only")).headers["location"]=="/kiosk"
+    url = "/api/kiosk/items"
+    first = client.get(url)
+    tag = first.headers["etag"]
+    def poll():
+        return client.get(url, headers={"If-None-Match":tag})
+
+    with db:
+        db.execute("INSERT INTO unit_moves(name,category,qty) VALUES('Другой склад','ОВ',7)")
+    db.execute("UPDATE tech_warehouse_moves SET qty=42")
+    db.rollback()
+    assert poll().status_code==304
+    for sql in [
+        "UPDATE tech_warehouse_moves SET qty=6",
+        "UPDATE tech_warehouse_moves SET name='Провод'",
+        "UPDATE tech_warehouse_moves SET archived=1",
+        "DELETE FROM tech_warehouse_moves",
+    ]:
+        with db:
+            db.execute(sql)
+        response=poll()
+        assert response.status_code==200 and response.headers["etag"]!=tag
+        tag=response.headers["etag"]
+        assert poll().status_code==304
+    receive("Кабель")
+    assert poll().json()==first.json()
     fail = False
+    unchanged = []
 
     drop = set()
     posts = []
@@ -46,8 +72,16 @@ def run():
             if "after" in drop and url.path.endswith("/basket"):
                 return route.abort()
         else:
-            result = client.get(url.path+"?"+url.query)
-        route.fulfill(status=result.status_code,content_type=result.headers.get("content-type"),body=result.content)
+            headers = {}
+            if "if-none-match" in route.request.headers:
+                headers["If-None-Match"]=route.request.headers["if-none-match"]
+            result = client.get(url.path+"?"+url.query,headers=headers)
+            if result.status_code==304:
+                unchanged.append(url.path)
+                assert not result.content
+                return route.fulfill(status=304,headers={"etag":result.headers["etag"]})
+        route.fulfill(status=result.status_code,content_type=result.headers.get("content-type"),body=result.content,
+                      headers={"etag":result.headers["etag"]} if "etag" in result.headers else {})
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
@@ -60,6 +94,10 @@ def run():
         page.click(".item-row")
         page.click(".user-chip")
         page.fill(".stepper input","2")
+        page.click("#syncStock")
+        page.wait_for_selector("#syncStock:enabled")
+        assert unchanged and page.is_enabled("#submitBtn")
+        assert page.input_value(".stepper input")=="2"
         receive("Новая позиция")
         page.fill("#searchInput","Новая позиция")
         page.wait_for_selector(".item-row")

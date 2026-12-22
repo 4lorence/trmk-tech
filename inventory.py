@@ -59,7 +59,7 @@ def sort_key(name):
 
 
 def prepare_search(db):
-    db.create_function("tech_fold", 1, lambda s: (s or "").casefold().replace("ё", "е"))
+    db.create_function("tech_fold", 1, lambda s: (s or "").casefold().replace("ё", "е"), deterministic=True)
 
 
 MATCH = " OR ".join(
@@ -68,7 +68,7 @@ MATCH = " OR ".join(
 )
 
 
-def stock_rows(db, category="all", q="", store=TECH):
+def stock_rows(db, category="all", q="", store=TECH, *, balances_only=False):
     prepare_search(db)
     having = (
         f""" HAVING MAX({MATCH}) OR EXISTS (
@@ -83,11 +83,13 @@ def stock_rows(db, category="all", q="", store=TECH):
         if q.strip()
         else ""
     )
+    totals = "" if balances_only else """
+            MAX(id) AS ref, COUNT(*) AS moves,
+            ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE 0 END),2) AS total_in,
+            ROUND(SUM(CASE WHEN operation='out' THEN qty ELSE 0 END),2) AS total_out,"""
     rows = db.execute(
         f"""
-        SELECT name, category, unit, MAX(id) AS ref, COUNT(*) AS moves,
-            ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE 0 END),2) AS total_in,
-            ROUND(SUM(CASE WHEN operation='out' THEN qty ELSE 0 END),2) AS total_out,
+        SELECT name, unit, category, {totals}
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2) AS balance
         FROM {store.moves} WHERE archived=0 AND (?='all' OR category=?)
         GROUP BY name, category, unit

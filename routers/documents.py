@@ -6,8 +6,6 @@ import time
 import shutil
 import sqlite3
 from security import record_change
-import cv2
-import numpy as np
 from PIL import Image, ImageOps
 from datetime import datetime
 from typing import Optional, List
@@ -90,6 +88,7 @@ class FileRename(BaseModel):
     name: str
 
 def order_points(pts):
+    import numpy as np
     rect = np.zeros((4, 2), dtype="float32")
     s = pts.sum(axis=1)
     rect[0] = pts[np.argmin(s)]
@@ -100,6 +99,8 @@ def order_points(pts):
     return rect
 
 def auto_crop_image(input_path, output_path):
+    import cv2
+    import numpy as np
     try:
         pil_img = Image.open(input_path)
         pil_img = ImageOps.exif_transpose(pil_img)
@@ -108,7 +109,7 @@ def auto_crop_image(input_path, output_path):
         img = cv2.imread(input_path)
         if img is None: return False
         
-        orig = img.copy()
+        orig = img
         h, w = img.shape[:2]
         
         scale = 1.0

@@ -46,6 +46,10 @@ def run():
 
     assert login(admin) == login(other) == "/"
     assert login(reader,"Тест") == "/tasks"
+    for _ in range(2):
+        assert reader.get("/tasks", headers={"Accept":"text/html"}).is_success
+    with sqlite3.connect(m.DB) as db:
+        assert db.execute("SELECT user_id,user_name FROM visit_log WHERE path='/tasks'").fetchall()==[(uid,"Тест")]
     api = "/api/admin/"
     path = api + f"users/{uid}/"
     assert reader.get(api+"overview").status_code == reader.post(api+"backups").status_code == 403

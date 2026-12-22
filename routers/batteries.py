@@ -9,12 +9,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import JSONResponse, HTMLResponse, StreamingResponse, RedirectResponse
 from pydantic import BaseModel, Field
 
-try:
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill
-except ImportError:
-    Workbook = None
-
 from config import CATEGORIES, CHEMISTRIES
 from database import get_db
 from security import get_session_user, require_perm, user_can
@@ -47,6 +41,12 @@ def _audit(db, entity_type: str, entity_id, action: str, user, details: str, old
 
 @router.get("/api/export/akb")
 def export_akb(db: sqlite3.Connection = Depends(get_db)):
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill
+    except ImportError:
+        Workbook = None
+
     headers = ["Категория", "Ёмкость (мАч)", "Химия", "Количество (шт)", "Примечание", "Обновлено", "Кем"]
     rows_data = []
     cat_map = dict(CATEGORIES)

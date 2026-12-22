@@ -10,8 +10,6 @@ import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
 from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
-import openpyxl
-from openpyxl.styles import Font, PatternFill
 
 from database import get_db
 from security import get_session_user, user_can
@@ -49,6 +47,8 @@ def build_router(store):
     def export_tech_warehouse(db: sqlite3.Connection = Depends(get_db)):
         rows = stock_rows(db, store=store)
 
+        import openpyxl
+        from openpyxl.styles import Font, PatternFill
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = store.title
@@ -157,23 +157,22 @@ def build_router(store):
         db.execute("BEGIN")
         stock = stock_rows(db, category, q, store=store)
 
-        photos = photos_by_key(db, store)
-        cards = details(db, store)
-        notes = notes_by_key(db, store=store)
-        for position in stock:
-            position["photo"] = photos.get(key(position), "")
-            position["note"] = notes.get(key(position),"")
-            position["minimum"], position["location"] = cards.get(key(position), (0, ""))
-            position["level"] = level(position["balance"], position["minimum"])
-        if tab != "stock":
+        if tab == "stock":
+            cards = details(db, store)
+            for position in stock:
+                position["minimum"], position["location"] = cards.get(key(position), (0, ""))
+                position["level"] = level(position["balance"], position["minimum"])
+        else:
             state = "all"
         if state == "order":
             stock = [r for r in stock if r["minimum"] and r["balance"] <= r["minimum"]]
         elif state != "all":
             stock = [r for r in stock if r["level"] == state]
         column = sort.removeprefix("-")
-        stock.sort(key=lambda r: sort_key(r[column] or "") if column in ("name","category","unit","location")
-                   else r[column], reverse=sort.startswith("-"))
+        # stock_rows уже отсортирован по наименованию.
+        if tab == "stock" and sort != "name":
+            stock.sort(key=lambda r: sort_key(r[column] or "") if column in ("name","category","unit","location")
+                       else r[column], reverse=sort.startswith("-"))
         total = len(stock)
         if tab == "moves":
             # У одиночных движений отрицательный ключ, у выдач — общий номер.
@@ -206,20 +205,38 @@ def build_router(store):
                 groups.setdefault(row["group_id"], []).append(row)
             moves = list(groups.values())
 
-        item_names = sorted({r[0] for r in db.execute(
-            f"SELECT DISTINCT name FROM {store.moves} WHERE archived=0")}, key=sort_key)
-
+        visible = stock[offset:offset+limit] if tab=="stock" else []
+        if visible:
+            photos = photos_by_key(db, store)
+            notes = notes_by_key(db, store=store)
+            for position in visible:
+                position["photo"] = photos.get(key(position), "")
+                position["note"] = notes.get(key(position), "")
+        item_names = [r[0] for r in db.execute(
+            f"SELECT DISTINCT name FROM {store.moves} WHERE archived=0")]
+        if tab=="stock" and category=="all":
+            suggestions = item_names
+        else:
+            clauses = ["archived=0"] if tab=="stock" else []
+            if category!="all":
+                clauses.append("category=?")
+            where = " WHERE " + " AND ".join(clauses) if clauses else ""
+            suggestions = [r[0] for r in db.execute(
+                f"SELECT DISTINCT name FROM {store.moves}{where}", (category,) if category!="all" else ())]
+        count_date = last_count(db, store=store)
+        active_count = _active_count(db, user)
+        db.commit()  # Освобождаем SQLite до сортировки подсказок и сборки HTML.
+        item_names.sort(key=sort_key)
+        if suggestions is not item_names:
+            suggestions.sort(key=sort_key)
         can_count = user_can(user, store.code + ".inventory")
         can_report = can_count or user_can(user, store.code + ".reports")
-        suggestions = [r[0] for r in db.execute(
-            f"SELECT DISTINCT name FROM {store.moves} WHERE (? OR archived=0) AND (?='all' OR category=?)",
-            (tab=="moves",category,category))]
         html = render_tech_warehouse_page(
             store=store, can_create=user_can(user,"warehouse.create") if store == UNIT else can_edit,
-            can_count=can_count, can_report=can_report, suggestions=sorted(suggestions,key=sort_key),
-            count_date=last_count(db, store=store),
-            active_count=_active_count(db, user),
-            stock=stock[offset:offset+limit] if tab=="stock" else [],
+            can_count=can_count, can_report=can_report, suggestions=suggestions,
+            count_date=count_date,
+            active_count=active_count,
+            stock=visible,
             state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),
             page=page, pages=pages, size=size, total=total,
             moves=moves,
@@ -240,7 +257,6 @@ def build_router(store):
             drawer_css=DRAWER_CSS,
             drawer_js=DRAWER_JS,
         )
-        db.commit()  # Освобождаем чтение до записи visit_log в middleware.
         response = HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
         if tab == "stock" and ("sort" in request.query_params or "level" in request.query_params):
             section = store.categories.index(category) if category in store.categories else "all"
@@ -360,7 +376,7 @@ def build_router(store):
 
 
     @router.post(path + "/import")
-    async def import_tech_excel(
+    def import_tech_excel(
         request: Request,
         file: UploadFile = File(...),
         clear_existing: str = Form(""),
@@ -372,29 +388,31 @@ def build_router(store):
 
         if store == UNIT and not user_can(user,"warehouse.create"):
             raise HTTPException(403,"Нет права добавлять позиции")
-        content = await file.read()
-        wb = openpyxl.load_workbook(io.BytesIO(content), data_only=True)
+        import openpyxl
+        wb = openpyxl.load_workbook(file.file, data_only=True, read_only=True)
+        try:
+            return import_workbook(wb, clear_existing, db, user, file.filename)
+        finally:
+            wb.close()
 
-        if clear_existing == "1":
-            if not user_can(user, store.code + ".delete"):
-                raise HTTPException(403,"Нет права на очистку склада")
-            db.execute("BEGIN IMMEDIATE")
-            if current_count(db, store):
-                raise HTTPException(409, "Нельзя заменить склад во время инвентаризации.")
-            db.execute(f"UPDATE {store.moves} SET archived=1 WHERE archived=0")
-            db.execute(f"DELETE FROM {store.notes}")
-            db.execute(f"DELETE FROM {store.photos}")
-            db.execute(f"DELETE FROM {store.cards}")
+    def import_workbook(wb, clear_existing, db, user, filename):
 
+        if clear_existing == "1" and not user_can(user, store.code + ".delete"):
+            raise HTTPException(403,"Нет права на очистку склада")
+        # При разборе XLSX пишем только во временную таблицу текущего подключения.
+        # Основную базу блокируем на запись лишь на время переноса готовых строк.
+        db.execute("""CREATE TEMP TABLE pending_import(
+            category, month_label, name, invoice, serial_number, unit, qty)""")
         imported_count = 0
         for sheet_name in wb.sheetnames:
             if store == TECH and sheet_name in SKIP_SHEETS:
                 continue
             ws = wb[sheet_name]
+            ws.reset_dimensions()  # Некоторые генераторы XLSX неверно указывают границы листа.
             section = " ".join(sheet_name.casefold().split())
             category = next((cat for cat in store.categories if cat.casefold()==section), store.categories[-1] if store==UNIT else store.categories[0])
 
-            exported = store == UNIT and [c.value for c in ws[1][:6]] == [
+            exported = store == UNIT and list(next(ws.iter_rows(max_row=1, max_col=6, values_only=True), ())) == [
                 "Наименование", "Раздел", "Приход", "Расход", "Остаток", "Ед. изм."
             ]
             rows = ws.iter_rows(min_row=2, max_col=6 if exported else 5, values_only=True)
@@ -418,24 +436,36 @@ def build_router(store):
                         raise HTTPException(422, f"Проверьте лист «{sheet_name}», строку {number}. Склад не изменён.")
                     continue
 
-                db.execute(f"""
-                    INSERT INTO {store.moves}
-                    (category, month_label, name, invoice, serial_number, unit, qty, operation, user_name)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, 'in', ?)
-                """, (
+                db.execute("INSERT INTO pending_import VALUES(?,?,?,?,?,?,?)", (
                     category, sheet_name, str(name).strip(),
                     str(invoice).strip() if invoice else "",
                     str(serial).strip() if serial else "",
                     str(unit).strip() if unit else "шт.",
-                    qty_val, user["username"],
+                    qty_val,
                 ))
                 imported_count += 1
 
         if not imported_count:
             db.rollback()
             raise HTTPException(422, "Нет строк для импорта. Склад не изменён.")
+        db.commit()
+        db.execute("BEGIN IMMEDIATE")
+        if clear_existing == "1":
+            if current_count(db, store):
+                raise HTTPException(409, "Нельзя заменить склад во время инвентаризации.")
+            db.execute(f"UPDATE {store.moves} SET archived=1 WHERE archived=0")
+            db.execute(f"DELETE FROM {store.notes}")
+            db.execute(f"DELETE FROM {store.photos}")
+            db.execute(f"DELETE FROM {store.cards}")
+
+        db.execute(f"""
+            INSERT INTO {store.moves}
+            (category, month_label, name, invoice, serial_number, unit, qty, operation, user_name)
+            SELECT category, month_label, name, invoice, serial_number, unit, qty, 'in', ?
+            FROM pending_import ORDER BY rowid
+        """, (user["username"],))
         clr_txt = " (с очисткой старых)" if clear_existing == "1" else ""
-        audit(db, None, "create", user, f"Импорт Excel «{file.filename}»: {imported_count} строк{clr_txt}")
+        audit(db, None, "create", user, f"Импорт Excel «{filename}»: {imported_count} строк{clr_txt}")
         db.commit()
         return RedirectResponse(url=path, status_code=303)
 
