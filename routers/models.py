@@ -11,7 +11,6 @@ from fastapi.responses import FileResponse, HTMLResponse, Response
 from PIL import Image
 
 from database import get_db
-from model_preview import prepare, geometry
 from security import require_perm, user_can
 from templates.models import models_page
 
@@ -87,6 +86,7 @@ def content(mid: int, version: int, kind: str, user=Depends(viewer), db=Depends(
         if row['format'] not in ('STL', 'OBJ'):
             raise HTTPException(404, 'Нет 3D-просмотра')
         with RENDER_LOCK:
+            from model_preview import geometry
             triangles, _ = geometry(path, row['format'])
         response = Response(triangles.astype('<f4', copy=False).tobytes(), media_type='application/octet-stream')
     else:
@@ -112,6 +112,7 @@ def store(upload, path):
             out.write(chunk)
     try:
         with RENDER_LOCK:
+            from model_preview import prepare
             dimensions, png = prepare(path, fmt)
     except (ValueError, OverflowError, BadZipFile, OSError, RuntimeError, Image.DecompressionBombError):
         raise HTTPException(422, 'Неверный формат, повреждённый файл или более 1 млн треугольников')

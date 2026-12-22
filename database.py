@@ -344,6 +344,19 @@ def init_db() -> None:
         migrate_unit_stock(c)
         from stock_details import migrate_cards
         migrate_cards(c)
+        c.execute("CREATE INDEX IF NOT EXISTS idx_tech_balance ON tech_warehouse_moves(archived,name,category,unit,id,operation,qty)")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_unit_issue ON unit_moves(COALESCE(issue_id,-id))")
+        c.execute("CREATE INDEX IF NOT EXISTS idx_visit_lookup ON visit_log(user_name,path,created_at)")
+        # Маркер меняется в той же транзакции, что и остатки, включая импорт,
+        # архивирование и правки из других процессов. Откат отменяет оба изменения.
+        c.execute("""CREATE TABLE IF NOT EXISTS kiosk_catalog_version(
+            id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL)""")
+        c.execute("INSERT OR IGNORE INTO kiosk_catalog_version VALUES(1,hex(randomblob(16)))")
+        for action in ("INSERT", "DELETE", "UPDATE OF name,category,unit,operation,qty,archived"):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS kiosk_catalog_{action.split()[0]}
+                AFTER {action} ON tech_warehouse_moves BEGIN
+                    UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
+                END""")
         conn.commit()
 
 

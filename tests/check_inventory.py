@@ -228,6 +228,12 @@ def run():
             if r["name"] == "Набор 0" and r["category"] == aid
         )
         assert d["items"][k]["balance"] == 13
+        before_import = stock()
+        assert client.post(
+            path + "/import", files={"file": ("stock.xlsx", buf.getvalue())},
+            data={"clear_existing":"1"},
+        ).status_code == 409
+        assert stock() == before_import
         d = post("save", d, key=k, **{**item("Набор 0", 7), "category": aid})
         post("finish", d)
         assert client.post(

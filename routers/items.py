@@ -11,13 +11,6 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
-try:
-    from openpyxl import Workbook
-    from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
-    from openpyxl.utils import get_column_letter
-except ImportError:
-    Workbook = None
-
 from database import get_db
 from security import require_perm, staff_names
 
@@ -160,6 +153,12 @@ def restore_item(item_id: int, request: Request, db: sqlite3.Connection = Depend
 # ------------------------------------------------------------
 @router.get("/api/export/items")
 def export_items(status: str = "", q: str = "", person: str = "", urgency: str = "", db: sqlite3.Connection = Depends(get_db)):
+    try:
+        from openpyxl import Workbook
+        from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
+        from openpyxl.utils import get_column_letter
+    except ImportError:
+        Workbook = None
     if Workbook is None:
         raise HTTPException(status_code=500, detail="Для экспорта требуется openpyxl")
 

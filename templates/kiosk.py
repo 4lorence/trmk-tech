@@ -327,14 +327,18 @@ $('theme').onclick=()=>{
   document.documentElement.dataset.theme=next;
   try{localStorage.setItem('theme',next);}catch{}
 };
-async function readKiosk(url){
+let catalogTag='';
+async function readKiosk(url,catalog=false){
   const controller=new AbortController();
   const timer=setTimeout(()=>controller.abort(),10000);
   try{
-    const response=await fetch(url,{cache:'no-store',signal:controller.signal});
+    const headers=catalog&&catalogTag?{'If-None-Match':catalogTag}:{};
+    const response=await fetch(url,{cache:'no-store',headers,signal:controller.signal});
+    if(catalog&&response.status===304&&headers['If-None-Match'])return null;
     if([401,403].includes(response.status))location.replace('/login');
     if(!response.ok)throw Error();
-    return await response.json();
+    const data=await response.json();
+    return catalog?{data,tag:response.headers.get('ETag')||''}:data;
   }finally{clearTimeout(timer);}
 }
 async function refreshCount(){
@@ -487,13 +491,16 @@ async function loadItems(force=false){
   syncButton.disabled=true;
   stockTime.textContent='Проверяем…';
   try{
-    const result=await readKiosk('/api/kiosk/items');
+    const result=await readKiosk('/api/kiosk/items',true);
     if(version!==stockVersion)return;
-    if(!Array.isArray(result))throw Error();
-    const changed=!online||JSON.stringify(items)!==JSON.stringify(result);
+    if(result&&!Array.isArray(result.data))throw Error();
+    const changed=!online||result!==null;
     online=true;
+    if(result){
+      catalogTag=result.tag;
+      items=result.data;
+    }
     if(changed){
-      items=result;
       const indexed=new Map(items.map(r=>[keyOf(r),r]));
       for(const [key,line] of cart)line.record=indexed.get(key);
       render();
