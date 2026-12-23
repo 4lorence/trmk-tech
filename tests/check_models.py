@@ -243,6 +243,14 @@ def run():
         kiosk.select_option('#category','3D-печать')
         kiosk.locator('.item-row').filter(has_text='test').click()
         kiosk.locator('[data-user=Reader]').click()
+        for width in (390,820,1366):
+            kiosk.set_viewport_size(dict(width=width,height=1000))
+            assert kiosk.inner_text('#basket .kit-size')=='В комплекте 4 шт.'
+            assert kiosk.eval_on_selector('#basket .cart-line','e => e.scrollWidth <= e.clientWidth')
+        kiosk.set_viewport_size(dict(width=820,height=1100))
+        kiosk.click('.stepper [aria-label^="Увеличить"]')
+        assert kiosk.inner_text('#basket .kit-size')=='В комплекте 4 шт.'
+        assert 'К выдаче 8 шт.' in kiosk.inner_text('.line-note')
         kiosk.fill('.stepper input','0.5')
         assert kiosk.is_disabled('#submitBtn')
         kiosk.fill('.stepper input','1')
@@ -272,6 +280,7 @@ def run():
         kiosk.locator('.item-row').filter(has_text='test').click()
         kiosk.locator('[data-user=Reader]').click()
         assert kiosk.input_value('.stepper input')=='1'
+        assert not kiosk.locator('#basket .kit-size').count()
         kiosk.click('#submitBtn')
         kiosk.get_by_text('Списано №3D',exact=False).wait_for()
         assert client.get('/api/models/5').json()['issued']==9

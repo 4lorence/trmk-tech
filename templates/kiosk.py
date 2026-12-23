@@ -203,6 +203,7 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 #cartCount{background:var(--accent-glow);color:var(--accent);border-radius:16px;font-size:15px;padding:4px 10px}
 .cart-line{border-top:1px solid var(--border-color);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px}
 .cart-line small{font-size:13px}
+.cart-line .kit-size:not([hidden]){display:block;width:fit-content;margin-top:4px;padding:3px 8px;border-radius:7px;background:var(--accent-glow);color:var(--text-primary);font-size:14px;font-weight:600}
 .cart-line.invalid .line-note,.remove-line{color:var(--danger)}
 .cart-line.invalid input{border-color:var(--danger)}
 .stepper{display:flex;gap:5px;align-items:center}
@@ -395,8 +396,8 @@ function render(){
   list.scrollTop=top;update();
 }
 const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id,r.set_size]);
-const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id+
-  (r.set_size>1?' · по '+r.set_size+' шт.':''):r.category;
+const sourceOf=r=>r.model_id?'3D-печать · №'+r.model_id:r.category;
+const sectionOf=r=>sourceOf(r)+(r.set_size>1?' · по '+r.set_size+' шт.':'');
 const cart=new Map();
 $('reloadKiosk').onclick=()=>{
   if(busy||pending)return;
@@ -419,8 +420,9 @@ function add(r,fromCatalog=true){
     line.input.value=Math.min(r.balance,Math.round((n+1)*100)/100);
   }else{
     const row=make('div','','cart-line'),title=make('div','','grow');
-    const meta=make('small',sectionOf(r)+' · '+r.unit);
+    const meta=make('small',sourceOf(r)+' · '+r.unit);
     title.append(make('strong',r.name),meta);
+    if(r.set_size>1)title.append(make('small','В комплекте '+fmt(r.set_size)+' шт.','kit-size'));
     const input=make('input','');
     Object.assign(input,{type:'number',min:'0.01',step:'0.01',inputMode:'decimal',value:Math.min(1,r.balance)});
     if(r.model_id)Object.assign(input,{min:'1',step:'1',inputMode:'numeric'});
@@ -464,6 +466,8 @@ function update(){
     minus.disabled=!(n>1);
     plus.disabled=!ok||n>=record.balance||!online;
     row.classList.toggle('invalid',!ok);
+    const kit=row.querySelector('.kit-size');
+    if(kit)kit.hidden=!record;
     input.setAttribute('aria-invalid',String(!ok));
     note.textContent=!record?'Позиция изменилась или недоступна. Уберите её из корзины и выберите заново.':
       !input.validity.valid?(record.model_id?'Введите целое количество от 1':'Введите количество от 0,01 с точностью до сотых'):
