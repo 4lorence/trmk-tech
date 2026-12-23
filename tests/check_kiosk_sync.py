@@ -30,6 +30,7 @@ def run():
     assert client.post("/login",data=dict(username="Desk",password="test-only")).headers["location"]=="/kiosk"
     url = "/api/kiosk/items"
     first = client.get(url)
+    version = first.headers["x-kiosk-version"]
     tag = first.headers["etag"]
     def poll():
         return client.get(url, headers={"If-None-Match":tag})
@@ -79,7 +80,8 @@ def run():
             if result.status_code==304:
                 unchanged.append(url.path)
                 assert not result.content
-                return route.fulfill(status=304,headers={"etag":result.headers["etag"]})
+                assert result.headers["x-kiosk-version"] == version
+                return route.fulfill(status=304,headers={"etag":result.headers["etag"],"X-Kiosk-Version":version})
         route.fulfill(status=result.status_code,content_type=result.headers.get("content-type"),body=result.content,
                       headers={"etag":result.headers["etag"]} if "etag" in result.headers else {})
 
@@ -94,7 +96,12 @@ def run():
         page.click(".item-row")
         page.click(".user-chip")
         page.fill(".stepper input","2")
+        assert page.get_attribute('body','data-version') == version
+        page.evaluate("document.body.dataset.version='old'")
         page.click("#syncStock")
+        page.wait_for_selector('#reloadKiosk')
+        page.once('dialog', lambda dialog: dialog.dismiss())
+        page.click('#reloadKiosk')
         page.wait_for_selector("#syncStock:enabled")
         assert unchanged and page.is_enabled("#submitBtn")
         assert page.input_value(".stepper input")=="2"

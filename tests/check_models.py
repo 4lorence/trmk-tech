@@ -109,6 +109,10 @@ def run():
     assert kit['unit']=='компл.' and kit['balance']==4 and kit['set_size']==4
     with db:
         db.execute("INSERT INTO tech_warehouse_moves(category,name,qty) VALUES('основной','Кабель',5)")
+    legacy = dict(kit, qty=1)
+    del legacy['model_id'], legacy['set_size']
+    rejected = terminal.post('/api/kiosk/basket',json=dict(user_name='Reader',items=[legacy]))
+    assert rejected.status_code == 422 and 'Обновите' in rejected.json()['detail'], rejected.text
     def take(qty):
         return terminal.post('/api/kiosk/basket',json=dict(request_id='d'*32,user_name='Reader',
             items=[dict(name='Кабель',qty=3),dict(kit,qty=qty)]))
@@ -241,8 +245,16 @@ def run():
         kiosk.locator('[data-user=Reader]').click()
         kiosk.fill('.stepper input','0.5')
         assert kiosk.is_disabled('#submitBtn')
-        kiosk.fill('.stepper input','2')
-        assert 'К выдаче 8 шт.' in kiosk.inner_text('.line-note')
+        kiosk.fill('.stepper input','1')
+        assert 'К выдаче 4 шт.' in kiosk.inner_text('.line-note')
+        kiosk.click('#submitBtn')
+        kiosk.get_by_text('Списано №3D',exact=False).wait_for()
+        assert client.get('/api/models/5').json()['issued']==4
+        kiosk.goto('http://mobile.test/kiosk')
+        kiosk.select_option('#category','3D-печать')
+        kiosk.locator('.item-row').filter(has_text='test').click()
+        kiosk.locator('[data-user=Reader]').click()
+        assert kiosk.input_value('.stepper input')=='1'
         kiosk.click('#submitBtn')
         kiosk.get_by_text('Списано №3D',exact=False).wait_for()
         page.evaluate("window.dispatchEvent(new Event('focus'))")
@@ -255,6 +267,15 @@ def run():
         page.tap('#modelForm [type=submit]')
         page.wait_for_selector('#editModel')
         assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==5)['balance']==3
+        kiosk.goto('http://mobile.test/kiosk')
+        kiosk.select_option('#category','3D-печать')
+        kiosk.locator('.item-row').filter(has_text='test').click()
+        kiosk.locator('[data-user=Reader]').click()
+        assert kiosk.input_value('.stepper input')=='1'
+        kiosk.click('#submitBtn')
+        kiosk.get_by_text('Списано №3D',exact=False).wait_for()
+        assert client.get('/api/models/5').json()['issued']==9
+        assert db.execute('SELECT qty,set_size FROM print_issues WHERE model_id=5 ORDER BY rowid').fetchall()==[(1,4),(1,4),(1,1)]
         login('Reader')
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')
