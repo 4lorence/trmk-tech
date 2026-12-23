@@ -141,7 +141,9 @@ def run():
     assert terminal.post('/api/kiosk/take',json=dict(kit,qty=4,user_name='Reader',set_size=2)).is_success
     assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=6,as_set=1,set_size=4)).is_success
     assert client.get('/api/models/2').json()['issued']==16
-    assert all(r.get('model_id')!=2 for r in terminal.get(catalog).json())
+    incomplete=next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)
+    assert incomplete['balance']==0 and incomplete['set_size']==4
+    assert terminal.post('/api/kiosk/take',json=dict(incomplete,qty=1,user_name='Reader')).status_code==409
     assert client.post(batch,data=dict(qty=1,revision=7)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==1
     assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
@@ -225,10 +227,14 @@ def run():
         assert page.eval_on_selector('#editor','e=>e.scrollWidth<=e.clientWidth')
         page.get_by_text('Комплектно',exact=True).tap()
         page.fill('[name=set_size]','4')
+        tag=terminal.get(catalog).headers['etag']
         page.set_input_files('[name=upload]',dict(name='test.obj',mimeType='text/plain',buffer=OBJ))
         page.tap('#modelForm [type=submit]')
         page.wait_for_selector('#rotate')
         assert client.get('/api/models/5/1/download').content == OBJ
+        new_catalog=terminal.get(catalog,headers={'If-None-Match':tag})
+        assert new_catalog.status_code==200
+        assert next(r for r in new_catalog.json() if r.get('model_id')==5)['balance']==0
         for width in [320,390,820,1366]:
             page.set_viewport_size(dict(width=width,height=740))
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -270,14 +276,24 @@ def run():
         assert client.get('/api/models/5').json()['made']==11
         assert client.get('/api/models/5').json()['issued']==8
         assert '0 компл. + 3 шт.' in page.inner_text('#details .pack-info')
+        kiosk.reload()
+        kiosk.fill('#searchInput','test')
+        missing=kiosk.locator('.item-row').filter(has_text='test')
+        missing.wait_for()
+        assert missing.is_disabled() and 'Нет в наличии' in missing.inner_text()
+        kiosk.press('#searchInput','Enter')
+        assert not kiosk.locator('.cart-line').count()
+        kiosk.check('#available')
+        assert not missing.count()
+        kiosk.click('#showAllSections')
+        assert missing.is_disabled()
         page.tap('#editModel')
         page.get_by_text('Поштучно',exact=True).tap()
         page.tap('#modelForm [type=submit]')
         page.wait_for_selector('#editModel')
         assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==5)['balance']==3
-        kiosk.goto('http://mobile.test/kiosk')
-        kiosk.select_option('#category','3D-печать')
-        kiosk.locator('.item-row').filter(has_text='test').click()
+        kiosk.click('#syncStock')
+        kiosk.locator('.item-row:enabled').filter(has_text='test').click(timeout=4000)
         kiosk.locator('[data-user=Reader]').click()
         assert kiosk.input_value('.stepper input')=='1'
         assert not kiosk.locator('#basket .kit-size').count()

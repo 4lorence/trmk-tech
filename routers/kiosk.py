@@ -93,7 +93,7 @@ def recipient_photo(uid: int, db: sqlite3.Connection = Depends(get_db)):
 def kiosk_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
     db.execute("BEGIN")
     token = db.execute("SELECT token FROM kiosk_catalog_version WHERE id=1").fetchone()[0]
-    etag = f'W/"stock-v1-{token}"'
+    etag = f'W/"stock-v2-{token}"'
     headers = {"X-Kiosk-Version": KIOSK_VERSION, "ETag": etag, "Cache-Control": "no-store"}
     if request.headers.get("if-none-match") == etag:
         db.commit()
@@ -101,7 +101,7 @@ def kiosk_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
     headers["X-Inventory-Date"] = last_count(db)
     result = stock_rows(db, balances_only=True)
     for row in db.execute("""SELECT id,title,as_set,set_size,(made-issued)/set_size AS balance FROM print_models
-                             WHERE archived=0 AND made-issued>=set_size ORDER BY title,id"""):
+                             WHERE archived=0 ORDER BY title,id"""):
         result.append(dict(model_id=row['id'], set_size=row['set_size'], name=row['title'], category='3D-печать',
                            unit='компл.' if row['as_set'] else 'шт.', balance=row['balance']))
     db.commit()

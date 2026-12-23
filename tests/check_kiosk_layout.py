@@ -19,6 +19,7 @@ def run():
         dict(name=f"Позиция {i}", category="основной", unit="шт.", balance=5)
         for i in range(25)
     ]
+    items.append(dict(name="Кабель", category="основной", unit="м", balance=0))
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
         page = browser.new_page()
@@ -36,6 +37,11 @@ def run():
             submit = page.locator("#submitBtn")
             initial = submit.bounding_box()
             assert submit.is_disabled()
+            page.fill("#searchInput", "кабель")
+            assert page.is_disabled(".item-row") and "Нет в наличии" in page.inner_text(".item-row")
+            page.press("#searchInput", "Enter")
+            assert not page.locator(".cart-line").count()
+            page.fill("#searchInput", "")
             page.locator(".user-chip").first.click()
             page.locator(".item-row").evaluate_all("rows => rows.slice(0,18).forEach(row => row.click())")
             assert page.locator(".cart-line").count() == 18

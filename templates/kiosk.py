@@ -366,7 +366,9 @@ async function refreshCount(){
 }
 function matches(all=false){
   const section=$('category').value,q=fold(search.value);
-  return items.filter(r=>(all||((!$('available').checked||r.balance>0)&&(!section||r.category===section)))&&
+  // Без запроса сохраняем прежний список готовых к выдаче 3D-изделий.
+  return items.filter(r=>(q||!r.model_id||r.balance>0)&&
+    (all||((!$('available').checked||r.balance>0)&&(!section||r.category===section)))&&
     fold(r.name+' '+r.category).includes(q));
 }
 function render(){
@@ -559,6 +561,7 @@ search.onkeydown=e=>{
   const found=matches(),exact=found.filter(r=>fold(r.name)===fold(search.value));
   const options=exact.length?exact:found;
   if(options.length===1&&options[0].balance>0)add(options[0]);
+  else if(options.length===1)notify('Нет в наличии',true);
   else if(options.length>1)notify('Несколько совпадений. Выберите нужную строку.');
 };
 $('jump').onclick=()=>{
