@@ -95,7 +95,7 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             
             # Частый опрос терминалов не должен постоянно писать на SD-карту.
             poll = request.method == "GET" and (
-                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory")
+                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/models/counts")
                 or request.url.path.endswith("/inventory/status"))
             if not request.url.path.startswith("/static") and not (
                 poll and status_code in (200, 304) and process_time < 1000

@@ -34,7 +34,7 @@ CHEMISTRIES = ["LiPO", "LiHV", "LiON", "Si-C"]
 ALLOWED_CATEGORIES = {"regular", "gum", "dop", "exchange", "not_bg", "not_bg_dop"}
 
 PERMISSION_GROUPS = {
-    "Режим работы": {"kiosk": "Киоск — только выдача со склада ТЭЧ"},
+    "Режим работы": {"kiosk": "Киоск — выдача со склада ТЭЧ и 3D-печать"},
     "Доступ к меню": {
         "menu.dashboard": "Главная",
         "menu.registry": "Реестр закупок",
@@ -71,7 +71,7 @@ PERMISSION_GROUPS = {
     "3D-модели": {
         "models.download": "Скачивание и интерактивный просмотр",
         "models.create": "Добавление моделей",
-        "models.edit": "Изменение карточек и загрузка версий",
+        "models.edit": "Изменение карточек, загрузка версий и учёт изготовления",
         "models.archive": "Архив и восстановление",
     },
     "Документы": {

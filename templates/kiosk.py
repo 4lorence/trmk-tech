@@ -19,13 +19,13 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
     return f"""<!DOCTYPE html>
 <html lang="ru"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
-<title>Выдача · Склад ТЭЧ</title>
+<title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
 <body class="kiosk" data-terminal="{terminal_id}"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
-<div class="grow"><h1>Выдача со склада ТЭЧ</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
+<div class="grow"><h1>Выдача · ТЭЧ и 3D</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
 <button id="installApp" hidden title="Установить киоск" aria-label="Установить киоск">{ICONS["download"]}<span>Установить</span></button>
 <small id="network" role="status">Проверка</small>
 <button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
@@ -39,7 +39,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <div id="picker">
 <div class="stock-search"><div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
 <button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-7l2 2M20 2v5h-5"/></svg> Обновить<small id="stockTime">…</small></button></div>
-<div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}</select>
+<div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}<option value="3D-печать">3D-печать</option></select>
 <label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small></div>
 <button id="showAllSections" hidden></button>
@@ -375,9 +375,9 @@ function render(){
     const row=document.createElement('button'),name=document.createElement('span'),
           category=document.createElement('small'),balance=document.createElement('span');
     row.className='item-row';name.className='grow';balance.className='balance';
-    name.textContent=r.name;category.textContent=r.category;name.append(category);
+    name.textContent=r.name;category.textContent=sectionOf(r);name.append(category);
     balance.textContent=r.balance>0?fmt(r.balance)+' '+r.unit:'Нет в наличии';
-    row.dataset.key=keyOf(r);row.dataset.section=r.category;
+    row.dataset.key=keyOf(r);row.dataset.section=sectionOf(r);
     row.disabled=r.balance<=0;row.onclick=()=>add(r);
     row.append(name,balance);list.append(row);
   }
@@ -388,7 +388,8 @@ function render(){
   }
   list.scrollTop=top;update();
 }
-const keyOf=r=>JSON.stringify([r.name,r.category,r.unit]);
+const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id]);
+const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id:r.category;
 const cart=new Map();
 function make(tag,text,cls){
   const node=document.createElement(tag);
@@ -406,10 +407,11 @@ function add(r,fromCatalog=true){
     line.input.value=Math.min(r.balance,Math.round((n+1)*100)/100);
   }else{
     const row=make('div','','cart-line'),title=make('div','','grow');
-    const meta=make('small',r.category+' · '+r.unit);
+    const meta=make('small',sectionOf(r)+' · '+r.unit);
     title.append(make('strong',r.name),meta);
     const input=make('input','');
     Object.assign(input,{type:'number',min:'0.01',step:'0.01',inputMode:'decimal',value:Math.min(1,r.balance)});
+    if(r.model_id)Object.assign(input,{min:'1',step:'1',inputMode:'numeric'});
     input.setAttribute('aria-label','Количество · '+r.name);
     input.oninput=update;
     const minus=make('button','−'),plus=make('button','+'),remove=make('button','×','remove-line');
@@ -452,7 +454,7 @@ function update(){
     row.classList.toggle('invalid',!ok);
     input.setAttribute('aria-invalid',String(!ok));
     note.textContent=!record?'Позиция удалена. Уберите её из корзины.':
-      !input.validity.valid?'Введите количество от 0,01 с точностью до сотых':
+      !input.validity.valid?(record.model_id?'Введите целое количество от 1':'Введите количество от 0,01 с точностью до сотых'):
       !ok?'Доступно только '+fmt(record.balance)+' '+record.unit:
       'Останется '+fmt(Math.round((record.balance-n)*100)/100)+' '+record.unit;
   }
@@ -652,7 +654,7 @@ async function checkout(lines){
     if(result.status==='ok'){
       const summary=lines?.length===1?lines[0].name+' — '+fmt(lines[0].qty)+' '+lines[0].unit:
         cart.size?'позиций: '+cart.size:'';
-      notify(['Списано №'+result.id,summary,user,wish()].filter(Boolean).join(' · '));
+      notify(['Списано №'+(result.id<0?'3D'+(-result.id):result.id),summary,user,wish()].filter(Boolean).join(' · '));
       online=false;resetIssue();
     }else{
       notify(result.detail||'Списания не было. Проверьте корзину перед новой выдачей.',true);
@@ -670,8 +672,8 @@ async function checkout(lines){
 submit.onclick=()=>{
   if(busy||submit.disabled)return;
   if(pending)return checkout();
-  const lines=Array.from(cart.values(),({record:{name,unit,category},input})=>
-    ({name,unit,category,qty:input.valueAsNumber}));
+  const lines=Array.from(cart.values(),({record:{name,unit,category,model_id},input})=>
+    ({name,unit,category,model_id,qty:input.valueAsNumber}));
   return checkout(lines);
 };
 function refresh(){

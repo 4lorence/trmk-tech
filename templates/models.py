@@ -15,8 +15,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=22">
-<script type="module" src="/static/js/models.js?v=22"></script>
+<link rel="stylesheet" href="/static/models.css?v=31">
+<script type="module" src="/static/js/models.js?v=31"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
@@ -61,6 +61,9 @@ __MENU__
     </div>
     <datalist id="categories"></datalist>
     <datalist id="materials"><option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option><option>ASA</option></datalist>
+    <label>Выдача в киоске<select name="as_set" class="select">
+      <option value="0">Поштучно</option><option value="1">Готовыми комплектами</option>
+    </select><small>После первой партии единица выдачи фиксируется. Один комплект учитывается целиком.</small></label>
     <label>Теги<input name="tags" class="input" maxlength="200" placeholder="планшет, настенный, склад"></label>
     <label>Описание и параметры печати<textarea name="notes" class="input" maxlength="4000" rows="3" placeholder="Слой, заполнение, поддержки, ориентация и сборка"></textarea></label>
     <label id="changeBox" hidden>Комментарий к версии<input name="changes" class="input" maxlength="400"></label>

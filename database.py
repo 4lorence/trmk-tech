@@ -334,6 +334,14 @@ def init_db() -> None:
             archived INTEGER NOT NULL DEFAULT 0, version INTEGER NOT NULL DEFAULT 1,
             revision INTEGER NOT NULL DEFAULT 1, updated TEXT NOT NULL
         )""")
+        model_columns = {r[1] for r in c.execute("PRAGMA table_info(print_models)")}
+        for field in ("made", "issued", "as_set"):
+            if field not in model_columns:
+                c.execute(f"ALTER TABLE print_models ADD COLUMN {field} INTEGER NOT NULL DEFAULT 0")
+        c.execute("""CREATE TABLE IF NOT EXISTS print_issues(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, model_id INTEGER NOT NULL,
+            receipt INTEGER, qty INTEGER NOT NULL, unit TEXT NOT NULL,
+            recipient TEXT NOT NULL, issued_at TEXT NOT NULL)""")
         c.execute("""CREATE TABLE IF NOT EXISTS print_files (
             model_id INTEGER NOT NULL REFERENCES print_models(id), version INTEGER NOT NULL,
             filename TEXT NOT NULL, token TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
@@ -357,6 +365,10 @@ def init_db() -> None:
                 AFTER {action} ON tech_warehouse_moves BEGIN
                     UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
                 END""")
+        c.execute("""CREATE TRIGGER IF NOT EXISTS kiosk_print_update
+            AFTER UPDATE OF title,archived,made,issued,as_set ON print_models BEGIN
+                UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
+            END""")
         conn.commit()
 
 
