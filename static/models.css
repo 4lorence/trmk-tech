@@ -115,3 +115,12 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
 @media(max-width:760px){
   .model-view {position:relative;top:0;--stage-height:clamp(210px,38dvh,360px)}
 }
+#sheetActions {grid-column:1/-1;display:flex;flex-wrap:wrap;gap:6px}
+#sheetActions button {flex:1 1 auto;padding:8px;min-height:44px;font-size:13px}
+#deleteSheet {color:var(--danger)}
+#sheetDialog {width:min(420px,94vw)}
+#sheetForm {display:grid;gap:14px;padding:20px;overflow-wrap:anywhere}
+#sheetLabel {display:grid;gap:6px;min-width:0}
+#sheetName {width:100%;font-size:16px}
+#sheetForm .actions {justify-content:flex-end}
+#sheetSave.destructive {background:#b42336;color:white;border-color:transparent}

@@ -254,7 +254,45 @@ def run():
         assert client.get(f'/api/models/2/2/download?plate={pid}').status_code==403
         assert client.get(f'/api/models/2/2/preview?plate={pid}&sheet=2').is_success
         assert client.post('/api/models',data=data,files={'plates':('a.3mf',project.getvalue())}).status_code==403
+        change='/api/models/2/2/sheet'
+        payload=dict(plate=pid,sheet=2,revision=updated['revision'],action='delete')
+        assert client.post(change,data=dict(payload,confirmed=True)).status_code==403
         login('admin')
+        assert client.post(change,data=payload).status_code==422
+        assert client.post(change,data=dict(payload,confirmed=True,sheet=5)).status_code==404
+        assert client.post(change,data=dict(payload,action='rename',label='  ')).status_code==422
+        desktop.select_option('#plateSelect','0')
+        desktop.click('#renameSheet')
+        desktop.fill('#sheetName','Основание <A>')
+        desktop.click('#sheetSave')
+        desktop.wait_for_selector('#sheetDialog',state='hidden')
+        assert 'Основание <A>' in desktop.inner_text('#plateSelect option:checked')
+        assert client.post(change,data=dict(payload,confirmed=True)).status_code==409
+        desktop.click('#deleteSheet')
+        assert 'Основание <A>' in desktop.inner_text('#sheetSummary')
+        desktop.click('#sheetCancel')
+        assert desktop.inner_text('#plateCount')=='Стол 1 из 3'
+        assert client.get('/api/models/2').json()['files'][0]['plates'][0]['labels']['2']=='Основание <A>'
+        desktop.click('#deleteSheet')
+        desktop.click('#sheetSave')
+        desktop.wait_for_selector('#sheetDialog',state='hidden')
+        assert desktop.inner_text('#plateCount')=='Стол 1 из 2'
+        assert 'sheet=10' in desktop.get_attribute('#plateStage img','src')
+        assert client.get(f'/api/models/2/2/preview?plate={pid}&sheet=2').status_code==404
+        assert client.get(f'/api/models/2/2/preview?plate={pid}&sheet=10').is_success
+        assert client.get(f'/api/models/2/2/download?plate={pid}').content==multi.getvalue()
+        for remaining in (1,0):
+            desktop.click('#deleteSheet')
+            desktop.click('#sheetSave')
+            desktop.wait_for_selector('#sheetDialog',state='hidden')
+            assert desktop.locator('#plateSelect option').count()==(remaining+1 if remaining else 0)
+        assert desktop.is_hidden('#platePanel') and desktop.is_visible('#modelStage canvas')
+        assert desktop.input_value('#produce [name=qty]')=='7'
+        database.init_db()
+        restored=client.get('/api/models/2').json()
+        assert restored['files'][0]['plates']==[] and restored['made']==20 and restored['issued']==16
+        assert client.get(f'/api/models/2/2/download?plate={pid}').status_code==404
+        assert client.get('/api/models/2/2/download').content==ASCII
         desktop.close()
         page = browser.new_page(is_mobile=True, has_touch=True)
         page.set_default_timeout(4000)
@@ -372,7 +410,21 @@ def run():
         assert 'sheet=10' in page.get_attribute('#plateStage img','src')
         page.tap('.plate-arrow.prev')
         assert page.inner_text('#plateCount')=='Стол 1 из 3'
+        page.tap('#renameSheet')
+        page.fill('#sheetName','Первый')
+        page.tap('#sheetSave')
+        page.wait_for_selector('#sheetDialog',state='hidden')
+        assert 'Первый' in page.inner_text('#plateSelect option:checked')
+        page.tap('#deleteSheet')
+        page.tap('#sheetSave')
+        page.wait_for_selector('#sheetDialog',state='hidden')
+        assert page.inner_text('#plateCount')=='Стол 1 из 2'
+        assert client.get('/api/models/6/1/download').content==multi.getvalue()
         login('Reader')
+        page.goto('about:blank')
+        page.goto('http://mobile.test/models#model-6')
+        page.wait_for_selector('#plateSelect')
+        assert not page.locator('#deleteSheet,#renameSheet').count()
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')
         page.wait_for_selector('#versions')

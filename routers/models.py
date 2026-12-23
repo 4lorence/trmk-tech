@@ -66,17 +66,71 @@ def counts(user=Depends(viewer), db=Depends(get_db)):
         'SELECT id,made,issued,as_set,set_size FROM print_models WHERE archived=0 AND made>0')]
 
 
+def visible_sheets(db, token):
+    from model_preview import plate_numbers
+    numbers = plate_numbers(ROOT / token) or (0,)
+    labels = {row['sheet']: row['label'] if not row['removed'] else None
+              for row in db.execute('SELECT * FROM print_sheet_state WHERE token=?', (token,))}
+    return {n: labels.get(n, '') for n in numbers if labels.get(n, '') is not None}
+
+
+def project_file(db, mid, version, plate):
+    if plate:
+        return db.execute("SELECT *, '3MF' AS format FROM print_plates WHERE model_id=? AND version=? AND id=?",
+                          (mid, version, plate)).fetchone()
+    return db.execute('SELECT * FROM print_files WHERE model_id=? AND version=?', (mid, version)).fetchone()
+
+
+@router.post('/api/models/{mid}/{version}/sheet')
+def change_sheet(mid: int, version: int, plate: int = Form(..., ge=0), sheet: int = Form(..., ge=0),
+                 revision: int = Form(...), action: str = Form(...), label: str = Form('', max_length=100),
+                 confirmed: bool = Form(False), user=Depends(viewer), db=Depends(get_db)):
+    check(user, 'edit')
+    label = label.strip()
+    if action not in ('rename', 'delete'):
+        raise HTTPException(422, 'Неизвестное действие')
+    if action == 'delete' and not confirmed:
+        raise HTTPException(422, 'Подтвердите удаление стола')
+    if action == 'rename' and (not label or not label.isprintable()):
+        raise HTTPException(422, 'Введите название стола до 100 символов')
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        model = get_model(db, mid, user)
+        if model['archived'] or revision != model['revision']:
+            raise HTTPException(409, 'Карточка изменилась. Откройте её заново.')
+        row = project_file(db, mid, version, plate)
+        if not row or row['format'] != '3MF':
+            raise HTTPException(404, 'Проект не найден')
+        sheets = visible_sheets(db, row['token'])
+        if sheet not in sheets:
+            raise HTTPException(404, 'Стол не найден')
+        old = sheets[sheet]
+        removed = action == 'delete'
+        db.execute("""INSERT INTO print_sheet_state(token,sheet,label,removed) VALUES(?,?,?,?)
+                      ON CONFLICT(token,sheet) DO UPDATE SET label=excluded.label,removed=excluded.removed""",
+                   (row['token'], sheet, old if removed else label, removed))
+        db.execute('UPDATE print_models SET revision=revision+1,updated=? WHERE id=?',
+                   (datetime.now().isoformat(timespec='seconds'), mid))
+        source = f"{model['title']} · v{version} · {row['filename']} · проект {plate} · стол {sheet or 1}"
+        audit(db, user, mid, 'delete' if removed else 'update',
+              source + (f' · Удалён {old}' if removed else f' · {old or row["filename"]} → {label}'))
+    return {'revision': revision + 1}
+
+
 @router.get('/api/models/{mid}')
 def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
     model = get_model(db, mid, user)
     files = db.execute(f'SELECT {FIELDS} FROM print_files f WHERE model_id=? ORDER BY version DESC', (mid,))
     versions = {row['version']: dict(row, plates=[]) for row in files}
-    from model_preview import plate_numbers
     for row in db.execute("SELECT version,token FROM print_files WHERE model_id=? AND format='3MF'", (mid,)):
-        versions[row['version']]['sheets'] = plate_numbers(ROOT / row['token'])
+        labels = visible_sheets(db, row['token'])
+        versions[row['version']].update(sheets=list(labels), labels=labels)
     for row in db.execute("SELECT * FROM print_plates WHERE model_id=? ORDER BY version,id", (mid,)):
         plate = dict(row)
-        plate['sheets'] = plate_numbers(ROOT / plate.pop('token'))
+        labels = visible_sheets(db, plate.pop('token'))
+        if not labels:
+            continue
+        plate.update(sheets=list(labels), labels=labels)
         versions[row['version']]['plates'].append(plate)
     return dict(model, files=list(versions.values()))
 
@@ -84,10 +138,11 @@ def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
 @router.get('/api/models/{mid}/{version}/{kind}')
 def content(mid: int, version: int, kind: str, plate: int = 0, sheet: int = 0, user=Depends(viewer), db=Depends(get_db)):
     model = get_model(db, mid, user)
-    row = db.execute('SELECT * FROM print_files WHERE model_id=? AND version=?', (mid, version)).fetchone()
-    if plate:
-        row = db.execute("SELECT *, '3MF' AS format FROM print_plates WHERE model_id=? AND version=? AND id=?",
-                         (mid, version, plate)).fetchone()
+    row = project_file(db, mid, version, plate)
+    if row and (plate or sheet):
+        sheets = visible_sheets(db, row['token']) if row['format'] == '3MF' else {}
+        if not sheets or (sheet and sheet not in sheets):
+            raise HTTPException(404, 'Стол недоступен')
     if not row or kind not in ('preview', 'mesh', 'download'):
         raise HTTPException(404, 'Версия не найдена')
     path = ROOT / row['token']
@@ -98,7 +153,7 @@ def content(mid: int, version: int, kind: str, plate: int = 0, sheet: int = 0, u
                 with RENDER_LOCK:
                     png = plate_png(path, sheet)
                 if png:
-                    return Response(png, media_type='image/png', headers={'Cache-Control':'private, max-age=3600'})
+                    return Response(png, media_type='image/png', headers={'Cache-Control':'private, no-store'})
             except (ValueError, BadZipFile, OSError, RuntimeError, Image.DecompressionBombError):
                 pass
         raise HTTPException(404, 'Миниатюра стола недоступна')
