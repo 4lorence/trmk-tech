@@ -103,7 +103,7 @@ def run():
     assert client.post(batch,data=dict(qty=1.5,revision=1)).status_code==422
     assert client.post(batch,data=dict(qty=19,revision=1)).is_success
     assert client.post(batch,data=dict(qty=19,revision=1)).status_code==409
-    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=2,as_set=0)).status_code==409
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=1,as_set=0)).status_code==409
     sets=terminal.get(catalog,headers={'If-None-Match':tag}).json()
     kit=next(x for x in sets if x.get('model_id')==2)
     assert kit['unit']=='компл.' and kit['balance']==4 and kit['set_size']==4
@@ -130,13 +130,17 @@ def run():
     assert client.post('/api/models/2/archive', data=dict(archived=False,revision=4)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==2
 
-    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=5,as_set=1,set_size=2)).status_code==409
-    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=2,user_name='Reader',set_size=1)).is_success
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=5,as_set=1,set_size=2)).is_success
+    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=1,user_name='Reader')).status_code==409
+    assert client.get('/api/models/2').json()['issued']==8
+    assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==5
+    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=4,user_name='Reader',set_size=2)).is_success
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=6,as_set=1,set_size=4)).is_success
     assert client.get('/api/models/2').json()['issued']==16
     assert all(r.get('model_id')!=2 for r in terminal.get(catalog).json())
-    assert client.post(batch,data=dict(qty=1,revision=5)).is_success
+    assert client.post(batch,data=dict(qty=1,revision=7)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==1
-    assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(2,4)]
+    assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
 
     def serve(route):
         req = route.request
@@ -153,6 +157,41 @@ def run():
 
     with sync_playwright() as pw:
         browser = pw.chromium.launch(executable_path=os.getenv("CHROMIUM_PATH"))
+        desktop=browser.new_page(viewport=dict(width=1366,height=768))
+        desktop.set_default_timeout(4000)
+        desktop.route("**/*", serve)
+        desktop.goto('http://mobile.test/models#model-1')
+        desktop.click('#editModel')
+        desktop.get_by_text('Комплектно',exact=True).click()
+        assert desktop.is_visible('#setField') and desktop.is_checked('[name=as_set][value="1"]')
+        desktop.get_by_text('Поштучно',exact=True).click()
+        assert desktop.is_hidden('#setField')
+        desktop.get_by_text('Комплектно',exact=True).click()
+        desktop.fill('[name=set_size]','6')
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
+        desktop.wait_for_selector('#editModel')
+        assert client.get(url).json()['set_size']==6
+        desktop.goto('about:blank')
+        desktop.goto('http://mobile.test/models#model-2')
+        desktop.click('#editModel')
+        desktop.get_by_text('Поштучно',exact=True).click()
+        assert '4 шт.' in desktop.inner_text('#modeHint')
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
+        desktop.wait_for_selector('#editModel')
+        assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==4
+        desktop.click('#editModel')
+        desktop.get_by_text('Комплектно',exact=True).click()
+        desktop.fill('[name=set_size]','3')
+        assert 'Вне комплектов: 1 шт.' in desktop.inner_text('#modeHint')
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
+        desktop.wait_for_selector('#editModel')
+        saved=client.get('/api/models/2').json()
+        assert (saved['made'],saved['issued'],saved['set_size'])==(20,16,3)
+        assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
+        desktop.close()
         page = browser.new_page(is_mobile=True, has_touch=True)
         page.set_default_timeout(4000)
         page.route("**/*", serve)
@@ -169,6 +208,9 @@ def run():
         page.select_option('#versions','1')
         assert page.locator('#details a').get_attribute('href').endswith('/1/download')
         page.tap('#editModel')
+        assert page.is_checked('[name=as_set][value="1"]') and page.input_value('[name=set_size]')=='6'
+        page.get_by_text('Поштучно',exact=True).tap()
+        assert page.is_hidden('#setField')
         page.fill('[name=notes]','Новая заметка')
         page.tap('#modelForm [type=submit]')
         page.get_by_text('Новая заметка').wait_for()
@@ -176,7 +218,8 @@ def run():
         page.tap('#details .close')
         page.tap('#newModel')
         assert page.is_hidden('#setField')
-        page.select_option('[name=as_set]','1')
+        assert page.eval_on_selector('#editor','e=>e.scrollWidth<=e.clientWidth')
+        page.get_by_text('Комплектно',exact=True).tap()
         page.fill('[name=set_size]','4')
         page.set_input_files('[name=upload]',dict(name='test.obj',mimeType='text/plain',buffer=OBJ))
         page.tap('#modelForm [type=submit]')
@@ -207,6 +250,11 @@ def run():
         assert client.get('/api/models/5').json()['made']==11
         assert client.get('/api/models/5').json()['issued']==8
         assert '0 компл. + 3 шт.' in page.inner_text('#details .pack-info')
+        page.tap('#editModel')
+        page.get_by_text('Поштучно',exact=True).tap()
+        page.tap('#modelForm [type=submit]')
+        page.wait_for_selector('#editModel')
+        assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==5)['balance']==3
         login('Reader')
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')

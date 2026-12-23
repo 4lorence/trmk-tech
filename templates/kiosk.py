@@ -388,7 +388,7 @@ function render(){
   }
   list.scrollTop=top;update();
 }
-const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id]);
+const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id,r.set_size]);
 const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id+
   (r.set_size>1?' · по '+r.set_size+' шт.':''):r.category;
 const cart=new Map();
@@ -454,7 +454,7 @@ function update(){
     plus.disabled=!ok||n>=record.balance||!online;
     row.classList.toggle('invalid',!ok);
     input.setAttribute('aria-invalid',String(!ok));
-    note.textContent=!record?'Позиция удалена. Уберите её из корзины.':
+    note.textContent=!record?'Позиция изменилась или недоступна. Уберите её из корзины и выберите заново.':
       !input.validity.valid?(record.model_id?'Введите целое количество от 1':'Введите количество от 0,01 с точностью до сотых'):
       !ok?'Доступно только '+fmt(record.balance)+' '+record.unit:
       (record.set_size>1?'К выдаче '+fmt(n*record.set_size)+' шт. · ':'')+'Останется '+fmt(Math.round((record.balance-n)*100)/100)+' '+record.unit;
@@ -673,8 +673,8 @@ async function checkout(lines){
 submit.onclick=()=>{
   if(busy||submit.disabled)return;
   if(pending)return checkout();
-  const lines=Array.from(cart.values(),({record:{name,unit,category,model_id},input})=>
-    ({name,unit,category,model_id,qty:input.valueAsNumber}));
+  const lines=Array.from(cart.values(),({record:{name,unit,category,model_id,set_size},input})=>
+    ({name,unit,category,model_id,set_size,qty:input.valueAsNumber}));
   return checkout(lines);
 };
 function refresh(){
