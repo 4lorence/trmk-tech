@@ -15,8 +15,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=31b">
-<script type="module" src="/static/js/models.js?v=31b"></script>
+<link rel="stylesheet" href="/static/models.css?v=32">
+<script type="module" src="/static/js/models.js?v=32"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
@@ -61,9 +61,14 @@ __MENU__
     </div>
     <datalist id="categories"></datalist>
     <datalist id="materials"><option>PLA</option><option>PETG</option><option>ABS</option><option>TPU</option><option>ASA</option></datalist>
-    <label>Выдача в киоске<select name="as_set" class="select">
-      <option value="0">Поштучно</option><option value="1">Комплектами одинаковых деталей</option>
-    </select><small>После первой партии способ выдачи и размер комплекта фиксируются.</small></label>
+    <fieldset id="issueMode" aria-describedby="modeHint">
+      <legend>Выдача в киоске</legend>
+      <div>
+        <label><input type="radio" name="as_set" value="0" checked>Поштучно</label>
+        <label><input type="radio" name="as_set" value="1">Комплектно</label>
+      </div>
+      <small id="modeHint"></small>
+    </fieldset>
     <label id="setField" hidden>Деталей в комплекте<input class="input" name="set_size" type="number" min="2" max="1000000" step="1" inputmode="numeric" required disabled>
       <small>Вводите изготовленные детали поштучно. Киоск выдаёт только полные комплекты.</small></label>
     <label>Теги<input name="tags" class="input" maxlength="200" placeholder="планшет, настенный, склад"></label>

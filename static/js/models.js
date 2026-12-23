@@ -196,7 +196,7 @@ function setOptions(){
   $('setField').hidden=!show;
   form.elements.set_size.disabled=!show||!!editing?.made;
 }
-form.elements.as_set.onchange=setOptions;
+$('issueMode').onchange=setOptions;
 
 function edit(m) {
   editing = m;
@@ -204,7 +204,10 @@ function edit(m) {
   form.elements.upload.setCustomValidity("");
   for (const name of ['title','category','material','tags','notes']) form.elements[name].value = m?.[name] || '';
   form.elements.as_set.value=String(m?.as_set||0);
-  form.elements.as_set.disabled=!!m?.made;
+  $('issueMode').disabled=!!m?.made;
+  $('modeHint').textContent=m?.made
+    ? 'Первая партия уже учтена. Способ выдачи и размер комплекта зафиксированы.'
+    : 'Выберите способ выдачи до добавления первой партии.';
   form.elements.set_size.value=m?.set_size>1?m.set_size:'';
   setOptions();
   form.elements.upload.required = !m;
