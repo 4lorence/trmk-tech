@@ -75,3 +75,15 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
   .models h2 {font-size:17px}
   .models dialog header {padding:8px 12px}
 }
+
+.print-counts{display:flex;flex-wrap:wrap;gap:6px 12px;border-top:1px solid var(--border-color);padding-top:9px;margin-top:3px}
+.print-counts>span{flex:1 0 auto;color:var(--text-secondary);font-size:12px}
+.print-counts b{display:block;color:var(--text-primary);font-size:15px;font-variant-numeric:tabular-nums;margin-top:3px}
+#produce{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+#produce label{flex:1 0 116px;font-size:13px}
+#produce input{width:100%;margin-top:5px;height:42px}
+#produce button{min-height:42px;flex:auto}
+#produce small{width:100%}
+
+#modelForm #setField[hidden]{display:none}
+.print-counts .pack-info{flex:1 0 100%;color:var(--text-secondary)}

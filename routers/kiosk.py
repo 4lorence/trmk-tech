@@ -33,6 +33,7 @@ class TakeLine(BaseModel):
     category: str = "основной"
     unit: str = "шт."
     qty: float
+    model_id: Optional[int] = None
 
 
 class KioskTake(TakeLine):
@@ -98,6 +99,10 @@ def kiosk_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
         return Response(status_code=304, headers=headers)
     headers["X-Inventory-Date"] = last_count(db)
     result = stock_rows(db, balances_only=True)
+    for row in db.execute("""SELECT id,title,as_set,set_size,(made-issued)/set_size AS balance FROM print_models
+                             WHERE archived=0 AND made-issued>=set_size ORDER BY title,id"""):
+        result.append(dict(model_id=row['id'], set_size=row['set_size'], name=row['title'], category='3D-печать',
+                           unit='компл.' if row['as_set'] else 'шт.', balance=row['balance']))
     db.commit()
     return JSONResponse(result, headers=headers)
 
@@ -137,10 +142,16 @@ def issue(db, terminal, username, lines, request_id=None):
     uname = username.strip()
     if not lines:
         raise HTTPException(422, "Корзина пуста")
-    positions = {}
+    positions, prints = {}, {}
     for line in lines:
         key = (line.name.strip(), line.category, line.unit.strip() or "шт.")
         qty = amount(line.qty)
+        if line.model_id is not None or line.category == "3D-печать":
+            if (not line.model_id or line.model_id in prints or line.category != "3D-печать"
+                    or qty <= 0 or not qty.is_integer()):
+                raise HTTPException(422, "Выберите целое количество изделий или комплектов")
+            prints[line.model_id] = (key[0], key[2], int(qty))
+            continue
         if not key[0] or qty <= 0 or key in positions:
             raise HTTPException(422, "Проверьте количество и повторы позиций")
         positions[key] = qty
@@ -149,7 +160,10 @@ def issue(db, terminal, username, lines, request_id=None):
         db.execute("BEGIN IMMEDIATE")
         if request_id:
             token = (terminal["id"], request_id.hex)
-            canonical = json.dumps([uname, sorted(positions.items())])
+            identity = [uname, sorted(positions.items())]
+            if prints:
+                identity.append(sorted(prints.items()))
+            canonical = json.dumps(identity)
             fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
             previous = db.execute(
                 "SELECT issue_id,fingerprint FROM kiosk_requests WHERE terminal_id=? AND request_id=?", token
@@ -157,7 +171,7 @@ def issue(db, terminal, username, lines, request_id=None):
             if previous:
                 if previous[0] is None or previous[1] != fingerprint:
                     raise HTTPException(409, "Запрос отменён или состав выдачи изменился.")
-                return {"status": "ok", "count": len(positions), "id": previous[0]}
+                return {"status": "ok", "count": len(positions) + len(prints), "id": previous[0]}
 
         if uname not in staff_names(db, "kiosk"):
             raise HTTPException(422, "Выберите сотрудника из списка")
@@ -188,9 +202,35 @@ def issue(db, terminal, username, lines, request_id=None):
                  f"Киоск · Выдача №{first_id} · Получатель {uname} — Расход [{category}]: {name} -{qty:g} {unit}",
                  now),
             )
+        # У смешанной корзины общий номер. Отрицательные номера зарезервированы
+        # для выдач без движений ТЭЧ и отображаются как 3D-номер.
+        for mid, (name, unit, qty) in prints.items():
+            # Коэффициент берём из карточки внутри текущей транзакции.
+            model = db.execute("SELECT set_size FROM print_models WHERE id=?", (mid,)).fetchone()
+            if model is None:
+                raise HTTPException(409, "Изделие недоступно.")
+            parts = model["set_size"]
+            pieces = qty * parts
+            changed = db.execute("""UPDATE print_models SET issued=issued+?
+                WHERE id=? AND title=? AND archived=0 AND made-issued>=?
+                AND CASE WHEN as_set THEN 'компл.' ELSE 'шт.' END=?""", (pieces, mid, name, pieces, unit))
+            if not changed.rowcount:
+                raise HTTPException(409, f"«{name}» — изделие изменено или недостаточно остатка.")
+            ref = db.execute("""INSERT INTO print_issues(model_id,receipt,qty,unit,recipient,issued_at,set_size)
+                VALUES(?,?,?,?,?,?,?)""", (mid, first_id, qty, unit, uname, now, parts)).lastrowid
+            if first_id is None:
+                first_id = -ref
+                db.execute("UPDATE print_issues SET receipt=? WHERE id=?", (first_id, ref))
+            breakdown = f" ({qty} × {parts} = {pieces} шт.)" if parts > 1 else ""
+            number = first_id if first_id > 0 else f"3D{-first_id}"
+            db.execute("""INSERT INTO audit_log
+                (entity_type, entity_id, action, user_id, user_name, details, created_at)
+                VALUES ('model', ?, 'update', ?, ?, ?, ?)""",
+                (mid, terminal["id"], terminal["username"],
+                 f"Киоск · Выдача №{number} · Получатель {uname} — {name} −{qty} {unit}{breakdown}", now))
         if request_id:
             db.execute(
                 "INSERT INTO kiosk_requests(terminal_id,request_id,issue_id,fingerprint) VALUES(?,?,?,?)",
                 (*token, first_id, fingerprint),
             )
-    return {"status": "ok", "count": len(positions), "id": first_id}
+    return {"status": "ok", "count": len(positions) + len(prints), "id": first_id}
