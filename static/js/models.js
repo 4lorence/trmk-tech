@@ -102,18 +102,74 @@ async function load(reset=false) {
   }
 }
 
-function setupPlates(file,url) {
+function sheetName(project,number){
+  return project.labels?.[number] || project.filename+(number?' · №'+number:'');
+}
+
+function editSheet(file,url,project,number,remove,index){
+  const m=current, dialog=$('sheetDialog'),form=$('sheetForm'),input=$('sheetName');
+  const save=$('sheetSave'),cancel=$('sheetCancel'),error=form.querySelector('[role=alert]');
+  const name=sheetName(project,number);
+  $('sheetHeading').textContent=remove?'Удалить стол?':'Переименовать стол';
+  $('sheetSummary').textContent=remove?
+    $('plateCount').textContent+' «'+name+'» будет удалён из карточки «'+m.title+'» (v'+file.version+'). Модель, остальные столы и содержимое исходного 3MF сохранятся.':
+    'Название изменится только в карточке. Файл '+project.filename+' останется прежним.';
+  input.value=name.slice(0,100);
+  input.disabled=$('sheetLabel').hidden=remove;
+  error.textContent='';
+  save.textContent=remove?'Удалить стол':'Сохранить';
+  save.classList.toggle('destructive',remove);
+  cancel.onclick=()=>dialog.close();
+  dialog.oncancel=e=>{if(save.disabled)e.preventDefault();};
+  form.onsubmit=async e=>{
+    e.preventDefault();
+    if(save.disabled)return;
+    const label=input.value.trim();
+    if(!remove&&!label){error.textContent='Введите название стола';input.focus();return;}
+    const data=new FormData();
+    data.set('plate',project.id||0);
+    data.set('sheet',number);
+    data.set('revision',m.revision);
+    data.set('action',remove?'delete':'rename');
+    if(remove)data.set('confirmed','true');
+    else data.set('label',label);
+    save.disabled=cancel.disabled=true;
+    try{
+      const result=await request('/'+m.id+'/'+file.version+'/sheet',data);
+      m.revision=result.revision;
+      if(remove)project.sheets=project.sheets.filter(n=>n!==number);
+      else project.labels[number]=label;
+      dialog.close();
+      setupPlates(file,url,index);
+      if($('platePanel').hidden)$('versions').focus();
+      else $('plateSelect').focus();
+    }catch(err){error.textContent=err.message;}
+    finally{save.disabled=cancel.disabled=false;}
+  };
+  dialog.showModal();
+  if(remove)cancel.focus();
+  else input.select();
+}
+
+function setupPlates(file,url,initial=0) {
   const sheets=[];
   for(const project of [...(file.format==='3MF'?[file]:[]),...(file.plates||[])]){
-    for(const number of project.sheets?.length?project.sheets:[0])sheets.push({project,number});
+    for(const number of project.sheets??[0])sheets.push({project,number});
   }
-  if(!sheets.length)return;
+
   const panel=$('platePanel'),stage=$('plateStage'),mesh=$('modelStage');
   const select=$('plateSelect'),standalone=file.format!=='3MF';
-  panel.hidden=false;
+  select.replaceChildren();
+  panel.hidden=!sheets.length;
+  if(panel.hidden){
+    mesh.hidden=false;
+    stage.replaceChildren();
+    $('plateDownload').replaceChildren();
+    return;
+  }
   if(standalone)select.add(new Option('Модель · '+file.filename,-1));
   sheets.forEach(({project,number},i)=>{
-    select.add(new Option('Стол '+(i+1)+' · '+project.filename+(number?' · №'+number:''),i));
+    select.add(new Option('Стол '+(i+1)+' · '+sheetName(project,number),i));
   });
   const arrows=panel.querySelectorAll('.plate-arrow');
   arrows.forEach(b=>b.hidden=select.length<2);
@@ -125,8 +181,14 @@ function setupPlates(file,url) {
     stage.replaceChildren();
     $('plateDownload').replaceChildren();
     $('plateCount').textContent=i<0?'Столов: '+sheets.length:'Стол '+(i+1)+' из '+sheets.length;
+    const actions=$('sheetActions');
+    if(actions)actions.hidden=i<0;
     if(i<0)return;
     const {project,number}=sheets[i];
+    if(actions){
+      $('renameSheet').onclick=()=>editSheet(file,url,project,number,false,index);
+      $('deleteSheet').onclick=()=>editSheet(file,url,project,number,true,index);
+    }
     const query=new URLSearchParams();
     if(project.id)query.set('plate',project.id);
     if(rights.has('download')&&project.id){
@@ -141,7 +203,7 @@ function setupPlates(file,url) {
     if(!number&&!project.preview)return fallback();
     if(number)query.set('sheet',number);
     const img=new Image();
-    img.alt='Стол '+(i+1)+' · '+project.filename;
+    img.alt='Стол '+(i+1)+' · '+sheetName(project,number);
     img.onerror=()=>{if(img.parentNode===stage)fallback();};
     img.src=url+'preview?'+query;
     stage.append(img);
@@ -156,7 +218,7 @@ function setupPlates(file,url) {
       move(e.key==='ArrowLeft'?-1:1);
     }
   };
-  display(0);
+  display(Math.min(initial,select.length-1));
 }
 
 function showFile(file) {
@@ -172,6 +234,10 @@ function showFile(file) {
       <div class="plate-tools">
         <strong id="plateCount" aria-live="polite"></strong>
         <select class="select" id="plateSelect" aria-label="Модель и столы"></select>
+        ${rights.has('edit')&&!m.archived?`<div id="sheetActions" hidden>
+          <button class="btn btn-ghost" id="renameSheet">Переименовать</button>
+          <button class="btn btn-ghost" id="deleteSheet">Удалить стол</button>
+        </div>`:''}
         <div id="plateDownload"></div>
       </div>
     </div>

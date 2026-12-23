@@ -15,8 +15,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=35">
-<script type="module" src="/static/js/models.js?v=35"></script>
+<link rel="stylesheet" href="/static/models.css?v=36">
+<script type="module" src="/static/js/models.js?v=36"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
@@ -45,6 +45,20 @@ __MENU__
   <header><h2 id="modelTitle"></h2><button class="btn btn-ghost close" aria-label="Закрыть">✕</button></header>
   <div id="detailsBody"></div>
   <p role="alert"></p>
+</dialog>
+<dialog id="sheetDialog" aria-labelledby="sheetHeading">
+  <form id="sheetForm">
+    <h2 id="sheetHeading"></h2>
+    <p id="sheetSummary"></p>
+    <label id="sheetLabel">Название стола
+      <input class="input" id="sheetName" required maxlength="100">
+    </label>
+    <p role="alert"></p>
+    <div class="actions">
+      <button type="button" class="btn btn-ghost" id="sheetCancel">Отмена</button>
+      <button type="submit" class="btn btn-primary" id="sheetSave"></button>
+    </div>
+  </form>
 </dialog>
 <dialog id="editor" aria-labelledby="formTitle">
   <header><h2 id="formTitle"></h2><button class="btn btn-ghost close" aria-label="Отменить">✕</button></header>

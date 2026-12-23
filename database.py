@@ -359,6 +359,11 @@ def init_db() -> None:
             FOREIGN KEY(model_id,version) REFERENCES print_files(model_id,version)
         )""")
         c.execute("CREATE INDEX IF NOT EXISTS print_plates_version ON print_plates(model_id,version)")
+        # Один проект 3MF может содержать несколько независимых столов.
+        c.execute("""CREATE TABLE IF NOT EXISTS print_sheet_state (
+            token TEXT NOT NULL, sheet INTEGER NOT NULL, label TEXT NOT NULL DEFAULT '',
+            removed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(token,sheet)
+        )""")
         migrate_unit_stock(c)
         from stock_details import migrate_cards
         migrate_cards(c)
