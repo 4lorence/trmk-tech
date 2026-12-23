@@ -342,6 +342,9 @@ def init_db() -> None:
             id INTEGER PRIMARY KEY AUTOINCREMENT, model_id INTEGER NOT NULL,
             receipt INTEGER, qty INTEGER NOT NULL, unit TEXT NOT NULL,
             recipient TEXT NOT NULL, issued_at TEXT NOT NULL)""")
+        for table in ("print_models", "print_issues"):
+            if not any(r[1] == "set_size" for r in c.execute(f"PRAGMA table_info({table})")):
+                c.execute(f"ALTER TABLE {table} ADD COLUMN set_size INTEGER NOT NULL DEFAULT 1 CHECK(set_size>=1)")
         c.execute("""CREATE TABLE IF NOT EXISTS print_files (
             model_id INTEGER NOT NULL REFERENCES print_models(id), version INTEGER NOT NULL,
             filename TEXT NOT NULL, token TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,

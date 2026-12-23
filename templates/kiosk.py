@@ -389,7 +389,8 @@ function render(){
   list.scrollTop=top;update();
 }
 const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id]);
-const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id:r.category;
+const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id+
+  (r.set_size>1?' · по '+r.set_size+' шт.':''):r.category;
 const cart=new Map();
 function make(tag,text,cls){
   const node=document.createElement(tag);
@@ -456,7 +457,7 @@ function update(){
     note.textContent=!record?'Позиция удалена. Уберите её из корзины.':
       !input.validity.valid?(record.model_id?'Введите целое количество от 1':'Введите количество от 0,01 с точностью до сотых'):
       !ok?'Доступно только '+fmt(record.balance)+' '+record.unit:
-      'Останется '+fmt(Math.round((record.balance-n)*100)/100)+' '+record.unit;
+      (record.set_size>1?'К выдаче '+fmt(n*record.set_size)+' шт. · ':'')+'Останется '+fmt(Math.round((record.balance-n)*100)/100)+' '+record.unit;
   }
   for(const row of list.querySelectorAll('.item-row')){
     const line=cart.get(row.dataset.key);

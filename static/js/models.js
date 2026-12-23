@@ -22,11 +22,13 @@ async function request(path, data) {
   return result;
 }
 
-const unit = m => m.as_set ? 'компл.' : 'шт.';
+const unit = m => m.as_set && m.set_size===1 ? 'компл.' : 'шт.';
 function counters(m) {
+  const left=m.made-m.issued;
+  const pack=m.set_size>1?`<span class="pack-info">По ${m.set_size} шт. · ${Math.floor(left/m.set_size)} компл.${left%m.set_size?' + '+(left%m.set_size)+' шт.':''}</span>`:'';
   return `<span class="print-counts" data-counts="${m.id}">
     <span>Изготовлено<b>${m.made} ${unit(m)}</b></span>
-    <span>Выдано<b>${m.issued} ${unit(m)}</b></span></span>`;
+    <span>Выдано<b>${m.issued} ${unit(m)}</b></span>${pack}</span>`;
 }
 function applyCounts(m){
   for(const item of [current,...items.filter(x=>x.id===m.id)]){
@@ -111,7 +113,7 @@ function showFile(file) {
       ${rights.has('edit')&&!m.archived?`<form id="produce">
         <label>Новая партия, ${unit(m)}<input class="input" type="number" inputmode="numeric" name="qty" min="1" step="1" max="1000000" placeholder="0" required></label>
         <button class="btn btn-primary" type="submit">+ Изготовлено</button>
-        <small role="status">Готовые изделия появятся в киоске.</small>
+        <small role="status">${m.set_size>1?'Вводите число деталей. Остаток перейдёт в следующий комплект.':'Готовые изделия появятся в киоске.'}</small>
       </form>`:''}
       <select class="select" aria-label="Версия файла" id="versions"></select>
       <div><strong>${esc(file.filename)}</strong><br><small>${size(file.size)} · ${esc(file.author)} · ${date(file.created)}</small></div>
@@ -130,14 +132,14 @@ function showFile(file) {
     const button=batch.querySelector('button'),status=batch.querySelector('small');
     if(button.disabled)return;
     const data=new FormData(batch);
-    if(!confirm(`Добавить в киоск «${m.title}» — ${data.get('qty')} ${unit(m)}?`))return;
+    if(!confirm(`Записать изготовление «${m.title}» — ${data.get('qty')} ${unit(m)}?`))return;
     data.set('revision',m.revision);
     button.disabled=true;
     try{
       const result=await request('/'+m.id+'/produce',data);
       applyCounts({...result,id:m.id});
       batch.reset();
-      status.textContent='Добавлено в киоск · '+data.get('qty')+' '+unit(m);
+      status.textContent=(m.set_size>1?'Изготовлено · ':'Добавлено в киоск · ')+data.get('qty')+' '+unit(m);
     }catch(error){status.textContent=error.message;}
     finally{button.disabled=false;}
   };
@@ -182,12 +184,19 @@ async function openModel(id) {
     const data = await request('/'+id);
     if (token !== detailId || !details.open) return;
     current = data;
-    applyCounts({id:data.id,made:data.made,issued:data.issued,as_set:data.as_set});
+    applyCounts({id:data.id,made:data.made,issued:data.issued,as_set:data.as_set,set_size:data.set_size});
     $('modelTitle').textContent = data.title;
     showFile(data.files[0]);
     details.scrollTop = 0;
   } catch (e) { $('modelTitle').textContent = e.message; }
 }
+
+function setOptions(){
+  const show=form.elements.as_set.value==='1';
+  $('setField').hidden=!show;
+  form.elements.set_size.disabled=!show||!!editing?.made;
+}
+form.elements.as_set.onchange=setOptions;
 
 function edit(m) {
   editing = m;
@@ -196,6 +205,8 @@ function edit(m) {
   for (const name of ['title','category','material','tags','notes']) form.elements[name].value = m?.[name] || '';
   form.elements.as_set.value=String(m?.as_set||0);
   form.elements.as_set.disabled=!!m?.made;
+  form.elements.set_size.value=m?.set_size>1?m.set_size:'';
+  setOptions();
   form.elements.upload.required = !m;
   $('formTitle').textContent = m ? 'Карточка и новая версия' : 'Добавить модель';
   $('versionHelp').hidden = !m;

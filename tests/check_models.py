@@ -65,7 +65,8 @@ def run():
     assert client.get(url+'/1/preview').status_code == 403
     login('admin')
     assert client.post(url+'/archive',data=dict(archived=False,revision=3)).is_success
-    assert save('a.stl',ASCII,as_set=1).is_success
+    assert save('a.stl',ASCII,as_set=1,set_size=1).status_code==422
+    assert save('a.stl',ASCII,as_set=1,set_size=4).is_success
     assert save('a.step',b'ISO-10303-21;\nEND-ISO-10303-21;').is_success
     project = BytesIO()
     with ZipFile(project,'w') as archive:
@@ -100,12 +101,12 @@ def run():
     tag=terminal.get(catalog).headers['etag']
     batch='/api/models/2/produce'
     assert client.post(batch,data=dict(qty=1.5,revision=1)).status_code==422
-    assert client.post(batch,data=dict(qty=4,revision=1)).is_success
-    assert client.post(batch,data=dict(qty=4,revision=1)).status_code==409
+    assert client.post(batch,data=dict(qty=19,revision=1)).is_success
+    assert client.post(batch,data=dict(qty=19,revision=1)).status_code==409
     assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=2,as_set=0)).status_code==409
     sets=terminal.get(catalog,headers={'If-None-Match':tag}).json()
     kit=next(x for x in sets if x.get('model_id')==2)
-    assert kit['unit']=='компл.' and kit['balance']==4
+    assert kit['unit']=='компл.' and kit['balance']==4 and kit['set_size']==4
     with db:
         db.execute("INSERT INTO tech_warehouse_moves(category,name,qty) VALUES('основной','Кабель',5)")
     def take(qty):
@@ -116,18 +117,26 @@ def run():
     assert not db.execute("SELECT id FROM tech_warehouse_moves WHERE operation='out'").fetchall()
     receipt=take(2)
     assert receipt.is_success and take(2).json()==receipt.json()
-    assert client.get('/api/models/2').json()['issued']==2
+    assert client.get('/api/models/2').json()['issued']==8
     assert client.get(url).json()['issued']==0
     assert save('a.stl',ASCII,mid=2,revision=2).is_success
     database.init_db()
-    assert client.get('/api/models/2').json()['made']==4
-    assert client.get('/api/models/2').json()['issued']==2
+    assert client.get('/api/models/2').json()['made']==19
+    assert client.get('/api/models/2').json()['issued']==8
     assert db.execute('SELECT qty,recipient FROM print_issues').fetchall()==[(2,'Reader')]
     assert client.post('/api/models/2/archive', data=dict(archived=True,revision=3)).is_success
     assert all(r.get('model_id')!=2 for r in terminal.get(catalog).json())
     assert terminal.post('/api/kiosk/take',json=dict(kit,qty=1,user_name='Reader')).status_code==409
     assert client.post('/api/models/2/archive', data=dict(archived=False,revision=4)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==2
+
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=5,as_set=1,set_size=2)).status_code==409
+    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=2,user_name='Reader',set_size=1)).is_success
+    assert client.get('/api/models/2').json()['issued']==16
+    assert all(r.get('model_id')!=2 for r in terminal.get(catalog).json())
+    assert client.post(batch,data=dict(qty=1,revision=5)).is_success
+    assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==1
+    assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(2,4)]
 
     def serve(route):
         req = route.request
@@ -166,6 +175,9 @@ def run():
         assert len(client.get(url).json()['files']) == 2
         page.tap('#details .close')
         page.tap('#newModel')
+        assert page.is_hidden('#setField')
+        page.select_option('[name=as_set]','1')
+        page.fill('[name=set_size]','4')
         page.set_input_files('[name=upload]',dict(name='test.obj',mimeType='text/plain',buffer=OBJ))
         page.tap('#modelForm [type=submit]')
         page.wait_for_selector('#rotate')
@@ -175,9 +187,9 @@ def run():
             assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
             assert page.eval_on_selector('#details','e => e.scrollWidth <= e.clientWidth')
         page.on("dialog", lambda d: d.accept())
-        page.fill('#produce [name=qty]','3')
+        page.fill('#produce [name=qty]','11')
         page.tap('#produce button')
-        page.get_by_text('Добавлено в киоск · 3 шт.').wait_for()
+        page.get_by_text('Изготовлено · 11 шт.').wait_for()
         kiosk=browser.new_page(viewport=dict(width=820,height=1100))
         kiosk.route("**/*",serve)
         kiosk.goto('http://mobile.test/kiosk')
@@ -187,12 +199,14 @@ def run():
         kiosk.fill('.stepper input','0.5')
         assert kiosk.is_disabled('#submitBtn')
         kiosk.fill('.stepper input','2')
+        assert 'К выдаче 8 шт.' in kiosk.inner_text('.line-note')
         kiosk.click('#submitBtn')
         kiosk.get_by_text('Списано №3D',exact=False).wait_for()
         page.evaluate("window.dispatchEvent(new Event('focus'))")
-        page.locator('#details [data-counts] b').filter(has_text='2 шт.').wait_for()
-        assert client.get('/api/models/5').json()['made']==3
-        assert client.get('/api/models/5').json()['issued']==2
+        page.locator('#details [data-counts] b').filter(has_text='8 шт.').wait_for()
+        assert client.get('/api/models/5').json()['made']==11
+        assert client.get('/api/models/5').json()['issued']==8
+        assert '0 компл. + 3 шт.' in page.inner_text('#details .pack-info')
         login('Reader')
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')

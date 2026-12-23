@@ -63,7 +63,7 @@ def get_model(db, mid, user):
 @router.get('/api/models/counts')
 def counts(user=Depends(viewer), db=Depends(get_db)):
     return [dict(row) for row in db.execute(
-        'SELECT id,made,issued,as_set FROM print_models WHERE archived=0 AND made>0')]
+        'SELECT id,made,issued,as_set,set_size FROM print_models WHERE archived=0 AND made>0')]
 
 
 @router.get('/api/models/{mid}')
@@ -131,6 +131,7 @@ def store(upload, path):
 def save(title: str = Form(..., max_length=140), category: str = Form('', max_length=60),
          material: str = Form('', max_length=60), tags: str = Form('', max_length=200),
          notes: str = Form('', max_length=4000), changes: str = Form('', max_length=400),
+         set_size: Optional[int] = Form(None, ge=1, le=1000000),
          as_set: Optional[int] = Form(None, ge=0, le=1),
          mid: int = Form(0), revision: int = Form(0), upload: Optional[UploadFile] = File(None),
          user=Depends(viewer), db=Depends(get_db)):
@@ -159,10 +160,14 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
                                     VALUES(?,?,?,?,?,?)""", values).lastrowid
                 action = 'create'
             model = get_model(db, mid, user)
-            if as_set is not None and as_set != model['as_set']:
+            mode = model['as_set'] if as_set is None else as_set
+            parts = (set_size or model['set_size']) if mode else 1
+            if (mode, parts) != (model['as_set'], model['set_size']):
                 if model['made']:
-                    raise HTTPException(409, 'После первой партии менять единицу выдачи нельзя.')
-                db.execute("UPDATE print_models SET as_set=? WHERE id=?", (as_set, mid))
+                    raise HTTPException(409, 'После первой партии менять способ выдачи и размер комплекта нельзя.')
+                if mode and parts < 2:
+                    raise HTTPException(422, 'Укажите минимум две одинаковые детали в комплекте.')
+                db.execute("UPDATE print_models SET as_set=?,set_size=? WHERE id=?", (mode, parts, mid))
             version = model['version']
             if upload:
                 db.execute("""INSERT INTO print_files(model_id,version,filename,token,size,format,author,
@@ -202,6 +207,6 @@ def produce(mid: int, qty: int = Form(..., gt=0, le=1000000), revision: int = Fo
         if model['archived'] or revision != model['revision']:
             raise HTTPException(409, 'Карточка изменилась. Откройте её заново и проверьте тираж.')
         db.execute('UPDATE print_models SET made=made+?, revision=revision+1 WHERE id=?', (qty, mid))
-        unit = 'компл.' if model['as_set'] else 'шт.'
+        unit = 'компл.' if model['as_set'] and model['set_size']==1 else 'шт.'
         audit(db, user, mid, 'update', f"{model['title']} · Изготовлено +{qty} {unit}")
         return dict(db.execute('SELECT made,issued,revision FROM print_models WHERE id=?', (mid,)).fetchone())

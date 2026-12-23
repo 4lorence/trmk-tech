@@ -84,3 +84,6 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
 #produce input{width:100%;margin-top:5px;height:42px}
 #produce button{min-height:42px;flex:auto}
 #produce small{width:100%}
+
+#modelForm #setField[hidden]{display:none}
+.print-counts .pack-info{flex:1 0 100%;color:var(--text-secondary)}
