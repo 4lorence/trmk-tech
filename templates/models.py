@@ -15,8 +15,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=32">
-<script type="module" src="/static/js/models.js?v=32"></script>
+<link rel="stylesheet" href="/static/models.css?v=32b">
+<script type="module" src="/static/js/models.js?v=32b"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">

@@ -34,6 +34,7 @@ class TakeLine(BaseModel):
     unit: str = "шт."
     qty: float
     model_id: Optional[int] = None
+    set_size: Optional[int] = None
 
 
 class KioskTake(TakeLine):
@@ -150,7 +151,7 @@ def issue(db, terminal, username, lines, request_id=None):
             if (not line.model_id or line.model_id in prints or line.category != "3D-печать"
                     or qty <= 0 or not qty.is_integer()):
                 raise HTTPException(422, "Выберите целое количество изделий или комплектов")
-            prints[line.model_id] = (key[0], key[2], int(qty))
+            prints[line.model_id] = (key[0], key[2], int(qty), line.set_size)
             continue
         if not key[0] or qty <= 0 or key in positions:
             raise HTTPException(422, "Проверьте количество и повторы позиций")
@@ -204,12 +205,14 @@ def issue(db, terminal, username, lines, request_id=None):
             )
         # У смешанной корзины общий номер. Отрицательные номера зарезервированы
         # для выдач без движений ТЭЧ и отображаются как 3D-номер.
-        for mid, (name, unit, qty) in prints.items():
+        for mid, (name, unit, qty, expected_size) in prints.items():
             # Коэффициент берём из карточки внутри текущей транзакции.
             model = db.execute("SELECT set_size FROM print_models WHERE id=?", (mid,)).fetchone()
             if model is None:
                 raise HTTPException(409, "Изделие недоступно.")
             parts = model["set_size"]
+            if (expected_size if expected_size is not None else 1) != parts:
+                raise HTTPException(409, f"«{name}» — проверьте размер комплекта. Обновите киоск и выберите изделие заново.")
             pieces = qty * parts
             changed = db.execute("""UPDATE print_models SET issued=issued+?
                 WHERE id=? AND title=? AND archived=0 AND made-issued>=?

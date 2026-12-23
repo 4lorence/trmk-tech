@@ -103,7 +103,7 @@ def run():
     assert client.post(batch,data=dict(qty=1.5,revision=1)).status_code==422
     assert client.post(batch,data=dict(qty=19,revision=1)).is_success
     assert client.post(batch,data=dict(qty=19,revision=1)).status_code==409
-    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=2,as_set=0)).status_code==409
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=1,as_set=0)).status_code==409
     sets=terminal.get(catalog,headers={'If-None-Match':tag}).json()
     kit=next(x for x in sets if x.get('model_id')==2)
     assert kit['unit']=='компл.' and kit['balance']==4 and kit['set_size']==4
@@ -130,13 +130,17 @@ def run():
     assert client.post('/api/models/2/archive', data=dict(archived=False,revision=4)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==2
 
-    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=5,as_set=1,set_size=2)).status_code==409
-    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=2,user_name='Reader',set_size=1)).is_success
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=5,as_set=1,set_size=2)).is_success
+    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=1,user_name='Reader')).status_code==409
+    assert client.get('/api/models/2').json()['issued']==8
+    assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==5
+    assert terminal.post('/api/kiosk/take',json=dict(kit,qty=4,user_name='Reader',set_size=2)).is_success
+    assert client.post('/api/models',data=dict(title='Тест кольца',mid=2,revision=6,as_set=1,set_size=4)).is_success
     assert client.get('/api/models/2').json()['issued']==16
     assert all(r.get('model_id')!=2 for r in terminal.get(catalog).json())
-    assert client.post(batch,data=dict(qty=1,revision=5)).is_success
+    assert client.post(batch,data=dict(qty=1,revision=7)).is_success
     assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==1
-    assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(2,4)]
+    assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
 
     def serve(route):
         req = route.request
@@ -165,13 +169,28 @@ def run():
         desktop.get_by_text('Комплектно',exact=True).click()
         desktop.fill('[name=set_size]','6')
         desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
         desktop.wait_for_selector('#editModel')
         assert client.get(url).json()['set_size']==6
         desktop.goto('about:blank')
         desktop.goto('http://mobile.test/models#model-2')
         desktop.click('#editModel')
-        assert desktop.is_disabled('[name=as_set][value="0"]')
-        assert 'уже учтена' in desktop.inner_text('#modeHint')
+        desktop.get_by_text('Поштучно',exact=True).click()
+        assert '4 шт.' in desktop.inner_text('#modeHint')
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
+        desktop.wait_for_selector('#editModel')
+        assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==2)['balance']==4
+        desktop.click('#editModel')
+        desktop.get_by_text('Комплектно',exact=True).click()
+        desktop.fill('[name=set_size]','3')
+        assert 'Вне комплектов: 1 шт.' in desktop.inner_text('#modeHint')
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector("#editor",state="hidden")
+        desktop.wait_for_selector('#editModel')
+        saved=client.get('/api/models/2').json()
+        assert (saved['made'],saved['issued'],saved['set_size'])==(20,16,3)
+        assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
         desktop.close()
         page = browser.new_page(is_mobile=True, has_touch=True)
         page.set_default_timeout(4000)
@@ -231,6 +250,11 @@ def run():
         assert client.get('/api/models/5').json()['made']==11
         assert client.get('/api/models/5').json()['issued']==8
         assert '0 компл. + 3 шт.' in page.inner_text('#details .pack-info')
+        page.tap('#editModel')
+        page.get_by_text('Поштучно',exact=True).tap()
+        page.tap('#modelForm [type=submit]')
+        page.wait_for_selector('#editModel')
+        assert next(r for r in terminal.get(catalog).json() if r.get('model_id')==5)['balance']==3
         login('Reader')
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')

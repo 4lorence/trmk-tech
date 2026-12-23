@@ -47,7 +47,7 @@ async function syncCounts(){
     const rows=await request('/counts');
     const known=new Map(items.map(m=>[m.id,m]));
     for(const row of rows){
-      const changed=m=>m?.id===row.id&&(m.made<row.made||m.issued<row.issued);
+      const changed=m=>m?.id===row.id&&(m.made<row.made||m.issued<row.issued||m.set_size!==row.set_size||m.as_set!==row.as_set);
       if(changed(known.get(row.id))||changed(current))applyCounts(row);
     }
   }catch{ /* Сохраняем последние значения до следующего опроса. */ }
@@ -179,7 +179,7 @@ async function openModel(id) {
   $('modelTitle').textContent = 'Загрузка…';
   $('detailsBody').replaceChildren();
   details.querySelector('[role=alert]').textContent = '';
-  details.showModal();
+  if (!details.open) details.showModal();
   try {
     const data = await request('/'+id);
     if (token !== detailId || !details.open) return;
@@ -194,9 +194,17 @@ async function openModel(id) {
 function setOptions(){
   const show=form.elements.as_set.value==='1';
   $('setField').hidden=!show;
-  form.elements.set_size.disabled=!show||!!editing?.made;
+  form.elements.set_size.disabled=!show;
+  const left=(editing?.made||0)-(editing?.issued||0);
+  const size=form.elements.set_size.valueAsNumber;
+  $('modeHint').textContent=!editing?.made?'Способ выдачи можно изменить в любое время.':
+    !show?`Доступно поштучно: ${left} шт. Предыдущие выдачи сохранятся.`:
+    size>=2&&form.elements.set_size.validity.valid?
+    `Из ${left} шт. доступно комплектов: ${Math.floor(left/size)}. Вне комплектов: ${left%size} шт.`:
+    'Укажите число одинаковых деталей в одном комплекте.';
 }
 $('issueMode').onchange=setOptions;
+form.elements.set_size.oninput=setOptions;
 
 function edit(m) {
   editing = m;
@@ -204,10 +212,6 @@ function edit(m) {
   form.elements.upload.setCustomValidity("");
   for (const name of ['title','category','material','tags','notes']) form.elements[name].value = m?.[name] || '';
   form.elements.as_set.value=String(m?.as_set||0);
-  $('issueMode').disabled=!!m?.made;
-  $('modeHint').textContent=m?.made
-    ? 'Первая партия уже учтена. Способ выдачи и размер комплекта зафиксированы.'
-    : 'Выберите способ выдачи до добавления первой партии.';
   form.elements.set_size.value=m?.set_size>1?m.set_size:'';
   setOptions();
   form.elements.upload.required = !m;
@@ -238,7 +242,7 @@ form.onsubmit = async e => {
   try {
     const result = await request('',data);
     editor.close();
-    if (details.open) details.close();
+    if (details.open) $('detailsBody').replaceChildren();
     await load(!editing);
     await openModel(result.id);
   } catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
@@ -248,6 +252,7 @@ editor.oncancel = e => { if (form.querySelector('[type=submit]').disabled) e.pre
 editor.querySelector('.close').onclick = () => { if (!form.querySelector('[type=submit]').disabled) editor.close(); };
 details.querySelector('.close').onclick = () => details.close();
 details.onclose = () => {
+  if (details.open) return;
   $('detailsBody').replaceChildren();
   if (location.hash.startsWith('#model-')) history.replaceState(null,'',location.pathname);
 };

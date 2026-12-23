@@ -163,11 +163,12 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
             mode = model['as_set'] if as_set is None else as_set
             parts = (set_size or model['set_size']) if mode else 1
             if (mode, parts) != (model['as_set'], model['set_size']):
-                if model['made']:
-                    raise HTTPException(409, 'После первой партии менять способ выдачи и размер комплекта нельзя.')
                 if mode and parts < 2:
                     raise HTTPException(422, 'Укажите минимум две одинаковые детали в комплекте.')
+                before = f"по {model['set_size']} шт." if model['as_set'] else "поштучно"
+                after = f"по {parts} шт." if mode else "поштучно"
                 db.execute("UPDATE print_models SET as_set=?,set_size=? WHERE id=?", (mode, parts, mid))
+                audit(db, user, mid, action, f"{title} · Выдача в киоске: {before} → {after}")
             version = model['version']
             if upload:
                 db.execute("""INSERT INTO print_files(model_id,version,filename,token,size,format,author,
