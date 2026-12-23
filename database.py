@@ -368,6 +368,12 @@ def init_db() -> None:
                 AFTER {action} ON tech_warehouse_moves BEGIN
                     UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
                 END""")
+        # Поиск включает модели до первой печати и неполные комплекты.
+        for event, suffix in (("INSERT", "insert"), ("DELETE", "delete"), ("UPDATE OF set_size", "size")):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS kiosk_print_{suffix}
+                AFTER {event} ON print_models BEGIN
+                    UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
+                END""")
         c.execute("""CREATE TRIGGER IF NOT EXISTS kiosk_print_update
             AFTER UPDATE OF title,archived,made,issued,as_set ON print_models BEGIN
                 UPDATE kiosk_catalog_version SET token=hex(randomblob(16)) WHERE id=1;
