@@ -2,6 +2,8 @@
 from array import array
 from io import BytesIO
 from pathlib import Path
+import re
+from functools import lru_cache
 import struct
 import zipfile
 
@@ -97,22 +99,57 @@ def _render(triangles):
     return cv2.imencode('.png', small)[1].tobytes()
 
 
+def _plates(z):
+    # Bambu Studio / OrcaSlicer. Игнорируем служебные изображения и дубли.
+    result = {}
+    for entry in z.infolist():
+        match = re.fullmatch(r'metadata/plate_([0-9]{1,6})(_small)?[.]png', entry.filename.lower())
+        if match and 0 < entry.file_size <= 4_000_000:
+            number = int(match[1])
+            if number and (not match[2] or number not in result):
+                result[number] = entry
+    return result
+
+
+@lru_cache(maxsize=256)
+def plate_numbers(path):
+    # Файлы неизменяемы. Храним только номера, без распакованных картинок.
+    try:
+        with zipfile.ZipFile(path) as z:
+            return tuple(sorted(_plates(z)))
+    except (OSError, zipfile.BadZipFile):
+        return ()
+
+
+def _png(z, entry, bounds):
+    if not entry or entry.file_size > 4_000_000:
+        return None
+    with Image.open(BytesIO(z.read(entry)), formats=['PNG']) as img:
+        if img.width * img.height > 4_000_000:
+            return None
+        img.thumbnail(bounds)
+        out = BytesIO()
+        img.convert('RGBA').save(out, 'PNG')
+        return out.getvalue()
+
+
+def plate_png(path, number):
+    with zipfile.ZipFile(path) as z:
+        return _png(z, _plates(z).get(number), (1024, 1024))
+
+
 def _project(path):
     # Не извлекаем архив на диск и не читаем содержимое XML.
     with zipfile.ZipFile(path) as z:
-        names = {name.lower(): name for name in z.namelist()}
+        names = {entry.filename.lower(): entry for entry in z.infolist()}
         if '[content_types].xml' not in names or not any(k.endswith('.model') for k in names):
             raise ValueError
-        for key in ('metadata/thumbnail.png', 'metadata/plate_1.png', 'thumbnails/thumbnail.png'):
-            if key not in names or z.getinfo(names[key]).file_size > 4_000_000:
-                continue
-            with Image.open(BytesIO(z.read(names[key])), formats=['PNG']) as img:
-                if img.width * img.height > 4_000_000:
-                    continue
-                img.thumbnail((448, 240))
-                out = BytesIO()
-                img.convert('RGBA').save(out, 'PNG')
-                return out.getvalue()
+        plates = _plates(z)
+        for entry in (names.get('metadata/thumbnail.png'), plates[min(plates)] if plates else None,
+                      names.get('thumbnails/thumbnail.png')):
+            png = _png(z, entry, (448, 240))
+            if png:
+                return png
 
 
 def prepare(path: Path, fmt: str):

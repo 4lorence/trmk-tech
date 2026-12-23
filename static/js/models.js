@@ -102,11 +102,80 @@ async function load(reset=false) {
   }
 }
 
+function setupPlates(file,url) {
+  const sheets=[];
+  for(const project of [...(file.format==='3MF'?[file]:[]),...(file.plates||[])]){
+    for(const number of project.sheets?.length?project.sheets:[0])sheets.push({project,number});
+  }
+  if(!sheets.length)return;
+  const panel=$('platePanel'),stage=$('plateStage'),mesh=$('modelStage');
+  const select=$('plateSelect'),standalone=file.format!=='3MF';
+  panel.hidden=false;
+  if(standalone)select.add(new Option('Модель · '+file.filename,-1));
+  sheets.forEach(({project,number},i)=>{
+    select.add(new Option('Стол '+(i+1)+' · '+project.filename+(number?' · №'+number:''),i));
+  });
+  const arrows=panel.querySelectorAll('.plate-arrow');
+  arrows.forEach(b=>b.hidden=select.length<2);
+  function display(index){
+    select.selectedIndex=index;
+    const i=Number(select.value);
+    mesh.hidden=i>=0;
+    stage.hidden=i<0;
+    stage.replaceChildren();
+    $('plateDownload').replaceChildren();
+    $('plateCount').textContent=i<0?'Столов: '+sheets.length:'Стол '+(i+1)+' из '+sheets.length;
+    if(i<0)return;
+    const {project,number}=sheets[i];
+    const query=new URLSearchParams();
+    if(project.id)query.set('plate',project.id);
+    if(rights.has('download')&&project.id){
+      const link=document.createElement('a');
+      link.className='btn btn-primary';
+      link.href=url+'download?'+query;
+      link.download=project.filename;
+      link.textContent='↓ Скачать 3MF · '+size(project.size);
+      $('plateDownload').append(link);
+    }
+    const fallback=()=>{stage.textContent='В файле нет доступной миниатюры стола';};
+    if(!number&&!project.preview)return fallback();
+    if(number)query.set('sheet',number);
+    const img=new Image();
+    img.alt='Стол '+(i+1)+' · '+project.filename;
+    img.onerror=()=>{if(img.parentNode===stage)fallback();};
+    img.src=url+'preview?'+query;
+    stage.append(img);
+  }
+  select.onchange=()=>display(select.selectedIndex);
+  const move=delta=>display((select.selectedIndex+delta+select.length)%select.length);
+  arrows[0].onclick=()=>move(-1);
+  arrows[1].onclick=()=>move(1);
+  panel.onkeydown=e=>{
+    if(e.target.matches('button')&&['ArrowLeft','ArrowRight'].includes(e.key)){
+      e.preventDefault();
+      move(e.key==='ArrowLeft'?-1:1);
+    }
+  };
+  display(0);
+}
+
 function showFile(file) {
   const m = current, url = `/api/models/${m.id}/${file.version}/`;
   const interactive = rights.has('download') && ['STL','OBJ'].includes(file.format);
   $('detailsBody').innerHTML = `
-    <div class="stage">${art(m.id,file)}${interactive ? '<button id="rotate" class="btn btn-primary">Открыть в 3D</button>' : ''}</div>
+    <div class="model-view">
+    <div class="stage" id="modelStage">${art(m.id,file)}${interactive ? '<button id="rotate" class="btn btn-primary">Открыть в 3D</button>' : ''}</div>
+    <div id="platePanel" hidden>
+      <div class="stage" id="plateStage" hidden></div>
+      <button class="plate-arrow prev" aria-label="Предыдущий стол">‹</button>
+      <button class="plate-arrow next" aria-label="Следующий стол">›</button>
+      <div class="plate-tools">
+        <strong id="plateCount" aria-live="polite"></strong>
+        <select class="select" id="plateSelect" aria-label="Модель и столы"></select>
+        <div id="plateDownload"></div>
+      </div>
+    </div>
+    </div>
     <div class="model-info">
       <div class="model-meta">${[m.category,m.material,...m.tags.split(',')].map(v=>v.trim()).filter(Boolean).map(v=>'<span>'+esc(v)+'</span>').join('')}</div>
       ${counters(m)}
@@ -119,13 +188,14 @@ function showFile(file) {
       <div><strong>${esc(file.filename)}</strong><br><small>${size(file.size)} · ${esc(file.author)} · ${date(file.created)}</small></div>
       ${file.changes ? '<p>'+esc(file.changes)+'</p>' : ''}
       ${file.dimensions ? '<div>Габариты X × Y × Z<br><strong>'+esc(file.dimensions)+'</strong><br><small>В единицах файла. Проверьте масштаб в слайсере.</small></div>' : ''}
-      ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать ${esc(file.format)} · v${file.version}</a>` : ''}
+      ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать оригинал ${esc(file.format)} · v${file.version}</a>` : ''}
       ${m.notes ? '<div><h3>О модели и печати</h3><p>'+esc(m.notes)+'</p></div>' : ''}
       <div class="actions">
         ${rights.has('edit') && !m.archived ? '<button class="btn btn-ghost" id="editModel">Изменить</button>' : ''}
         ${rights.has('archive') ? '<button class="btn btn-ghost" id="moveModel">'+(m.archived?'Восстановить':'В архив')+'</button>' : ''}
       </div>
     </div>`;
+  setupPlates(file,url);
   const batch=$('produce');
   if(batch)batch.onsubmit=async e=>{
     e.preventDefault();
@@ -209,6 +279,8 @@ form.elements.set_size.oninput=setOptions;
 function edit(m) {
   editing = m;
   form.reset();
+  form.elements.plates.setCustomValidity('');
+  $('plateNames').textContent='';
   form.elements.upload.setCustomValidity("");
   for (const name of ['title','category','material','tags','notes']) form.elements[name].value = m?.[name] || '';
   form.elements.as_set.value=String(m?.as_set||0);
@@ -217,11 +289,22 @@ function edit(m) {
   form.elements.upload.required = !m;
   $('formTitle').textContent = m ? 'Карточка и новая версия' : 'Добавить модель';
   $('versionHelp').hidden = !m;
+  $('plateHelp').textContent=m?'Столы добавятся к текущей версии. Если выбран новый основной файл, столы сохранятся с ним.':'Без основного файла модели первый проект 3MF станет основным.';
   $('changeBox').hidden = true;
   form.querySelector('[role=alert]').textContent = '';
   editor.showModal();
   editor.scrollTop = 0;
 }
+form.elements.plates.onchange=({target})=>{
+  const files=Array.from(target.files);
+  form.elements.upload.required=!editing&&!files.length;
+  if(!editing&&files.length&&!form.elements.title.value){
+    form.elements.title.value=files[0].name.replace(/\.3mf$/i,'').slice(0,140);
+  }
+  target.setCustomValidity(files.length>16?'До 16 проектов за одно сохранение':
+    files.some(f=>!f.name.toLowerCase().endsWith('.3mf')||f.size>50*1024*1024)?'Нужны файлы 3MF до 50 МБ каждый':'');
+  $('plateNames').textContent=files.map(f=>f.name).join(' · ');
+};
 form.elements.upload.onchange = e => {
   const file = e.target.files[0];
   $('changeBox').hidden = !file;
@@ -235,7 +318,16 @@ form.onsubmit = async e => {
     data.set('mid',editing.id);
     data.set('revision',editing.revision);
   }
-  if (!form.elements.upload.files.length) data.delete('upload');
+  if (!form.elements.plates.files.length) data.delete('plates');
+  if (!form.elements.upload.files.length) {
+    data.delete('upload');
+    if(!editing&&data.has('plates')){
+      const [first,...rest]=data.getAll('plates');
+      data.set('upload',first);
+      data.delete('plates');
+      for(const file of rest)data.append('plates',file);
+    }
+  }
   const save = form.querySelector('[type=submit]');
   save.disabled = true;
   save.textContent = 'Сохранение…';
