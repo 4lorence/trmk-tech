@@ -70,16 +70,38 @@ def counts(user=Depends(viewer), db=Depends(get_db)):
 def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
     model = get_model(db, mid, user)
     files = db.execute(f'SELECT {FIELDS} FROM print_files f WHERE model_id=? ORDER BY version DESC', (mid,))
-    return dict(model, files=[dict(row) for row in files])
+    versions = {row['version']: dict(row, plates=[]) for row in files}
+    from model_preview import plate_numbers
+    for row in db.execute("SELECT version,token FROM print_files WHERE model_id=? AND format='3MF'", (mid,)):
+        versions[row['version']]['sheets'] = plate_numbers(ROOT / row['token'])
+    for row in db.execute("SELECT * FROM print_plates WHERE model_id=? ORDER BY version,id", (mid,)):
+        plate = dict(row)
+        plate['sheets'] = plate_numbers(ROOT / plate.pop('token'))
+        versions[row['version']]['plates'].append(plate)
+    return dict(model, files=list(versions.values()))
 
 
 @router.get('/api/models/{mid}/{version}/{kind}')
-def content(mid: int, version: int, kind: str, user=Depends(viewer), db=Depends(get_db)):
+def content(mid: int, version: int, kind: str, plate: int = 0, sheet: int = 0, user=Depends(viewer), db=Depends(get_db)):
     model = get_model(db, mid, user)
     row = db.execute('SELECT * FROM print_files WHERE model_id=? AND version=?', (mid, version)).fetchone()
+    if plate:
+        row = db.execute("SELECT *, '3MF' AS format FROM print_plates WHERE model_id=? AND version=? AND id=?",
+                         (mid, version, plate)).fetchone()
     if not row or kind not in ('preview', 'mesh', 'download'):
         raise HTTPException(404, 'Версия не найдена')
     path = ROOT / row['token']
+    if kind == 'preview' and sheet:
+        if row['format'] == '3MF':
+            from model_preview import plate_png
+            try:
+                with RENDER_LOCK:
+                    png = plate_png(path, sheet)
+                if png:
+                    return Response(png, media_type='image/png', headers={'Cache-Control':'private, max-age=3600'})
+            except (ValueError, BadZipFile, OSError, RuntimeError, Image.DecompressionBombError):
+                pass
+        raise HTTPException(404, 'Миниатюра стола недоступна')
     if kind == 'preview':
         path = path.with_suffix('.png')
     else:
@@ -99,7 +121,7 @@ def content(mid: int, version: int, kind: str, user=Depends(viewer), db=Depends(
         response = FileResponse(path, filename=row['filename'], media_type='application/octet-stream',
                                 headers={'X-Content-Type-Options': 'nosniff'})
     with db:
-        audit(db, user, mid, 'view' if kind == 'mesh' else 'download', f"{model['title']} · v{version}")
+        audit(db, user, mid, 'view' if kind == 'mesh' else 'download', f"{model['title']} · v{version}" + (f" · {row['filename']}" if plate else ""))
     return response
 
 
@@ -134,6 +156,7 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
          set_size: Optional[int] = Form(None, ge=1, le=1000000),
          as_set: Optional[int] = Form(None, ge=0, le=1),
          mid: int = Form(0), revision: int = Form(0), upload: Optional[UploadFile] = File(None),
+         plates: Optional[list[UploadFile]] = File(None),
          user=Depends(viewer), db=Depends(get_db)):
     check(user, 'edit' if mid else 'create')
     title = title.strip()
@@ -141,10 +164,19 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
         raise HTTPException(422, 'Укажите название и выберите файл')
     if mid:
         get_model(db, mid, user)
+    plates = plates or []
+    if len(plates) > 16 or any(Path(f.filename).suffix.lower() != '.3mf' for f in plates):
+        raise HTTPException(422, 'Выберите до 16 файлов 3MF за одно сохранение')
     path = ROOT / uuid4().hex
+    paths, attachments = [path], []
     try:
         if upload:
             name, size, fmt, dimensions, preview = store(upload, path)
+        for item in plates:
+            target = ROOT / uuid4().hex
+            paths.append(target)
+            filename, length, _, _, cover = store(item, target)
+            attachments.append((filename, target.name, length, cover))
         now = datetime.now().isoformat(timespec='seconds')
         values = (title, category.strip() or 'Без категории', material.strip(), tags.strip(), notes.strip(), now)
         with db:
@@ -175,10 +207,16 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
                     created,dimensions,preview,changes) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
                     (mid, version, name, path.name, size, fmt, user['username'], now,
                      dimensions, preview, changes.strip()))
+            for filename, token, length, cover in attachments:
+                db.execute("""INSERT INTO print_plates(model_id,version,filename,token,size,author,created,preview)
+                              VALUES(?,?,?,?,?,?,?,?)""",
+                           (mid, version, filename, token, length, user['username'], now, cover))
+                audit(db, user, mid, action, f'{title} · v{version} · Стол 3MF · {filename}')
             audit(db, user, mid, action, f'{title} · v{version} · ' + (name if upload else 'Карточка'))
     except Exception:
-        path.unlink(missing_ok=True)
-        path.with_suffix('.png').unlink(missing_ok=True)
+        for target in paths:
+            target.unlink(missing_ok=True)
+            target.with_suffix('.png').unlink(missing_ok=True)
         raise
     return {'id': mid, 'version': version}
 

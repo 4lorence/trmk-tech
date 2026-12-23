@@ -352,6 +352,13 @@ def init_db() -> None:
             dimensions TEXT NOT NULL, preview INTEGER NOT NULL, changes TEXT NOT NULL,
             PRIMARY KEY(model_id, version)
         )""")
+        c.execute("""CREATE TABLE IF NOT EXISTS print_plates (
+            id INTEGER PRIMARY KEY, model_id INTEGER NOT NULL, version INTEGER NOT NULL,
+            filename TEXT NOT NULL, token TEXT NOT NULL UNIQUE, size INTEGER NOT NULL,
+            author TEXT NOT NULL, created TEXT NOT NULL, preview INTEGER NOT NULL,
+            FOREIGN KEY(model_id,version) REFERENCES print_files(model_id,version)
+        )""")
+        c.execute("CREATE INDEX IF NOT EXISTS print_plates_version ON print_plates(model_id,version)")
         migrate_unit_stock(c)
         from stock_details import migrate_cards
         migrate_cards(c)

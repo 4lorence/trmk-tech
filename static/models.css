@@ -98,3 +98,20 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
 #modelForm #issueMode:disabled label{cursor:default}
 #modelForm #issueMode:disabled label:not(:has(:checked)){opacity:.55}
 @media(max-width:360px){#modelForm #issueMode label{font-size:12px;gap:4px}}
+
+.model-view {--stage-height:clamp(320px,58dvh,580px);position:sticky;top:66px;min-width:0}
+.model-view .stage {height:var(--stage-height);position:relative;top:0;text-align:center;padding:0 50px}
+.model-view [hidden] {display:none!important}
+.plate-arrow {position:absolute;top:calc(var(--stage-height)/2 - 22px);width:44px;height:44px;border-radius:50%;border:1px solid var(--border-color);color:inherit;background:var(--surface-0);box-shadow:var(--shadow-sm);font:32px/1 sans-serif;cursor:pointer;padding:0}
+.plate-arrow.prev {left:6px}
+.plate-arrow.next {right:6px}
+.plate-arrow:hover {color:var(--accent);border-color:currentColor}
+.plate-tools {padding:10px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px;font-size:13px}
+#plateSelect {min-width:0;width:100%;text-overflow:ellipsis}
+#plateDownload {grid-column:1/-1}
+#plateDownload:empty {display:none}
+#plateDownload a {width:100%}
+#modelForm .file-area,#modelForm input[type=file] {min-width:0;max-width:100%;overflow-wrap:anywhere}
+@media(max-width:760px){
+  .model-view {position:relative;top:0;--stage-height:clamp(210px,38dvh,360px)}
+}

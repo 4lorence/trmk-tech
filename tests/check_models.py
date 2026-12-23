@@ -197,6 +197,64 @@ def run():
         saved=client.get('/api/models/2').json()
         assert (saved['made'],saved['issued'],saved['set_size'])==(20,16,3)
         assert db.execute('SELECT qty,set_size FROM print_issues').fetchall()==[(2,4),(4,2)]
+        # Добавление двух проектов к существующему STL без смены версии.
+        multi=BytesIO()
+        with ZipFile(multi,'w') as archive:
+            archive.writestr('3D/3dmodel.model', '<model/>')
+            archive.writestr('[Content_Types].xml','<Types/>')
+            archive.writestr('Metadata/plate_10.png',preview)
+            archive.writestr('Metadata/plate_2.png',preview)
+            archive.writestr('Metadata/plate_2_small.png',preview)
+        desktop.click('#editModel')
+        desktop.set_input_files('[name=plates]',[
+            dict(name='проект.3mf',mimeType='application/octet-stream',buffer=multi.getvalue()),
+            dict(name='ещё.3mf',mimeType='application/octet-stream',buffer=project.getvalue())])
+        desktop.click('#modelForm [type=submit]')
+        desktop.wait_for_selector('#plateSelect')
+        assert desktop.is_visible('#rotate')
+        desktop.fill('#produce [name=qty]','7')
+        desktop.click('.plate-arrow.next')
+        desktop.wait_for_function("document.querySelector('#plateStage img')?.naturalWidth>0")
+        assert desktop.inner_text('#plateCount')=='Стол 1 из 3'
+        assert 'sheet=2' in desktop.get_attribute('#plateStage img','src')
+        desktop.click('.plate-arrow.next')
+        assert 'sheet=10' in desktop.get_attribute('#plateStage img','src')
+        desktop.click('.plate-arrow.next')
+        assert desktop.inner_text('#plateCount')=='Стол 3 из 3'
+        assert client.get(desktop.get_attribute('#plateDownload a','href')).content==project.getvalue()
+        desktop.click('.plate-arrow.prev')
+        assert desktop.inner_text('#plateCount')=='Стол 2 из 3'
+        assert desktop.input_value('#produce [name=qty]')=='7'
+        desktop.select_option('#plateSelect','-1')
+        desktop.click('#rotate')
+        desktop.wait_for_selector('#modelStage canvas')
+        desktop.click('.plate-arrow.prev')
+        assert desktop.inner_text('#plateCount')=='Стол 3 из 3'
+        for width in (320,390,820,1366):
+            desktop.set_viewport_size(dict(width=width,height=700))
+            assert desktop.eval_on_selector('#details','e=>e.scrollWidth<=e.clientWidth')
+            assert desktop.is_visible('.plate-arrow.prev') and desktop.is_visible('.plate-arrow.next')
+        database.init_db()
+        updated=client.get('/api/models/2').json()
+        assert updated['version']==saved['version'] and updated['issued']==16 and updated['made']==20
+        assert client.get('/api/models/2/2/download').content==ASCII
+        assert updated['files'][1]['plates']==[]
+        plates=updated['files'][0]['plates']
+        assert len(plates)==2 and plates[0]['sheets']==[2,10] and 'token' not in plates[0]
+        pid=plates[0]['id']
+        assert client.get(f'/api/models/2/1/download?plate={pid}').status_code==404
+        assert client.get(f'/api/models/2/2/download?plate={pid}').content==multi.getvalue()
+        snapshot=set(Path('model_files').iterdir())
+        data=dict(title=updated['title'],mid=2,revision=updated['revision'])
+        assert client.post('/api/models',data=data,files=[
+            ('plates',('ok.3mf',project.getvalue())),('plates',('bad.3mf',b'bad'))]).status_code==422
+        assert snapshot==set(Path('model_files').iterdir())
+        assert client.get('/api/models/2').json()==updated
+        login('Reader')
+        assert client.get(f'/api/models/2/2/download?plate={pid}').status_code==403
+        assert client.get(f'/api/models/2/2/preview?plate={pid}&sheet=2').is_success
+        assert client.post('/api/models',data=data,files={'plates':('a.3mf',project.getvalue())}).status_code==403
+        login('admin')
         desktop.close()
         page = browser.new_page(is_mobile=True, has_touch=True)
         page.set_default_timeout(4000)
@@ -301,6 +359,19 @@ def run():
         kiosk.get_by_text('Списано №3D',exact=False).wait_for()
         assert client.get('/api/models/5').json()['issued']==9
         assert db.execute('SELECT qty,set_size FROM print_issues WHERE model_id=5 ORDER BY rowid').fetchall()==[(1,4),(1,4),(1,1)]
+        page.tap('#details .close')
+        page.tap('#newModel')
+        page.set_input_files('[name=plates]',[
+            dict(name='primary.3mf',mimeType='application/octet-stream',buffer=multi.getvalue()),
+            dict(name='extra.3mf',mimeType='application/octet-stream',buffer=project.getvalue())])
+        assert page.input_value('[name=title]')=='primary'
+        page.tap('#modelForm [type=submit]')
+        page.wait_for_selector('#plateStage img')
+        assert page.inner_text('#plateCount')=='Стол 1 из 3'
+        page.tap('.plate-arrow.next')
+        assert 'sheet=10' in page.get_attribute('#plateStage img','src')
+        page.tap('.plate-arrow.prev')
+        assert page.inner_text('#plateCount')=='Стол 1 из 3'
         login('Reader')
         page.goto('about:blank')
         page.goto('http://mobile.test/models#model-1')

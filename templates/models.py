@@ -15,8 +15,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=32b">
-<script type="module" src="/static/js/models.js?v=32b"></script>
+<link rel="stylesheet" href="/static/models.css?v=35">
+<script type="module" src="/static/js/models.js?v=35"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
@@ -53,6 +53,11 @@ __MENU__
       <input type="file" name="upload" accept=".stl,.obj,.3mf,.step,.stp">
       <small>STL и OBJ с 3D-просмотром · 3MF с обложкой, если она есть · STEP для скачивания. До 50 МБ и 1 млн треугольников.</small>
       <small id="versionHelp" hidden>Без файла обновится только карточка. При загрузке новая версия станет основной, старые останутся доступны.</small>
+    </label>
+    <label class="file-area">Столы 3MF
+      <input type="file" name="plates" accept=".3mf" multiple>
+      <small>До 16 проектов за раз, до 50 МБ каждый. <span id="plateHelp"></span></small>
+      <small id="plateNames"></small>
     </label>
     <label>Название<input class="input" name="title" maxlength="140" required placeholder="Например, держатель планшета"></label>
     <div class="pair">
