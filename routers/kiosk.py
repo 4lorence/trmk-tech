@@ -15,7 +15,7 @@ from pydantic import BaseModel
 
 from database import get_db
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT
-from templates.kiosk import render_kiosk_page
+from templates.kiosk import render_kiosk_page, KIOSK_VERSION
 
 
 def require_terminal(request: Request):
@@ -94,7 +94,7 @@ def kiosk_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
     db.execute("BEGIN")
     token = db.execute("SELECT token FROM kiosk_catalog_version WHERE id=1").fetchone()[0]
     etag = f'W/"stock-v1-{token}"'
-    headers = {"ETag": etag, "Cache-Control": "no-store"}
+    headers = {"X-Kiosk-Version": KIOSK_VERSION, "ETag": etag, "Cache-Control": "no-store"}
     if request.headers.get("if-none-match") == etag:
         db.commit()
         return Response(status_code=304, headers=headers)
@@ -148,8 +148,11 @@ def issue(db, terminal, username, lines, request_id=None):
         key = (line.name.strip(), line.category, line.unit.strip() or "шт.")
         qty = amount(line.qty)
         if line.model_id is not None or line.category == "3D-печать":
-            if (not line.model_id or line.model_id in prints or line.category != "3D-печать"
-                    or qty <= 0 or not qty.is_integer()):
+            if not line.model_id or line.category != "3D-печать":
+                raise HTTPException(422, "Обновите страницу киоска и выберите 3D-изделие заново. Списания не было.")
+            if line.model_id in prints:
+                raise HTTPException(422, "Изделие повторяется в корзине. Укажите количество в одной строке.")
+            if qty <= 0 or qty != int(qty):
                 raise HTTPException(422, "Выберите целое количество изделий или комплектов")
             prints[line.model_id] = (key[0], key[2], int(qty), line.set_size)
             continue

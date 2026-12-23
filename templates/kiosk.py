@@ -1,4 +1,5 @@
 """Сенсорный киоск выдачи со склада ТЭЧ."""
+from hashlib import sha256
 from pathlib import Path
 
 from inventory import CATEGORIES
@@ -22,7 +23,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
-<body class="kiosk" data-terminal="{terminal_id}"><main id="screen"><div class="page">
+<body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача · ТЭЧ и 3D</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
@@ -31,6 +32,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
 <a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
 <div id="activity" role="status" hidden></div>
+<div id="upgrade" role="status" hidden>Доступна новая версия киоска. <button id="reloadKiosk">Обновить киоск</button></div>
 <div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
 
 <div class="layout" id="workspace">
@@ -93,7 +95,7 @@ footer{position:relative;background:var(--surface-0);border-top:1px solid var(--
 #cartPanel{min-width:0}
 @media(min-width:761px) and (min-height:620px){
   .page{height:100%;display:flex;flex-direction:column}
-  .page>header,.page>#activity,.page>#offline{flex:none}
+  .page>header,.page>#activity,.page>#upgrade,.page>#offline{flex:none}
   .page .layout{flex:1;min-height:365px;align-items:stretch}
   .catalog,#picker,#cartPanel{display:flex;flex-direction:column;min-height:0}
   #picker{flex:1}
@@ -176,8 +178,8 @@ button[aria-pressed=true]{color:var(--text-primary);box-shadow:inset 0 0 0 1px v
 button:disabled{opacity:.55;cursor:default}
 input{width:100%}
 input::placeholder{color:var(--text-secondary)}
-#activity,#offline,#banner{border-radius:12px;padding:13px 16px;margin-bottom:16px;font-weight:600;overflow-wrap:anywhere}
-#activity{color:var(--amber);background:#f59e0b14;border:1px solid #d9902966;border-left:4px solid #e5991e}
+#activity,#upgrade,#offline,#banner{border-radius:12px;padding:13px 16px;margin-bottom:16px;font-weight:600;overflow-wrap:anywhere}
+#activity,#upgrade{color:var(--amber);background:#f59e0b14;border:1px solid #d9902966;border-left:4px solid #e5991e}
 #offline,#banner.error,#remaining.error{color:var(--red)}
 #offline{background:#ef44441a}
 #banner{position:absolute;bottom:100%;margin-bottom:6px;max-height:35dvh;overflow:auto;left:50%;transform:translateX(-50%);width:min(94%,660px);background:var(--surface-0);box-shadow:var(--shadow-lg);border:1px solid currentColor;color:var(--green);z-index:10;pointer-events:none}
@@ -201,6 +203,7 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
 #cartCount{background:var(--accent-glow);color:var(--accent);border-radius:16px;font-size:15px;padding:4px 10px}
 .cart-line{border-top:1px solid var(--border-color);padding:12px 0;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 10px}
 .cart-line small{font-size:13px}
+.cart-line .kit-size:not([hidden]){display:block;width:fit-content;margin-top:4px;padding:3px 8px;border-radius:7px;background:var(--accent-glow);color:var(--text-primary);font-size:14px;font-weight:600}
 .cart-line.invalid .line-note,.remove-line{color:var(--danger)}
 .cart-line.invalid input{border-color:var(--danger)}
 .stepper{display:flex;gap:5px;align-items:center}
@@ -334,6 +337,10 @@ async function readKiosk(url,catalog=false){
   try{
     const headers=catalog&&catalogTag?{'If-None-Match':catalogTag}:{};
     const response=await fetch(url,{cache:'no-store',headers,signal:controller.signal});
+    const version=response.headers.get('X-Kiosk-Version');
+    if(catalog&&version&&[200,304].includes(response.status)){
+      $('upgrade').hidden=version===document.body.dataset.version;
+    }
     if(catalog&&response.status===304&&headers['If-None-Match'])return null;
     if([401,403].includes(response.status))location.replace('/login');
     if(!response.ok)throw Error();
@@ -389,9 +396,14 @@ function render(){
   list.scrollTop=top;update();
 }
 const keyOf=r=>JSON.stringify([r.name,r.category,r.unit,r.model_id,r.set_size]);
-const sectionOf=r=>r.model_id?'3D-печать · №'+r.model_id+
-  (r.set_size>1?' · по '+r.set_size+' шт.':''):r.category;
+const sourceOf=r=>r.model_id?'3D-печать · №'+r.model_id:r.category;
+const sectionOf=r=>sourceOf(r)+(r.set_size>1?' · по '+r.set_size+' шт.':'');
 const cart=new Map();
+$('reloadKiosk').onclick=()=>{
+  if(busy||pending)return;
+  if(cart.size&&!confirm('При обновлении корзина очистится без списания. Обновить киоск?'))return;
+  location.reload();
+};
 function make(tag,text,cls){
   const node=document.createElement(tag);
   node.textContent=text;
@@ -408,8 +420,9 @@ function add(r,fromCatalog=true){
     line.input.value=Math.min(r.balance,Math.round((n+1)*100)/100);
   }else{
     const row=make('div','','cart-line'),title=make('div','','grow');
-    const meta=make('small',sectionOf(r)+' · '+r.unit);
+    const meta=make('small',sourceOf(r)+' · '+r.unit);
     title.append(make('strong',r.name),meta);
+    if(r.set_size>1)title.append(make('small','В комплекте '+fmt(r.set_size)+' шт.','kit-size'));
     const input=make('input','');
     Object.assign(input,{type:'number',min:'0.01',step:'0.01',inputMode:'decimal',value:Math.min(1,r.balance)});
     if(r.model_id)Object.assign(input,{min:'1',step:'1',inputMode:'numeric'});
@@ -453,6 +466,8 @@ function update(){
     minus.disabled=!(n>1);
     plus.disabled=!ok||n>=record.balance||!online;
     row.classList.toggle('invalid',!ok);
+    const kit=row.querySelector('.kit-size');
+    if(kit)kit.hidden=!record;
     input.setAttribute('aria-invalid',String(!ok));
     note.textContent=!record?'Позиция изменилась или недоступна. Уберите её из корзины и выберите заново.':
       !input.validity.valid?(record.model_id?'Введите целое количество от 1':'Введите количество от 0,01 с точностью до сотых'):
@@ -475,6 +490,7 @@ function update(){
     user?user:cart.size?'Выберите сотрудника':'Корзина пуста';
   status.title=status.textContent;
   status.classList.toggle('error',!online||!!cart.size&&!valid);
+  $('reloadKiosk').disabled=busy||!!pending;
   $('workspace').inert=busy||!!pending;
   if(pending){
     $('jump').disabled=true;
@@ -696,3 +712,5 @@ document.addEventListener('pointerdown',()=>{
 setInterval(refresh,15000);
 update();refresh();
 """
+
+KIOSK_VERSION = sha256(JS.encode()).hexdigest()[:16]
