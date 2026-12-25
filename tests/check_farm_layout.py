@@ -1,5 +1,6 @@
 """Farm dashboard using synthetic telemetry and browser-local mock WebSockets."""
 import os
+import copy
 import sqlite3
 import sys
 import tempfile
@@ -23,13 +24,15 @@ def run():
         db.execute("INSERT INTO users(username,password_hash,permissions) VALUES('Reader',?,'[\"menu.printers\"]')",(hashed,))
         db.executemany("""INSERT INTO farm_printers(name,model,host,serial,enabled,camera_preview,access_cipher)
                           VALUES(?, 'P1S',?, ?,1,1,'test-only')""",
-                       [(f'Принтер {i}',f'192.168.1.{i}',f'TEST{i}') for i in range(1,6)])
+                       [(f'Принтер {i}',f'192.168.1.{i}',f'TEST{i}') for i in range(1,9)])
         originals=db.execute("SELECT * FROM farm_printers").fetchall()
     assert client.post('/login',data=dict(username='admin',password='test-only')).status_code==303
     states={str(i):dict(status='connected',gcode_state=phase,mc_percent=i*15,mc_remaining_time=100-i*15,
-                    subtask_name='Корпус '+str(i),nozzle_temper=245,bed_temper=85,layer_num=12,total_layer_num=50,
+                    subtask_name='Корпус '+str(i)+' — длинное название задания для проверки сокращения файла.stl',nozzle_temper=245,bed_temper=85,layer_num=12,total_layer_num=50,
                     last_seen=time.time(),ams={'tray_now':'0','ams':[{'id':'0','tray':[{'id':'0','tray_type':'ABS','tray_color':'FFAA00FF'}]}]})
-            for i,phase in enumerate(['RUNNING','RUNNING','PAUSE','IDLE','FAILED'],1)}
+            for i,phase in enumerate(['RUNNING','RUNNING','PAUSE','IDLE','FAILED','IDLE','IDLE','IDLE'],1)}
+    states['4']['ams']={'ams':[]}
+    states['6']['ams']={'tray_now':'4','ams':[{'id':'0','tray':[]},{'id':'1','tray':[{'id':'0','tray_type':'PETG','tray_color':'000000FF'}]}]}
     calls=[]
     failing=False
     def serve(route):
@@ -55,29 +58,67 @@ def run():
         page.goto('http://farm.test/printers')
         page.wait_for_selector('.farm-card[data-status="printing"]')
         ids=lambda:page.locator('.farm-card:visible').evaluate_all('els=>els.map(e=>e.dataset.printerId)')
-        assert ids()==['1','2','3','4','5']
+        assert ids()==['1','2','3','4','5','6','7','8']
         assert page.locator('#farmSummary [data-kind=problem] strong').inner_text()=='2'
-        assert page.locator('.farm-card[data-printer-id="1"] .farm-material').inner_text()=='ABS · AMS'
-        page.wait_for_function('sockets.size === 5')
+        assert page.locator('.farm-card[data-printer-id="1"] .farm-quick-slot[data-active=true]').get_attribute('title')=='A1 · ABS · Используется'
+        assert page.locator('.farm-card[data-printer-id="6"] .farm-quick-slot[data-active=true]').get_attribute('title')=='A1 · PETG · Используется'
+        page.wait_for_function('sockets.size === 8')
         assert page.input_value('#farmView')=='compact'
-        assert page.locator('.farm-camera-frame:visible').count()==5
+        for width,height in [(1280,650),(1280,720),(1366,768),(1600,900),(1920,1080),(2048,1180)]:
+            page.set_viewport_size(dict(width=width,height=height))
+            page.wait_for_function("document.querySelector('#gallery').dataset.fit==='true'")
+            page.wait_for_timeout(120)
+            layout=page.locator('.farm-card:visible').evaluate_all("""cards=>cards.map(c=>{const r=c.getBoundingClientRect(),v=c.querySelector('video').getBoundingClientRect(),q=c.querySelector('.farm-quick').getBoundingClientRect();return {x:r.x,y:r.y,h:r.height,bottom:r.bottom,video:v.height,quickBottom:q.bottom,scroll:c.scrollHeight,client:c.clientHeight}})""")
+            assert len(layout)==8 and len({round(c['x']) for c in layout})==4 and len({round(c['y']) for c in layout})==2,(width,height,layout)
+            assert max(c['bottom'] for c in layout)<=height and max(c['h'] for c in layout)-min(c['h'] for c in layout)<1,(width,height,layout)
+            assert all(c['video']>=70 and c['quickBottom']<=c['bottom'] and c['scroll']<=c['client']+1 for c in layout),(width,height,layout)
+            assert page.evaluate('sockets.size')==8
+            print('8-camera fit:',width,height,round(max(c['bottom'] for c in layout)),round(min(c['video'] for c in layout)))
+        # Reproduce the user's eight active printers, full AMS and light theme.
+        before=copy.deepcopy(states)
+        for i,state in enumerate(states.values(),1):
+            state.update(gcode_state='RUNNING',mc_percent=i*10,mc_remaining_time=240-i*15,
+                         ams={'tray_now':'2','ams':[{'id':'0','tray':[{'id':str(j),'tray_type':'PETG','tray_color':'000000FF'} for j in range(4)]}]})
+        page.set_viewport_size(dict(width=1366,height=768))
+        page.evaluate("document.documentElement.dataset.theme='light';window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("document.querySelectorAll('.farm-card[data-status=printing]').length===8")
+        page.wait_for_function("document.querySelector('#gallery').dataset.fit==='true'")
+        assert page.evaluate("sockets.size===8 && [...document.querySelectorAll('.farm-card')].every(c=>c.getBoundingClientRect().bottom<=innerHeight && c.scrollHeight<=c.clientHeight+1)")
+        assert page.locator('.farm-quick-slot[data-active=true]').count()==8
+        if os.getenv('FARM_SCREENSHOT'):
+            page.wait_for_timeout(350)
+            page.screenshot(path=os.environ['FARM_SCREENSHOT'])
+        states=before
+        page.evaluate("document.documentElement.dataset.theme='dark';window.dispatchEvent(new Event('online'))")
+        page.wait_for_function("document.querySelectorAll('.farm-card[data-status=printing]').length===2")
+        page.click('#farmOptions summary')
+        page.select_option('#farmDensity','small')
+        page.click('#farmOptions summary')
+        page.reload();page.wait_for_selector('.farm-card[data-status=printing]')
+        assert page.input_value('#farmDensity')=='small'
+        page.click('#farmOptions summary')
+        page.select_option('#farmDensity','large')
+        page.wait_for_function("document.querySelector('#gallery').dataset.fit==='false'")
+        page.select_option('#farmDensity','standard')
+        page.click('#farmOptions summary')
+        assert page.locator('.farm-camera-frame:visible').count()==8
         page.select_option('#farmView','detail')
-        page.wait_for_function('sockets.size === 5')
+        page.wait_for_function('sockets.size === 8')
         page.select_option('#farmView','compact')
-        page.wait_for_function('sockets.size === 5')
-        assert page.locator('.farm-camera-frame:visible').count()==5
+        page.wait_for_function('sockets.size === 8')
+        assert page.locator('.farm-camera-frame:visible').count()==8
         # The previous default limit migrates once; no more hidden cameras after upgrade.
         page.evaluate("localStorage.setItem('farm-view-v2.'+document.querySelector('#drawer').dataset.account,JSON.stringify({view:'compact',limit:2,sort:'name'}))")
         page.reload();page.wait_for_selector('.farm-card[data-status=printing]')
-        page.wait_for_function('sockets.size === 5')
+        page.wait_for_function('sockets.size === 8')
         assert page.input_value('#farmPreviewLimit')=='all'
         page.set_viewport_size(dict(width=390,height=844))
-        page.wait_for_function('sockets.size===5')
-        assert page.locator('.farm-camera-frame:visible').count()==5
+        page.wait_for_function('sockets.size===8')
+        assert page.locator('.farm-camera-frame:visible').count()==8
         page.locator('.farm-preview-video').first.click()
         page.wait_for_function('sockets.size===1 && [...sockets][0].path.endsWith("/camera/ws")')
         page.click('#cameraClose')
-        page.wait_for_function('sockets.size===5')
+        page.wait_for_function('sockets.size===8')
         page.set_viewport_size(dict(width=1600,height=1000))
         page.select_option('#farmView','problems')
         assert ids()==['3','5']
@@ -102,7 +143,7 @@ def run():
         assert page.locator('body').get_attribute('data-view')=='tv'
         page.wait_for_function('sockets.size===0')
         page.select_option('#farmView','cameras')
-        page.wait_for_function('sockets.size===5')
+        page.wait_for_function('sockets.size===8')
         page.click('#farmOptions summary')
         page.select_option('#farmPreviewLimit','1')
         page.wait_for_function('sockets.size<=1')
@@ -139,7 +180,7 @@ def run():
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_selector('#farmConnection[data-ok=false]',timeout=8000)
         page.wait_for_function('sockets.size===0')
-        assert page.locator('.farm-card[data-status=unknown]').count()==5
+        assert page.locator('.farm-card[data-status=unknown]').count()==8
         failing=False
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_selector('#farmConnection[data-ok=true]',timeout=8000)
@@ -149,9 +190,6 @@ def run():
                 page.select_option('#farmView',view)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(width,view)
         page.select_option('#farmView','compact')
-        if os.getenv('FARM_SCREENSHOT'):
-            page.set_viewport_size(dict(width=1366,height=950))
-            page.screenshot(path=os.environ['FARM_SCREENSHOT'])
         assert not errors,errors
 
         client.get('/logout')

@@ -24,6 +24,8 @@
     prefs.streamVersion=1;
   }
   prefs.limit=['all',0,1,2,4].includes(prefs.limit)?prefs.limit:'all';
+  prefs.density=['small','standard','large'].includes(prefs.density)?prefs.density:'standard';
+  document.body.dataset.density=prefs.density;
   function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch(_){}}
   function setView(view){
     if(!views.includes(view)||(view==='cameras'&&!canCamera))return;
@@ -31,6 +33,7 @@
     document.body.dataset.view=view;
     $('farmView').value=view;
     $('toggleAms').hidden=['tv','cameras'].includes(view);
+    $('densityOption').hidden=view!=='compact';
     savePrefs();
     applyView();
   }
@@ -49,6 +52,8 @@
   $('farmAutoSort').checked=prefs.auto;
   $('farmAutoSort').disabled=prefs.sort==='manual';
   $('farmPreviewLimit').value=String(prefs.limit);
+  $('farmDensity').value=prefs.density;
+  $('farmDensity').onchange=()=>{prefs.density=$('farmDensity').value;document.body.dataset.density=prefs.density;savePrefs();scheduleFit();};
   $('farmSort').onchange=()=>{
     if($('farmSort').value==='manual'&&prefs.sort!=='manual'&&!prefs.order.length)prefs.order=orderedIds();
     prefs.sort=$('farmSort').value;
@@ -293,8 +298,31 @@
     if(empty){empty.hidden=shown>0;empty.textContent=cards.size?'Нет принтеров, требующих внимания':'Принтеры пока не добавлены';}
     $('farmShown').hidden=shown===cards.size;
     $('farmShown').textContent=shown+' из '+cards.size;
-    updateOrderButtons();syncPreviews();
+    updateOrderButtons();syncPreviews();scheduleFit();
   }
+  // Fit two rows to the actual usable viewport, not a hard-coded screen resolution.
+  // Never squeeze cards on a narrow phone or a deliberately enlarged density.
+  let fitQueued=false;
+  function scheduleFit(){
+    if(fitQueued)return;
+    fitQueued=true;
+    requestAnimationFrame(()=>{
+      fitQueued=false;
+      const gallery=$('gallery'), count=[...cards.values()].filter(el=>!el.parentElement.hidden).length;
+      const grid=prefs.view==='compact'&&count>=5&&count<=8&&gallery.clientWidth>=820;
+      const row=Math.floor((innerHeight-gallery.getBoundingClientRect().top-window.scrollY-22)/2);
+      const minimum=(prefs.density==='small'?220:238)+(prefs.sort==='manual'?28:0);
+      const fit=grid&&prefs.density!=='large'&&row>=minimum;
+      gallery.dataset.fourColumns=String(grid);
+      gallery.dataset.fit=String(fit);
+      if(fit)gallery.style.setProperty('--farm-fit-row',row+'px');
+      else gallery.style.removeProperty('--farm-fit-row');
+    });
+  }
+  const fitObserver=new ResizeObserver(scheduleFit);
+  for(const el of document.querySelectorAll('.farm-heading,.farm-overview,.farm-controls,#gallery,#discoveryResults,#printerError'))fitObserver.observe(el);
+  window.addEventListener('resize',scheduleFit);
+  document.addEventListener('fullscreenchange',scheduleFit);
   async function api(path = '', options = {}, controller = new AbortController()) {
     const timer = setTimeout(()=>controller.abort(),path==='/discover'?25000:15000);
     try {
@@ -691,6 +719,60 @@
     const sec=Math.max(0,Math.floor(Date.now()/1000-stamp));
     return 'Ответ: '+(sec<60?sec+' с назад':sec<3600?Math.floor(sec/60)+' мин назад':sec<86400?Math.floor(sec/3600)+' ч назад':'более суток назад');
   }
+  // Compact cards use a fixed, readable set of rows. The detailed telemetry below
+  // remains intact and is available by changing the view.
+  function drawQuick(el,s,state){
+    const live=s.status==='connected', active=live&&['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state);
+    const showJob=live&&(active||['FINISH','FAILED'].includes(s.gcode_state));
+    const file=typeof s.gcode_file==='string'?s.gcode_file.split(/[\\/]/).pop():'';
+    const task=showJob?(s.subtask_name||file||'Без названия'):live?(state==='idle'?'Готов к работе':'Нет активного задания'):'Телеметрия недоступна';
+    const quick=node('div','','farm-quick');
+    const title=node('p',task,'farm-quick-task');
+    title.title=[task,file&&file!==task?file:'',hasError(s)?'Код ошибки: '+s.print_error:''].filter(Boolean).join(' · ');
+    quick.append(title);
+    const percent=showJob?number(s.mc_percent):null, remaining=active?number(s.mc_remaining_time):null;
+    const value=percent===null?null:Math.round(Math.max(0,Math.min(100,percent)));
+    const line=node('div','','farm-quick-line');
+    const completion=node('strong',value===null?'—':value+'%','farm-quick-percent');
+    completion.setAttribute('aria-label',value===null?'Прогресс неизвестен':'Готовность '+value+'%');
+    const time=node('small',hasError(s)?'Ошибка: '+s.print_error:remaining!==null&&remaining>=0?'Ост. '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин':state==='offline'?'Нет связи':'—','farm-quick-time');
+    time.title=time.textContent;
+    line.append(completion,time);
+    const progress=document.createElement('progress');progress.max=100;progress.value=value??0;
+    progress.setAttribute('aria-label','Прогресс печати');progress.style.visibility=value===null?'hidden':'';
+    quick.append(line,progress);
+    const temp=node('div','','farm-quick-temps');
+    for(const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол']]){
+      const v=live?number(s[key]):null, part=node('span','');
+      part.append(node('small',label+' '),node('b',v===null?'—':Math.round(v)+' °C'));temp.append(part);
+    }
+    quick.append(temp);
+    const ams=node('div','','farm-quick-ams');
+    const units=live&&Array.isArray(s.ams?.ams)?s.ams.ams:[];
+    const raw=s.ams?.tray_now, selected=raw===null||raw===undefined||raw===''?NaN:Number(raw);
+    const unit=units.find(u=>Number(u.id)===Math.floor(selected/4))||units[0];
+    if(!unit)ams.append(node('small',live&&Array.isArray(s.ams?.ams)?'AMS не подключён':'AMS: —','farm-quick-ams-empty'));
+    else{
+      const unitId=Number(unit.id);
+      if(units.length>1){
+        const label=node('small','AMS '+(unitId+1),'farm-quick-unit');
+        label.title='Показан активный AMS; всего модулей: '+units.length+'. Все модули в подробном режиме.';ams.append(label);
+      }
+      const slots=node('div','','farm-quick-slots');
+      for(let slot=0;slot<4;slot++){
+        const tray=Array.isArray(unit.tray)?unit.tray.find(t=>Number(t.id)===slot):null, filled=Boolean(tray?.tray_type), active=filled&&selected===unitId*4+slot;
+        const chip=node('span','','farm-quick-slot');
+        chip.dataset.active=String(active);chip.dataset.filled=String(filled);
+        const description='A'+(slot+1)+' · '+(filled?tray.tray_type:'Пусто')+(active?' · Используется':'');
+        chip.title=description;chip.setAttribute('aria-label',description);
+        const dot=node('i','','farm-quick-dot');
+        if(filled&&/^[0-9a-f]{8}$/i.test(tray.tray_color||''))dot.style.background='#'+tray.tray_color.slice(0,6);
+        chip.append(dot,node('small',filled?tray.tray_type:'—'));slots.append(chip);
+      }
+      ams.append(slots);
+    }
+    quick.append(ams);el.append(quick);
+  }
   function drawStatus(el,s){
     const card=el.parentElement,state=stateOf(s),live=s.status==='connected';
     const badge=card.querySelector('.farm-status');
@@ -709,6 +791,8 @@
       return;
     }
     el.dataset.fingerprint=fingerprint;el.replaceChildren();
+    drawQuick(el,s,state);
+    const expanded=node('div','','farm-expanded-telemetry');el.append(expanded);el=expanded;
     if(!live){
       el.append(node('p',state==='disabled'?'Мониторинг отключён в настройках':state==='not_configured'?'Требуется код доступа':'Телеметрия недоступна','farm-unavailable'));
       return;
