@@ -96,7 +96,12 @@ def print_history(request: Request, days: int = 7, limit: int = 100, offset: int
         FROM farm_print_history h LEFT JOIN farm_printers p ON p.id=h.printer_id
         WHERE h.last_seen>=? AND (?=0 OR h.printer_id=?) ORDER BY h.first_seen DESC,h.id DESC LIMIT ? OFFSET ?
     """, (cutoff,printer_id,printer_id,limit,offset))]
-    return {"items": items, "total": sum(summary.values()), "summary": summary}
+    metrics = dict(db.execute("""
+        SELECT COALESCE(SUM(MAX(0, last_seen-MAX(first_seen,?))),0) AS observed_seconds,
+               COUNT(CASE WHEN ended_at IS NOT NULL THEN 1 END) AS ended_count
+        FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?)
+    """, (cutoff,cutoff,printer_id,printer_id)).fetchone())
+    return {"items": items, "total": sum(summary.values()), "summary": summary, "metrics": metrics}
 
 
 @router.post("/discover")
