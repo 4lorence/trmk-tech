@@ -2,7 +2,7 @@
 import ipaddress
 import re
 import sqlite3
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
 from pydantic import BaseModel
 from database import get_db
 from security import require_perm, record_change
@@ -222,3 +222,70 @@ def camera_video(printer_id: int, request: Request, preview: bool = False, db: s
     return StreamingResponse(chunks(), media_type="video/mp4",
         background=BackgroundTask(upstream.close),
         headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"})
+
+
+@router.websocket("/{printer_id}/camera/ws")
+async def camera_ws(printer_id: int, websocket: WebSocket):
+    """Authenticated, fixed-source MSE relay; no client-controlled upstream commands."""
+    import asyncio
+    import json
+    from urllib.parse import quote, urlsplit
+    from config import DB_NAME
+    from printer_secrets import decrypt
+
+    def authorize():
+        with sqlite3.connect(DB_NAME) as db:
+            db.row_factory = sqlite3.Row
+            require_perm(websocket, db, "menu.printers")
+            require_perm(websocket, db, "printers.camera")
+            row = db.execute("SELECT host,access_cipher,enabled,camera_preview FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+            if not row or not row["enabled"] or not row["access_cipher"]:
+                return False
+            if websocket.query_params.get("preview") == "true" and not row["camera_preview"]:
+                return False
+            expected = f"rtsps://bblp:{quote(decrypt(row['access_cipher']), safe='')}@{row['host']}:322/streaming/live/1"
+            with open("/run/printer-video/go2rtc.json") as f:
+                return json.load(f).get("streams", {}).get(f"printer_{printer_id}") == expected
+
+    origin = websocket.headers.get("origin", "")
+    if not origin or urlsplit(origin).netloc.lower() != websocket.headers.get("host", "").lower():
+        await websocket.close(code=1008)
+        return
+    try:
+        if not await asyncio.to_thread(authorize):
+            await websocket.close(code=1008)
+            return
+        from websockets.asyncio.client import connect
+    except Exception:
+        await websocket.close(code=1008)
+        return
+    await websocket.accept()
+    try:
+        async with connect(f"ws://127.0.0.1:1984/api/ws?src=printer_{printer_id}",
+                           open_timeout=10, max_size=8*1024*1024, max_queue=4) as upstream:
+            await upstream.send(json.dumps({"type":"mse","value":"avc1.640033,avc1.640029,avc1.640028,avc1.42E01E"}))
+            async def forward():
+                async for message in upstream:
+                    if isinstance(message, bytes):
+                        await asyncio.wait_for(websocket.send_bytes(message), timeout=10)
+                    else:
+                        await websocket.send_text(message)
+            async def watch():
+                while True:
+                    event = await websocket.receive()
+                    if event["type"] == "websocket.disconnect":
+                        return
+            tasks = [asyncio.create_task(forward()), asyncio.create_task(watch())]
+            try:
+                await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+            finally:
+                for task in tasks:
+                    task.cancel()
+                await asyncio.gather(*tasks, return_exceptions=True)
+    except Exception:
+        pass
+    finally:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
