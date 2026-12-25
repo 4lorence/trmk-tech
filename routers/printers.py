@@ -102,7 +102,7 @@ def printer_usage(request: Request, days: int = 7, printer_id: int = 0,
 
 
 @router.get("/history")
-def print_history(request: Request, days: int = 7, limit: int = 100, offset: int = 0, printer_id: int = 0,
+def print_history(request: Request, days: int = 7, limit: int = 100, offset: int = 0, printer_id: int = 0, q: str = "", status: str = "", sort: str = "newest",
                   db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
     import time
@@ -111,19 +111,23 @@ def print_history(request: Request, days: int = 7, limit: int = 100, offset: int
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_print_history'").fetchone():
         return {"items": [], "total": 0, "summary": {}}
     cutoff = time.time() - days * 86400
+    filters = " AND (?=\'\' OR status=?) AND (?=\'\' OR instr(lower(COALESCE(task_name,\'\') || \' \' || COALESCE(filename,\'\')),lower(?))>0)"
+    params = (cutoff,printer_id,printer_id,status,status,q,q)
+    order = {"newest":"h.first_seen DESC,h.id DESC","oldest":"h.first_seen ASC,h.id ASC","progress":"h.progress DESC,h.id DESC","duration":"(COALESCE(h.ended_at,h.last_seen)-h.first_seen) DESC,h.id DESC"}.get(sort,"h.first_seen DESC,h.id DESC")
     summary = {row["status"]: row["n"] for row in db.execute(
-        "SELECT status,COUNT(*) AS n FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?) GROUP BY status", (cutoff,printer_id,printer_id))}
+        "SELECT status,COUNT(*) AS n FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?)" + filters + " GROUP BY status", params)}
     items = [dict(row) for row in db.execute("""
         SELECT h.id,h.printer_id,COALESCE(p.name,'Принтер #' || h.printer_id) AS printer_name,
                h.filename,h.task_name,h.first_seen,h.last_seen,h.ended_at,h.status,h.progress
         FROM farm_print_history h LEFT JOIN farm_printers p ON p.id=h.printer_id
-        WHERE h.last_seen>=? AND (?=0 OR h.printer_id=?) ORDER BY h.first_seen DESC,h.id DESC LIMIT ? OFFSET ?
-    """, (cutoff,printer_id,printer_id,limit,offset))]
+        WHERE h.last_seen>=? AND (?=0 OR h.printer_id=?) """ + filters + " ORDER BY " + order + " LIMIT ? OFFSET ?", (*params,limit,offset))]
     metrics = dict(db.execute("""
         SELECT COALESCE(SUM(MAX(0, last_seen-MAX(first_seen,?))),0) AS observed_seconds,
-               COUNT(CASE WHEN ended_at IS NOT NULL THEN 1 END) AS ended_count
+               COUNT(CASE WHEN ended_at IS NOT NULL THEN 1 END) AS ended_count,
+               AVG(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-first_seen) END) AS avg_seconds,
+               MAX(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-first_seen) END) AS max_seconds
         FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?)
-    """, (cutoff,cutoff,printer_id,printer_id)).fetchone())
+    """ + filters, (cutoff,*params)).fetchone())
     return {"items": items, "total": sum(summary.values()), "summary": summary, "metrics": metrics}
 
 
