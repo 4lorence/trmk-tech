@@ -79,23 +79,23 @@ def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/history")
-def print_history(request: Request, days: int = 7, limit: int = 100, offset: int = 0,
+def print_history(request: Request, days: int = 7, limit: int = 100, offset: int = 0, printer_id: int = 0,
                   db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
     import time
-    if not 1 <= days <= 365 or not 1 <= limit <= 500 or offset < 0:
+    if not 1 <= days <= 365 or not 1 <= limit <= 500 or offset < 0 or printer_id < 0:
         raise HTTPException(422, "Некорректный период или размер страницы")
     if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_print_history'").fetchone():
         return {"items": [], "total": 0, "summary": {}}
     cutoff = time.time() - days * 86400
     summary = {row["status"]: row["n"] for row in db.execute(
-        "SELECT status,COUNT(*) AS n FROM farm_print_history WHERE last_seen>=? GROUP BY status", (cutoff,))}
+        "SELECT status,COUNT(*) AS n FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?) GROUP BY status", (cutoff,printer_id,printer_id))}
     items = [dict(row) for row in db.execute("""
         SELECT h.id,h.printer_id,COALESCE(p.name,'Принтер #' || h.printer_id) AS printer_name,
                h.filename,h.task_name,h.first_seen,h.last_seen,h.ended_at,h.status,h.progress
         FROM farm_print_history h LEFT JOIN farm_printers p ON p.id=h.printer_id
-        WHERE h.last_seen>=? ORDER BY h.first_seen DESC,h.id DESC LIMIT ? OFFSET ?
-    """, (cutoff,limit,offset))]
+        WHERE h.last_seen>=? AND (?=0 OR h.printer_id=?) ORDER BY h.first_seen DESC,h.id DESC LIMIT ? OFFSET ?
+    """, (cutoff,printer_id,printer_id,limit,offset))]
     return {"items": items, "total": sum(summary.values()), "summary": summary}
 
 
