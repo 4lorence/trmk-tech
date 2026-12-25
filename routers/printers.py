@@ -164,3 +164,61 @@ def camera_live(printer_id: int, request: Request, preview: bool = False, db: sq
     if preview:
         raise HTTPException(409, "Миниатюра отключена")
     return StreamingResponse(stream(row["host"], row["access_cipher"], preview=preview), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control":"no-store","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"})
+
+
+@router.get("/{printer_id}/camera/video")
+def camera_video(printer_id: int, request: Request, preview: bool = False, db: sqlite3.Connection = Depends(get_db)):
+    """Relay fragmented MP4 from local go2rtc without transcoding."""
+    import json
+    from urllib.parse import quote
+    from urllib.request import build_opener, ProxyHandler, HTTPRedirectHandler
+    from fastapi.responses import StreamingResponse
+    from starlette.background import BackgroundTask
+    from printer_secrets import decrypt
+
+    require_perm(request, db, "menu.printers")
+    require_perm(request, db, "printers.camera")
+    row = db.execute("SELECT host,access_cipher,enabled,camera_preview FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Принтер не найден")
+    if not row["enabled"] or not row["access_cipher"] or (preview and not row["camera_preview"]):
+        raise HTTPException(409, "Видео отключено или не настроено")
+    name = f"printer_{printer_id}"
+    try:
+        expected = f"rtsps://bblp:{quote(decrypt(row['access_cipher']), safe='')}@{row['host']}:322/streaming/live/1"
+        with open("/run/printer-video/go2rtc.json") as f:
+            config = json.load(f)
+        if config.get("streams", {}).get(name) != expected:
+            raise HTTPException(503, "Требуется обновить конфигурацию видеосервера")
+    except HTTPException:
+        raise
+    except Exception:
+        raise HTTPException(503, "Конфигурация видеосервера недоступна")
+
+    class NoRedirect(HTTPRedirectHandler):
+        def redirect_request(self, *args, **kwargs):
+            return None
+
+    try:
+        upstream = build_opener(ProxyHandler({}), NoRedirect()).open(
+            f"http://127.0.0.1:1984/api/stream.mp4?src={name}", timeout=15
+        )
+        if upstream.headers.get_content_type() != "video/mp4":
+            upstream.close()
+            raise ValueError("Unexpected content type")
+    except Exception:
+        raise HTTPException(503, "Видеопоток недоступен")
+
+    def chunks():
+        try:
+            while True:
+                data = upstream.read1(65536)
+                if not data:
+                    break
+                yield data
+        finally:
+            upstream.close()
+
+    return StreamingResponse(chunks(), media_type="video/mp4",
+        background=BackgroundTask(upstream.close),
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no", "X-Content-Type-Options": "nosniff"})
