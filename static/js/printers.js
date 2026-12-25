@@ -59,6 +59,20 @@
         g.values.forEach((v,i)=>{if(!v||!total)return;const part=make('span','');part.style.cssText='background:'+colors[i]+';width:'+v*100/total+'%';part.title=labels[i]+': '+fmt(v);bar.append(part);});
         row.append(bar,make('small',g.values.map((v,i)=>labels[i]+': '+fmt(v)).join(' · ')));panel.append(row);
       }
+      const totals=[0,0,0,0];for(const g of groups.values())g.values.forEach((v,i)=>totals[i]+=v);
+      const all=totals.reduce((a,b)=>a+b,0);
+      panel.append(make('p','Наработка: '+fmt(totals[0])+' · Доступность телеметрии: '+(all?Math.round((all-totals[3])*100/all)+'%':'—')));
+      panel.append(make('h3','Активность по дням (UTC)'));
+      const activity=data.activity||[];
+      const max=Math.max(1,...activity.map(a=>a.seconds));
+      for(const a of activity){
+        const row=make('div','');row.className='farm-activity-row';
+        row.append(make('small',new Date(a.day*1000).toISOString().slice(0,10)));
+        const bar=make('div','');bar.className='farm-activity-track';
+        const fill=make('div','');fill.style.width=100*a.seconds/max+'%';bar.append(fill);
+        row.append(bar,make('small',fmt(a.seconds)));panel.append(row);
+      }
+      if(!activity.length)panel.append(make('small','Нет зарегистрированной печати'));
       panel.append(make('small','Проценты рассчитаны по записанным интервалам, включая отсутствие телеметрии. Остановки сервера не учтены.'));
     }catch(e){if(token===historyRequest)panel.textContent='Статистика недоступна: '+e.message;}
   }
@@ -85,7 +99,7 @@
       for(const item of data.items){
         const tr=document.createElement('tr');
         for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),duration((item.ended_at||item.last_seen)-item.first_seen),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
-          const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';tr.append(td);
+          const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';if(tr.children.length===1){td.title=String(value);td.classList.add('farm-history-task');}tr.append(td);
         }
         $('historyRows').append(tr);
       }
@@ -95,6 +109,14 @@
       $('historyError').textContent=data.total?'':'Нет записей за период';
     }catch(e){if(token===historyRequest)$('historyError').textContent=e.message;}
   }
+  function historyTab(stats){
+    $('historyStatsPane').hidden=!stats;$('historyJobsPane').hidden=stats;
+    $('historyStatsTab').setAttribute('aria-pressed',String(stats));
+    $('historyJobsTab').setAttribute('aria-pressed',String(!stats));
+  }
+  $('historyStatsTab').onclick=()=>historyTab(true);
+  $('historyJobsTab').onclick=()=>historyTab(false);
+  setInterval(()=>{if($('historyDialog').open&&!document.hidden)loadHistory();},10000);
   function openHistory(id=0,name=''){
     historyPrinter=id;historyOffset=0;
     $('historyDialog').querySelector('h2').textContent='История печати'+(name?' · '+name:'');
