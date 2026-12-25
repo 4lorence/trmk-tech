@@ -53,23 +53,30 @@
       const fmt=s=>Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин '+Math.floor(s%60)+' с';
       for(const g of groups.values()){
         const total=g.values.reduce((a,b)=>a+b,0);
-        const row=make('div','');row.style.cssText='margin:10px 0';
+        const row=make('div','');row.className='farm-usage-row';
         row.append(make('strong',g.name+' · '+(total?Math.round(g.values[0]*100/total)+'%':'—')));
         const bar=make('div','');bar.style.cssText='display:flex;height:12px;border-radius:5px;overflow:hidden;margin:5px 0';
         g.values.forEach((v,i)=>{if(!v||!total)return;const part=make('span','');part.style.cssText='background:'+colors[i]+';width:'+v*100/total+'%';part.title=labels[i]+': '+fmt(v);bar.append(part);});
-        row.append(bar,make('small',g.values.map((v,i)=>labels[i]+': '+fmt(v)).join(' · ')));panel.append(row);
+        const detail=make('small',g.values.map((v,i)=>labels[i]+': '+fmt(v)).join(' · '));row.append(bar,detail);panel.append(row);
+        if(historyPrinter&&total){
+          const ring=make('div','');ring.className='farm-usage-ring';
+          let start=0;const stops=g.values.map((v,i)=>{const end=start+100*v/total;const stop=colors[i]+' '+start+'% '+end+'%';start=end;return stop;});
+          ring.style.background='conic-gradient('+stops.join(',')+')';
+          const center=make('strong',Math.round(g.values[0]*100/total)+'%');ring.append(center);row.prepend(ring);row.classList.add('individual');
+        }
       }
       const totals=[0,0,0,0];for(const g of groups.values())g.values.forEach((v,i)=>totals[i]+=v);
       const all=totals.reduce((a,b)=>a+b,0);
       panel.append(make('p','Наработка: '+fmt(totals[0])+' · Доступность телеметрии: '+(all?Math.round((all-totals[3])*100/all)+'%':'—')));
       panel.append(make('h3','Активность по дням (UTC)'));
       const activity=data.activity||[];
-      const max=Math.max(1,...activity.map(a=>a.seconds));
+      const max=86400*(historyPrinter?1:groups.size);
+      panel.append(make('small','Шкала: 0–'+max/3600+' машино-ч в сутки'));
       for(const a of activity){
         const row=make('div','');row.className='farm-activity-row';
         row.append(make('small',new Date(a.day*1000).toISOString().slice(0,10)));
         const bar=make('div','');bar.className='farm-activity-track';
-        const fill=make('div','');fill.style.width=100*a.seconds/max+'%';bar.append(fill);
+        const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/max)+'%';bar.append(fill);
         row.append(bar,make('small',fmt(a.seconds)));panel.append(row);
       }
       if(!activity.length)panel.append(make('small','Нет зарегистрированной печати'));
@@ -99,7 +106,9 @@
       for(const item of data.items){
         const tr=document.createElement('tr');
         for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),duration((item.ended_at||item.last_seen)-item.first_seen),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
-          const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';if(tr.children.length===1){td.title=String(value);td.classList.add('farm-history-task');}tr.append(td);
+          const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';if(tr.children.length===5){td.classList.add('farm-job-status');td.dataset.state=item.status;}
+          if(tr.children.length===6&&item.progress!=null){const bar=document.createElement('progress');bar.max=100;bar.value=Math.max(0,Math.min(100,Number(item.progress)||0));td.append(bar);}
+          if(tr.children.length===1){td.title=String(value);td.classList.add('farm-history-task');}tr.append(td);
         }
         $('historyRows').append(tr);
       }
