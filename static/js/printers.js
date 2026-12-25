@@ -29,6 +29,43 @@
     catch(_){$('printerError').textContent='Полноэкранный режим недоступен';}
   };
   document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
+  let historyOffset=0, historyRequest=0;
+  const historyLimit=20;
+  async function loadHistory(){
+    const token=++historyRequest;
+    $('historyError').textContent='Загрузка…';
+    try{
+      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset);
+      if(token!==historyRequest)return;
+      const labels={running:'Печатает',pause:'Пауза',prepare:'Подготовка',slicing:'Подготовка',finished:'Завершено',failed:'Ошибка'};
+      const summary=data.summary||{};
+      $('historySummary').replaceChildren();
+      for(const [label,value] of [['Всего',data.total],['Активные',(summary.running||0)+(summary.pause||0)+(summary.prepare||0)+(summary.slicing||0)],['Завершено',summary.finished||0],['Ошибки',summary.failed||0]]){
+        const card=document.createElement('div');card.className='farm-stat';
+        const title=document.createElement('small');title.textContent=label;
+        const count=document.createElement('strong');count.textContent=value;card.append(title,count);$('historySummary').append(card);
+      }
+      $('historyRows').replaceChildren();
+      const date=v=>v?new Date(v*1000).toLocaleString('ru-RU'):'—';
+      for(const item of data.items){
+        const tr=document.createElement('tr');
+        for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
+          const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';tr.append(td);
+        }
+        $('historyRows').append(tr);
+      }
+      $('historyPage').textContent=data.total? (historyOffset+1)+'–'+Math.min(historyOffset+historyLimit,data.total)+' из '+data.total:'0';
+      $('historyPrev').disabled=historyOffset===0;
+      $('historyNext').disabled=historyOffset+historyLimit>=data.total;
+      $('historyError').textContent=data.total?'':'Нет записей за период';
+    }catch(e){if(token===historyRequest)$('historyError').textContent=e.message;}
+  }
+  $('historyOpen').onclick=()=>{historyOffset=0;$('historyDialog').showModal();loadHistory();};
+  $('historyClose').onclick=()=>$('historyDialog').close();
+  $('historyDays').onchange=()=>{historyOffset=0;loadHistory();};
+  $('historyRefresh').onclick=loadHistory;
+  $('historyPrev').onclick=()=>{historyOffset=Math.max(0,historyOffset-historyLimit);loadHistory();};
+  $('historyNext').onclick=()=>{historyOffset+=historyLimit;loadHistory();};
   let cards = new Map(), polling = false;
   async function api(path = '', options = {}) {
     const controller = new AbortController();
