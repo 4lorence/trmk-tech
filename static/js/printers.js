@@ -90,7 +90,7 @@
     loadUsage(token);
     $('historyError').textContent='Загрузка…';
     try{
-      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset+'&printer_id='+historyPrinter);
+      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset+'&printer_id='+historyPrinter+'&q='+encodeURIComponent($('historySearch').value)+'&status='+encodeURIComponent($('historyStatus').value)+'&sort='+encodeURIComponent($('historySort').value));
       if(token!==historyRequest)return;
       const labels={running:'Печатает',pause:'Пауза',prepare:'Подготовка',slicing:'Подготовка',finished:'Завершено',failed:'Ошибка'};
       const summary=data.summary||{};
@@ -102,7 +102,7 @@
       }
       const completed=(summary.finished||0)+(summary.failed||0);
       const duration=seconds=>{const m=Math.floor(Math.max(0,seconds)/60);return Math.floor(m/60)+' ч '+m%60+' мин';};
-      $('historyMetrics').textContent='Успешность завершённых заданий: '+(completed?Math.round((summary.finished||0)*100/completed)+'%':'—')+' · Наблюдаемая длительность заданий: '+duration(data.metrics?.observed_seconds||0);
+      $('historyMetrics').textContent='Успешность завершённых заданий: '+(completed?Math.round((summary.finished||0)*100/completed)+'%':'—')+' · Наблюдаемая длительность заданий: '+duration(data.metrics?.observed_seconds||0)+' · Средняя длительность завершённых: '+(data.metrics?.avg_seconds==null?'—':duration(data.metrics.avg_seconds))+' · Максимальная: '+(data.metrics?.max_seconds==null?'—':duration(data.metrics.max_seconds));
       $('historyRows').replaceChildren();
       const date=v=>v?new Date(v*1000).toLocaleString('ru-RU'):'—';
       for(const item of data.items){
@@ -129,7 +129,7 @@
   $('historyJobsTab').onclick=()=>historyTab(false);
   setInterval(()=>{if($('historyDialog').open&&!document.hidden)loadHistory();},10000);
   function openHistory(id=0,name=''){
-    historyPrinter=id;historyOffset=0;
+    historyPrinter=id;historyOffset=0;$('historySearch').value='';$('historyStatus').value='';$('historySort').value='newest';
     $('historyDialog').querySelector('h2').textContent='История печати'+(name?' · '+name:'');
     $('historyDialog').showModal();loadHistory();
   }
@@ -137,6 +137,7 @@
   $('historyClose').onclick=()=>$('historyDialog').close();
   $('historyDays').onchange=()=>{historyOffset=0;loadHistory();};
   $('historyRefresh').onclick=loadHistory;
+  for(const id of ['historySearch','historyStatus','historySort'])$(id).onchange=()=>{historyOffset=0;loadHistory();};
   $('historyPrev').onclick=()=>{historyOffset=Math.max(0,historyOffset-historyLimit);loadHistory();};
   $('historyNext').onclick=()=>{historyOffset+=historyLimit;loadHistory();};
   let cards = new Map(), polling = false;
