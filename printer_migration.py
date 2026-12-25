@@ -17,3 +17,9 @@ def migrate_printers(c):
 
     if not any(r[1] == "camera_preview" for r in c.execute("PRAGMA table_info(farm_printers)")):
         c.execute("ALTER TABLE farm_printers ADD COLUMN camera_preview INTEGER NOT NULL DEFAULT 1 CHECK(camera_preview IN (0,1))")
+
+    # One-time opt-in for existing configured printers after the H264 upgrade.
+    c.execute("CREATE TABLE IF NOT EXISTS farm_migrations (name TEXT PRIMARY KEY)")
+    marker = c.execute("INSERT OR IGNORE INTO farm_migrations(name) VALUES (?)", ("h264_preview_v1",))
+    if marker.rowcount == 1:
+        c.execute("UPDATE farm_printers SET camera_preview=1 WHERE enabled=1 AND access_cipher != ''")
