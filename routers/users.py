@@ -125,6 +125,17 @@ async def create_user(request: Request, db: sqlite3.Connection = Depends(get_db)
     return RedirectResponse(url="/admin", status_code=303)
 
 
+def _permission_delta(raw, new):
+    try:
+        old = set(json.loads(raw or "[]"))
+    except (ValueError, TypeError):
+        return "Предыдущие права не удалось прочитать · Текущие: " + ", ".join(sorted(set(new)))
+    new = set(new)
+    added, removed = sorted(new - old), sorted(old - new)
+    return " · ".join((["Добавлены: " + ", ".join(added)] if added else []) +
+                      (["Отозваны: " + ", ".join(removed)] if removed else [])) or "Без изменений"
+
+
 @router.patch("/api/admin/users/{user_id}/permissions")
 def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Request,
                             db: sqlite3.Connection = Depends(get_db)):
@@ -148,7 +159,7 @@ def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Requ
                       VALUES('user',?,'update',?,?,?,?)""",
                    (user_id,admin["id"],admin["username"],f"Киоск {action} · {target['username']}",datetime.now().strftime("%d.%m.%Y %H:%M")))
     try:
-        audit(db, admin, f"Права · {target['username']} · {', '.join(clean)}", user_id, "user")
+        audit(db, admin, f"Права · {target['username']} · {_permission_delta(target['permissions'], clean)}", user_id, "user")
         db.execute("UPDATE users SET permissions = ? WHERE id = ?", (json.dumps(clean), user_id))
         db.commit()
         return {"status": "ok"}
@@ -266,7 +277,7 @@ def edit_profile(uid: int, data: Profile, request: Request, db=Depends(get_db)):
             db.execute("DELETE FROM admin_sessions WHERE uid=?", (uid,))
         audit(db, admin, f"{old['username']} → {name} · {data.role} · киоск {int(data.kiosk)}, "
               f"закупки {int(data.registry)}, задачи {int(data.tasks)}" +
-              (f" · права {raw}" if data.permissions is not None else ""), uid, "user")
+              (" · права " + _permission_delta(old["permissions"], perms) if data.permissions is not None else ""), uid, "user")
     return {"ok": True}
 
 
