@@ -43,8 +43,10 @@
     return el;
   }
   const cameraDialog = $('cameraDialog');
-  let cameraId = null, cameraAbort = null, cameraUrl = null;
+  let cameraId = null, cameraAbort = null, cameraUrl = null, cameraTimer = null;
+  function stopCameraTimer() { clearTimeout(cameraTimer); cameraTimer = null; }
   function clearCamera() {
+    stopCameraTimer();
     if (cameraAbort) cameraAbort.abort();
     cameraAbort = null;
     if (cameraUrl) URL.revokeObjectURL(cameraUrl);
@@ -53,7 +55,8 @@
     $('cameraImage').hidden = true;
   }
   async function cameraFrame() {
-    clearCamera();
+    stopCameraTimer();
+    if (cameraAbort) cameraAbort.abort();
     const controller = new AbortController();
     cameraAbort = controller;
     $('cameraStatus').textContent = 'Получение кадра…';
@@ -63,6 +66,7 @@
       if (!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || 'Камера недоступна');
       const blob = await r.blob();
       if (cameraAbort !== controller || !cameraDialog.open) return;
+      if (cameraUrl) URL.revokeObjectURL(cameraUrl);
       cameraUrl = URL.createObjectURL(blob);
       $('cameraImage').src = cameraUrl;
       $('cameraImage').hidden = false;
@@ -70,12 +74,17 @@
     } catch(e) {
       if (cameraAbort === controller) $('cameraStatus').textContent = e.message;
     } finally {
-      if (cameraAbort === controller) $('cameraRefresh').disabled = false;
+      if (cameraAbort === controller) {
+        $('cameraRefresh').disabled = false;
+        if (cameraDialog.open && !document.hidden && $('cameraAuto').checked) cameraTimer = setTimeout(cameraFrame, 3000);
+      }
     }
   }
   $('cameraClose').onclick = () => cameraDialog.close();
   cameraDialog.addEventListener('close',clearCamera);
   $('cameraRefresh').onclick = cameraFrame;
+  $('cameraAuto').onchange = () => { stopCameraTimer(); if ($('cameraAuto').checked && cameraDialog.open && !document.hidden && !$('cameraRefresh').disabled) cameraFrame(); };
+  document.addEventListener('visibilitychange', () => { stopCameraTimer(); if (!document.hidden && cameraDialog.open && $('cameraAuto').checked && !$('cameraRefresh').disabled) cameraFrame(); });
   async function load() {
     try {
       const items = await api();
