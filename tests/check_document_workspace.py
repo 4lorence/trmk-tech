@@ -66,12 +66,12 @@ def run():
         page.click("#cellHistory")
         page.wait_for_selector("#infoBody:has-text('Первый')")
         page.click("#closeInfo")
-        page.once("dialog", lambda d: d.accept())
         fields.nth(2).evaluate("""e => {
           const data = new DataTransfer();
           data.setData("text/plain", "Один\\tСтрока 1\\nДва\\tСтрока 2");
           e.dispatchEvent(new ClipboardEvent("paste",{clipboardData:data,bubbles:true}));
         }""")
+        page.click("#workAccept")
         page.wait_for_selector("#mainTable tbody tr:nth-child(2)")
         assert fields.nth(6).input_value() == "Два"
         assert fields.nth(4).input_value() == "2"
@@ -129,11 +129,16 @@ def run():
         page.set_input_files("#infoBody input", files[0])
         page.wait_for_selector(".file-name:has-text('blue.png')")
         page.click(".properties")
-        page.once("dialog",lambda d:d.accept())
         page.click("#infoBody button:has-text('Сделать текущей')")
+        page.click("#workAccept")
         page.wait_for_selector(".file-name:has-text('.pdf')")
-        page.once("dialog",lambda d:d.accept())
         page.click(".file-actions .doc-delete")
+        page.click("#workAccept")
+        page.wait_for_selector(".file-card",state="detached")
+        page.click('.undo-filter .toast-btn')
+        page.wait_for_selector('.file-card')
+        page.click(".file-actions .doc-delete")
+        page.click("#workAccept")
         page.wait_for_selector(".file-card",state="detached")
         database.init_db()
         page.select_option("#docSection","trash")

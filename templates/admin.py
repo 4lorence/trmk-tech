@@ -279,7 +279,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css?v=7"><script defer src="/static/js/admin.js?v=6"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css?v=7"><script defer src="/static/js/admin.js?v=8"></script></head>
 <body class="admin3" data-more="__MORE__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
@@ -476,7 +476,7 @@ async function savePerms(uid) {
   finally{checks.forEach(c=>c.disabled=false);togglePerm(uid);}
 }
 async function deleteUser(uid, name) {
-  if (!confirm(`Удалить пользователя "${name}"?`)) return;
+  if (!await workUI.ask(`Удалить пользователя "${name}"?`, "Удалить", true)) return;
   try { const r = await fetch(`/api/admin/users/${uid}`, {method: 'DELETE'}); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast('Удалено', 'success'); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
 }
 let pwdUserId = null;

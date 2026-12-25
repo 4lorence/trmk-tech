@@ -386,7 +386,7 @@
           edit.onclick = () => open(p);
           const del = node('button','Удалить','btn farm-delete');
           del.onclick = async () => {
-            if (!confirm('Удалить принтер «'+p.name+'»?')) return;
+            if (!await workUI.ask('Удалить принтер «'+p.name+'»?', 'Удалить',true)) return;
             del.disabled = true;
             try { await api('/'+p.id,{method:'DELETE'}); await load(); }
             catch(e) { $('printerError').textContent=e.message; }

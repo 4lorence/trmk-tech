@@ -6,6 +6,9 @@ document.addEventListener('DOMContentLoaded', () => {
   const remove = permissions.delete === 'true';
   const section = el('docSection'), search = el('docSearch'), type = el('fileType');
   const content = el('mainContent'), status = el('saveState');
+  let savedDocs=workUI.read();
+  const docFields=['docSearch','fileType','searchColumn'];
+  workUI.remember(()=>schema?{key,...workUI.values(docFields)}:null,content);
   const pref = 'documents.' + permissions.account;
   let key, schema, entries = [], revision = 0, busy = false;
   const quick = ['favorites','recent','trash'];
@@ -117,6 +120,11 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (table) showTable(data);
       else showFiles(data);
       content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="empty-state"></div>');
+      if(savedDocs?.key===key){
+        workUI.apply(docFields,savedDocs);
+        workUI.restore(savedDocs.pos,content);
+      }
+      savedDocs=null;
       applyFilter();
     } catch {
       if (token !== revision) return;
@@ -273,7 +281,7 @@ document.addEventListener('DOMContentLoaded', () => {
     input.focus();
   };
   async function deleteEntry(entry, path, question) {
-    if (!confirm(question)) return;
+    if (!await workUI.ask(question,'Удалить',true)) return;
     if (!await action(() => api(path + '/' + entry.row.id, 'DELETE'))) return;
     el('docInfo').hidden = true;
     selected.delete(entry.row.id);
@@ -282,7 +290,14 @@ document.addEventListener('DOMContentLoaded', () => {
     applyFilter(false);
     if (path === 'files') folders();
     else { undo.length = 0; el('undoCell').disabled = true; activeCell = null; }
-    toast(path === 'files' ? 'Перемещено в корзину' : 'Удалено', 'success');
+    if(path==='files'){
+      toast('Файл в корзине', 'success',async()=>{
+        if(await action(()=>state(entry.row,'restore'))){
+          toast('Файл восстановлен','success');
+          if(key===entry.row.section||quick.includes(key))await load(key,true);
+        }
+      });
+    }else toast('Строка удалена','success');
   }
 
   function fileView() {
@@ -355,7 +370,7 @@ document.addEventListener('DOMContentLoaded', () => {
       }
     });
     const count = files.length - failed.length;
-    if (failed.length) toast('Не загружено: ' + esc(failed.join(', ')), 'error');
+    if (failed.length) toast('Не загружено: ' + failed.join(', '), 'error');
     else toast('Загружено файлов: ' + count, 'success');
     await load(target);
   }
@@ -407,7 +422,7 @@ document.addEventListener('DOMContentLoaded', () => {
       return;
     }
     const deleted = schema.cols.filter(c => !cols.some(v => v.originalName === c.name));
-    if (deleted.length && !confirm('Удалить столбцы со всеми их данными?\n' + deleted.map(c => c.name).join(', '))) return;
+    if (deleted.length && !await workUI.ask('Удалить столбцы со всеми их данными?\n' + deleted.map(c => c.name).join(', '),'Удалить',true)) return;
     if (await action(() => api(key + '/schema', 'POST', {schema:cols, previous:schema.cols}))) {
       el('cancelSchema').click();
       remember(widthsKey(), {});
@@ -647,7 +662,7 @@ document.addEventListener('DOMContentLoaded', () => {
     result.push(line);
     return result;
   }
-  function paste(event) {
+  async function paste(event) {
     const text = event.clipboardData.getData('text/plain');
     if (!edit || !/[\n\t]/.test(text)) return;
     event.preventDefault();
@@ -661,8 +676,8 @@ document.addEventListener('DOMContentLoaded', () => {
       return {id:row?.id, previous:row?.data, data:{...row?.data,...values}};
     });
     const extra = changes.filter(c => !c.id).length;
-    if (confirm('Вставить диапазон? Строк: ' + matrix.length + '. Будет добавлено: ' + extra +
-        (extra && !remove ? '. При отмене новые строки останутся пустыми.' : ''))) applyRange(changes);
+    if (await workUI.ask('Вставить диапазон? Строк: ' + matrix.length + '. Будет добавлено: ' + extra +
+        (extra && !remove ? '. При отмене новые строки останутся пустыми.' : ''),'Вставить')) applyRange(changes);
   }
 
   el('excel').onclick = () => exportSheet('xlsx');
@@ -680,7 +695,7 @@ document.addEventListener('DOMContentLoaded', () => {
       a.click();
       setTimeout(() => URL.revokeObjectURL(a.href),30000);
     } catch {
-      if (format === 'pdf' && name === key && confirm('Экспорт недоступен. Открыть печать для сохранения в PDF?')) el('printDocs').click();
+      if (format === 'pdf' && name === key && await workUI.ask('Экспорт недоступен. Открыть печать для сохранения в PDF?','Открыть печать')) el('printDocs').click();
       else toast('Не удалось выгрузить таблицу','error');
     }
   };
@@ -872,7 +887,7 @@ document.addEventListener('DOMContentLoaded', () => {
           revert.className = 'btn btn-ghost';
           revert.textContent = 'Сделать текущей';
           revert.onclick = async () => {
-            if (confirm('Вернуть эту версию? Текущая останется в истории.') &&
+            if (await workUI.ask('Вернуть эту версию? Текущая останется в истории.','Вернуть') &&
                 await action(() => state(file,'revert',{version:v.id}))) await load(key,true);
           };
           item.append(revert);
@@ -961,5 +976,5 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     await render(0);
   }
-  load(location.hash.slice(1));
+  load(location.hash.slice(1)||savedDocs.key||section.value);
 });

@@ -23,7 +23,7 @@ def _move_detail(label, value, style="color:var(--text-secondary)"):
 
 def _delete_move(m, can_delete, path):
     return (
-        f'<form action="{path}/delete/{m["id"]}" method="post" onsubmit="return confirm(\'Удалить запись?\');">'
+        f'<form action="{path}/delete/{m["id"]}" method="post" onsubmit="event.preventDefault();workUI.ask(&quot;Удалить запись?&quot;,&quot;Удалить&quot;,true).then(ok=>ok&amp;&amp;this.submit())">'
         f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
         if can_delete and not m["archived"] and not m["adjustment"] else ""
     )
@@ -215,7 +215,7 @@ def render_tech_warehouse_page(
       <form action="{path}/import" method="post" enctype="multipart/form-data" class="inline-form">
         <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
         <label class="check-label">
-          <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked)this.checked=confirm(&quot;Архивировать все текущие позиции при импорте?&quot;)">
+          <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked){{this.checked=false;workUI.ask(&quot;Архивировать все текущие позиции при импорте?&quot;,&quot;Архивировать&quot;,true).then(ok=>this.checked=ok)}}">
           Очистить старые данные перед загрузкой
         </label>
         <button type="submit" class="btn btn-primary">Загрузить в базу</button>
@@ -425,7 +425,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
 <link rel="stylesheet" href="/static/stock.css?v=24">
-<script src="/static/js/stock.js?v=28" defer></script>
+<script src="/static/js/stock.js?v=37" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
 {inventory_ui}

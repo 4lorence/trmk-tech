@@ -9,17 +9,42 @@ function fmtNum(n){
 }
 
 // Всплывающие уведомления (Toast)
-function toast(msg, type='info', undoId=null) {
-  const c = document.getElementById('toasts'); 
-  if (!c) return;
-  const t = document.createElement('div');
-  t.className = 'toast ' + type;
-  let undoBtn = ''; 
-  if (undoId) undoBtn = `<button class="toast-btn" onclick="undoDelete(${undoId}, this)">Вернуть</button>`;
-  t.innerHTML = `<span>${msg}</span>${undoBtn}<button class="toast-close" onclick="this.parentElement.remove()">✕</button><div class="toast-progress"></div>`;
-  c.appendChild(t); 
-  requestAnimationFrame(() => t.classList.add('show'));
-  if (!undoId) setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200);
+function toast(msg, type='info', undo=null) {
+  let c=document.getElementById('toasts');
+  if(!c){
+    c=document.createElement('div');
+    c.className=c.id='toasts';
+    document.body.append(c);
+  }
+  const t=document.createElement('div'), label=document.createElement('span');
+  t.className='toast '+type;
+  t.setAttribute('role',type==='error'?'alert':'status');
+  label.textContent=msg;
+  t.append(label);
+  const temporary=typeof undo==='function';
+  const button=(name,cls,click)=>{
+    const b=document.createElement('button');
+    b.type='button'; b.className=cls; b.textContent=name; b.onclick=click;
+    t.append(b);
+    return b;
+  };
+  if(undo)c.querySelector('.undo-filter')?.remove();
+  if(temporary){
+    t.classList.add('undo-filter');
+    button('Вернуть','toast-btn',()=>{t.remove();undo();});
+  }else if(undo)button('Вернуть','toast-btn',e=>undoDelete(undo,e.currentTarget));
+  button('×','toast-close',()=>t.remove()).setAttribute('aria-label','Закрыть уведомление');
+  c.append(t);
+  requestAnimationFrame(()=>t.classList.add('show'));
+  if(!undo||temporary){
+    let timer;
+    function schedule(){
+      clearTimeout(timer);
+      timer=setTimeout(()=>{if(!t.matches(':hover,:focus-within'))t.remove();},temporary||type==='error'?8000:3800);
+    }
+    t.onmouseleave=t.onfocusout=schedule;
+    schedule();
+  }
 }
 
 // Переключение темы
@@ -328,6 +353,7 @@ document.addEventListener('DOMContentLoaded', () => {
   tools.querySelector('.search').after(button);
   tools.classList.add('foldable');
   tools.addEventListener('change', refresh);
+  document.addEventListener('filters-restored',refresh);
   // Сброс и категории АКБ меняют значения программно.
   tools.closest('.wrap').addEventListener('click', refresh);
   window.addEventListener('pageshow', refresh);

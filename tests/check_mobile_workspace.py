@@ -54,6 +54,10 @@ def run():
 
         for width, height in [(820, 390), (390, 844), (320, 568)]:
             page.set_viewport_size(dict(width=width, height=height))
+            visit('/printers')
+            assert page.eval_on_selector_all('.wrap>.farm-view-switch button','els=>els.every(e=>e.scrollWidth<=e.clientWidth+1)')
+            visit('/admin?tab=analytics')
+            assert page.is_visible('.admin-jump')==(width<=760)
             for path in ['/', '/admin', '/documents', '/search', '/tasks', '/info', '/registry',
                          '/models', '/uchet/warehouse', '/uchet/tech-warehouse', '/uchet/akb']:
                 visit(path)

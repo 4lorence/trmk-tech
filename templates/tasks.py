@@ -178,8 +178,7 @@ function switchTab(tab) {
   document.getElementById('tab-tasks').classList.toggle('active', tab === 'tasks');
   document.getElementById('tab-stats').classList.toggle('active', tab === 'stats');
   
-  if (tab === 'tasks') loadTasks();
-  else loadStats();
+  return tab==='tasks'?loadTasks():loadStats();
 }
 
 async function loadTasks() {
@@ -354,7 +353,7 @@ async function saveNote(id, note) {
 }
 
 async function deleteTask(id) {
-  if (!confirm('Удалить задачу?')) return;
+  if (!await workUI.ask('Удалить задачу?','Удалить',true)) return;
   try {
     const r = await fetch(`/api/tasks/${id}`, {method: 'DELETE'});
     if (!r.ok) throw new Error();
@@ -402,8 +401,11 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && document.getElementById('taskModal').classList.contains('show')) closeTaskModal();
 });
 
-document.addEventListener('DOMContentLoaded', () => {
-  loadTasks();
+document.addEventListener('DOMContentLoaded', async () => {
+  const saved=workUI.read();
+  workUI.remember(()=>({stats:document.getElementById('tab-stats').classList.contains('active')}));
+  await switchTab(CAN_ASSIGN&&saved.stats?'stats':'tasks');
+  workUI.restore(saved.pos);
 });
 </script>
 </body></html>"""

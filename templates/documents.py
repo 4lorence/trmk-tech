@@ -65,7 +65,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/documents.css?v=19">
-<script src="/static/js/documents.js?v=19" defer></script>
+<script src="/static/js/documents.js?v=37" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
 <div class="toasts" id="toasts"></div>

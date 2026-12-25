@@ -273,9 +273,10 @@ INSTALL_SCRIPT = """
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
-<link rel="stylesheet" href="/static/workspace.css?v=28">
+<link rel="stylesheet" href="/static/workspace.css?v=37">
 <link rel="stylesheet" href="/static/mobile.css?v=28">
-<script src="/static/js/app.js?v=21" defer></script>
+<script src="/static/js/workspace.js?v=37"></script>
+<script src="/static/js/app.js?v=37" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>
@@ -363,7 +364,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
 
     draw = f"""
     <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
-    <aside class="drawer" id="drawer" data-area="{active_page}" aria-label="Навигация">
+    <aside class="drawer" id="drawer" data-account="{int((current_user or {}).get('id') or 0)}" data-area="{active_page}" aria-label="Навигация">
       <div class="drawer-head">
         {MARK}
         <div class="drawer-title">TRMK<span>TECH</span></div>
