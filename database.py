@@ -400,6 +400,8 @@ def init_db() -> None:
             enabled INTEGER NOT NULL DEFAULT 1 CHECK(enabled IN (0,1)),
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
+        if not any(r[1] == "access_cipher" for r in c.execute("PRAGMA table_info(farm_printers)")):
+            c.execute("ALTER TABLE farm_printers ADD COLUMN access_cipher TEXT NOT NULL DEFAULT ''")
         conn.commit()
 
 

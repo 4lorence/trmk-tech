@@ -16,6 +16,7 @@ class PrinterInput(BaseModel):
     host: str
     serial: str
     enabled: bool = True
+    access_code: str = ""
 
 
 def values(data):
@@ -31,6 +32,19 @@ def values(data):
     return name, model, str(addr), serial, int(data.enabled)
 
 
+def encrypted_code(data):
+    code = data.access_code.strip()
+    if not code:
+        return ""
+    if not re.fullmatch(r"[A-Za-z0-9]{8}", code):
+        raise HTTPException(422, "Access Code должен содержать 8 букв или цифр")
+    from printer_secrets import encrypt
+    try:
+        return encrypt(code)
+    except (ImportError, OSError, ValueError):
+        raise HTTPException(503, "Хранилище кодов доступа недоступно")
+
+
 def manage(request, db):
     require_perm(request, db, "menu.printers")
     require_perm(request, db, "printers.manage")
@@ -39,7 +53,7 @@ def manage(request, db):
 @router.get("")
 def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
-    return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
+    return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at,access_cipher != '' AS has_access_code FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
 
 
 @router.post("/discover")
@@ -59,7 +73,7 @@ def discover(request: Request, db: sqlite3.Connection = Depends(get_db)):
 def add_printer(data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
     manage(request, db)
     try:
-        cur = db.execute("INSERT INTO farm_printers(name,model,host,serial,enabled) VALUES(?,?,?,?,?)", values(data))
+        cur = db.execute("INSERT INTO farm_printers(name,model,host,serial,enabled,access_cipher) VALUES(?,?,?,?,?,?)", (*values(data), encrypted_code(data)))
         record_change(db, request, "printers", "Добавление принтера", "create")
         db.commit()
     except sqlite3.IntegrityError:
@@ -75,6 +89,8 @@ def edit_printer(printer_id: int, data: PrinterInput, request: Request, db: sqli
         cur = db.execute("UPDATE farm_printers SET name=?,model=?,host=?,serial=?,enabled=? WHERE id=?", (*values(data), printer_id))
         if not cur.rowcount:
             raise HTTPException(404, "Принтер не найден")
+        if data.access_code.strip():
+            db.execute("UPDATE farm_printers SET access_cipher=? WHERE id=?", (encrypted_code(data), printer_id))
         record_change(db, request, "printers", "Изменение принтера")
         db.commit()
     except sqlite3.IntegrityError:

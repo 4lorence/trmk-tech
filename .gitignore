@@ -18,3 +18,5 @@ logs/
 static/uploads/
 model_files/
 backups/
+
+.printer_secret

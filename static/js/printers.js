@@ -17,6 +17,7 @@
     $('editorError').textContent = '';
     if (p) for (const k of ['name','model','host','serial']) form.elements[k].value = p[k];
     form.elements.enabled.checked = p ? !!p.enabled : true;
+    $('accessHint').textContent = p && p.has_access_code ? 'Код сохранён. Оставьте поле пустым, чтобы не менять его.' : 'Код можно указать позже.';
     editor.showModal();
   }
   function node(tag, value, cls) {
