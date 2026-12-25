@@ -56,6 +56,25 @@ def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
     return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at,access_cipher != '' AS has_access_code FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
 
 
+@router.get("/status")
+def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "menu.printers")
+    from printer_service import snapshot
+    import time
+    result = {}
+    for row in db.execute("SELECT id,enabled,access_cipher != '' AS configured FROM farm_printers"):
+        state = snapshot(row["id"])
+        status = state.get("status", "connecting")
+        if not row["enabled"]:
+            status = "disabled"
+        elif not row["configured"]:
+            status = "not_configured"
+        elif status == "connected" and (not state.get("last_seen") or time.time() - state["last_seen"] > 90):
+            status = "waiting"
+        result[row["id"]] = {**state, "status": status}
+    return result
+
+
 @router.post("/discover")
 def discover(request: Request, db: sqlite3.Connection = Depends(get_db)):
     manage(request, db)

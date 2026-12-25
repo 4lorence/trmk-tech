@@ -17,12 +17,12 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=3"></script>
+<script defer src="/static/js/printers.js?v=4"></script>
 </head><body class="models" data-manage="__MANAGE__">
 __MENU__
 <main class="wrap">
 <header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button><button class="btn" id="discoverPrinters" hidden>Найти принтеры</button></header>
-<section id="gallery" aria-label="Принтеры">
+<link rel="stylesheet" href="/static/printers.css?v=1"><section id="farmSummary" class="farm-summary" aria-label="Статистика фермы"></section><section id="gallery" aria-label="Принтеры">
 <div class="empty-models">Загрузка…</div>
 </section>
 <p id="printerError" role="alert"></p><section id="discoveryResults" aria-live="polite"></section>

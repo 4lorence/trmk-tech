@@ -3,6 +3,7 @@
   const manage = document.body.dataset.manage === '1';
   const form = $('printerForm'), editor = $('printerEditor');
   let current = null;
+  let cards = new Map(), polling = false;
   async function api(path = '', options = {}) {
     const response = await fetch('/api/printers' + path, options);
     if (!response.ok) {
@@ -32,11 +33,16 @@
       $('printerError').textContent = '';
       const gallery = $('gallery');
       gallery.replaceChildren();
+      cards = new Map();
       if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
       for (const p of items) {
         const card = node('article','','model-card');
         const body = node('div','','caption');
         body.append(node('strong',p.name),node('p',p.model+' · '+p.host),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
+        const telemetry = node('div','','farm-telemetry');
+        body.lastChild.remove();
+        body.append(telemetry);
+        cards.set(String(p.id), telemetry);
         if (manage) {
           const actions = node('div','','actions');
           const edit = node('button','Изменить','btn');
@@ -53,6 +59,7 @@
         }
         card.append(body); gallery.append(card);
       }
+      await refresh();
     } catch(e) { $('printerError').textContent=e.message; }
   }
   const discover = $('discoverPrinters');
@@ -94,5 +101,59 @@
     } catch(e) { $('editorError').textContent=e.message; }
     finally { submit.disabled=false; }
   };
+  const states = {disabled:'Мониторинг отключён',not_configured:'Нет Access Code',connecting:'Подключение',connected:'В сети',waiting:'Ожидание телеметрии',offline:'Не в сети',connection_error:'Ошибка подключения',configuration_error:'Ошибка настройки'};
+  const jobs = {RUNNING:'Печатает',PAUSE:'Пауза',FINISH:'Завершено',FAILED:'Ошибка печати',IDLE:'Ожидание',PREPARE:'Подготовка',SLICING:'Подготовка'};
+  function number(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+  function drawStatus(el,s) {
+    el.replaceChildren();
+    const live = s.status === 'connected';
+    const label = live ? (jobs[s.gcode_state] || 'В сети') : (states[s.status] || 'Нет данных');
+    const badge = node('strong',label,'farm-status');
+    badge.dataset.status = live && s.gcode_state === 'RUNNING' ? 'printing' : s.status;
+    el.append(badge);
+    if (live) {
+      if (s.subtask_name) el.append(node('p',String(s.subtask_name).slice(0,200)));
+      const percent = number(s.mc_percent);
+      if (percent !== null) {
+        const progress = document.createElement('progress');
+        progress.max=100; progress.value=Math.max(0,Math.min(100,percent));
+        progress.setAttribute('aria-label','Прогресс печати');
+        el.append(node('small',progress.value+'%'),progress);
+      }
+      const remaining=number(s.mc_remaining_time);
+      if (remaining !== null && remaining >= 0) el.append(node('p','Осталось: '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин'));
+      const temps=node('div','','farm-temps');
+      for (const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол'],['chamber_temper','Камера']]) {
+        const v=number(s[key]);
+        temps.append(node('span',label+': '+(v===null?'—':Math.round(v)+' °C')));
+      }
+      el.append(temps);
+      if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num));
+      if (s.print_error && s.print_error !== '0') el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
+    }
+    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU')));
+  }
+  async function refresh() {
+    if (polling) return;
+    polling=true;
+    try {
+      const data=await api('/status');
+      let online=0,printing=0,offline=0;
+      for (const [id,el] of cards) {
+        const s=data[id]||{};
+        drawStatus(el,s);
+        if (s.status==='connected') {online++;if(s.gcode_state==='RUNNING')printing++;}
+        if (['offline','connection_error','configuration_error','waiting'].includes(s.status)) offline++;
+      }
+      $('farmSummary').replaceChildren(...[['Всего',cards.size],['В сети',online],['Печатают',printing],['Нет связи / данных',offline]].map(([label,n])=> {
+        const el=node('div','','farm-stat');el.append(node('small',label),node('strong',n));return el;
+      }));
+    } catch(e) {
+      $('farmSummary').textContent='Не удалось обновить телеметрию';
+      for(const el of cards.values()) drawStatus(el,{status:'unknown'});
+    } finally {polling=false;}
+  }
   load();
+  setInterval(()=>{if(!document.hidden) refresh();},5000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
 })();
