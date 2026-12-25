@@ -68,7 +68,7 @@ MATCH = " OR ".join(
 )
 
 
-def stock_rows(db, category="all", q="", store=TECH, *, balances_only=False):
+def stock_rows(db, category="all", q="", store=TECH, *, balances_only=False, with_cards=False):
     prepare_search(db)
     having = (
         f""" HAVING MAX({MATCH}) OR EXISTS (
@@ -87,16 +87,22 @@ def stock_rows(db, category="all", q="", store=TECH, *, balances_only=False):
             MAX(id) AS ref, COUNT(*) AS moves,
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE 0 END),2) AS total_in,
             ROUND(SUM(CASE WHEN operation='out' THEN qty ELSE 0 END),2) AS total_out,"""
-    rows = db.execute(
-        f"""
+    sql = f"""
         SELECT name, unit, category, {totals}
             ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2) AS balance
         FROM {store.moves} WHERE archived=0 AND (?='all' OR category=?)
         GROUP BY name, category, unit
         {having}
-    """,
-        (category, category, *([q.strip()] * 6 if having else [])),
-    )
+    """
+    if with_cards:
+        # Только для таблицы склада. Сортируем один раз после фильтра по уровню.
+        sql = f"""
+            SELECT s.*, COALESCE(c.minimum, 0) AS minimum, COALESCE(c.location, '') AS location
+            FROM ({sql}) s LEFT JOIN {store.cards} c USING(name, category, unit)
+        """
+    rows = db.execute(sql, (category, category, *([q.strip()] * 6 if having else [])))
+    if with_cards:
+        return list(map(dict, rows))
     return sorted(map(dict, rows), key=lambda r: sort_key(r["name"]))
 
 

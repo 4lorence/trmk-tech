@@ -162,9 +162,14 @@ body.drawer-open .drawer-overlay { opacity: 1; pointer-events: auto; }
 
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border-radius: var(--radius-full); font-size: 11px; font-weight: 600; border: 1px solid transparent; letter-spacing: 0.02em; }
 .chip-low { background: var(--surface-1); color: var(--text-secondary); border-color: var(--border-color); }
-.chip-med { background: rgba(99,102,241,0.1); color: #a5b4fc; border-color: rgba(99,102,241,0.2); }
-.chip-high { background: rgba(245,158,11,0.1); color: #fbbf24; border-color: rgba(245,158,11,0.2); }
-.chip-crit { background: rgba(239,68,68,0.1); color: #f87171; border-color: rgba(239,68,68,0.2); }
+.chip-med { --tone: var(--accent); }
+.chip-high { --tone: var(--warning); }
+.chip-crit { --tone: var(--danger); }
+.chip-med, .chip-high, .chip-crit {
+  color: var(--tone);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  border-color: color-mix(in srgb, currentColor 24%, transparent);
+}
 
 input[type="checkbox"] { appearance: none; width: 18px; height: 18px; border: 1.5px solid var(--text-muted); border-radius: 4px; cursor: pointer; position: relative; transition: var(--transition); background: var(--surface-0); flex-shrink: 0; margin: 0; }
 input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
@@ -273,7 +278,7 @@ INSTALL_SCRIPT = """
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
-<link rel="stylesheet" href="/static/workspace.css?v=37">
+<link rel="stylesheet" href="/static/workspace.css?v=38">
 <link rel="stylesheet" href="/static/mobile.css?v=28">
 <script src="/static/js/workspace.js?v=37"></script>
 <script src="/static/js/app.js?v=37" defer></script>

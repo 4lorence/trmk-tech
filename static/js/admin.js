@@ -281,23 +281,33 @@
     panel('Сервер · '+(d.warnings.length?'требует внимания':'работает'),grid,button('Обновить показатели',()=>location.reload()));
   }
   async function analytics(){
+    const zone=document.body.dataset.reportZone;
+    const timeZone=zone==='МСК'?'Etc/GMT-3':zone;
+    const zoneLabel=zone==='Europe/Moscow'?'МСК':zone;
+    const dateFormat=new Intl.DateTimeFormat('ru-RU',{timeZone,dateStyle:'short',timeStyle:'short'});
+    const dayFormat=new Intl.DateTimeFormat('sv-SE',{timeZone,year:'numeric',month:'2-digit',day:'2-digit'});
+    const preferenceKey='warehouseAnalytics.'+document.body.dataset.adminId;
     const period=el('select','input');
+    period.setAttribute('aria-label','Период');
     for(const [v,t] of [[1,'24 часа'],[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[365,'Год'],[0,'Всё время']])period.add(new Option(t,v));
     period.add(new Option('Произвольный период','custom'));
-    let prefs={};try{prefs=JSON.parse(localStorage.getItem('warehouseAnalytics')||'{}')||{};}catch(e){}
+    let prefs={};try{prefs=JSON.parse(localStorage.getItem(preferenceKey)||'{}')||{};}catch(e){}
     period.value=prefs.period||'30';if(!period.value)period.value='30';
-    const from=el('input','input'),to=el('input','input');from.type=to.type='date';from.value=prefs.from||new Date(Date.now()-29*86400000).toISOString().slice(0,10);to.value=prefs.to||new Date().toISOString().slice(0,10);
+    const from=el('input','input'),to=el('input','input');from.type=to.type='date';from.value=prefs.from||dayFormat.format(Date.now()-29*86400000);to.value=prefs.to||dayFormat.format(Date.now());
+    from.setAttribute('aria-label','С даты');
+    to.setAttribute('aria-label','По дату включительно');
     const dates=line(from,to);dates.hidden=period.value!=='custom';
     const query=()=>period.value==='custom'?'days=0&start_date='+encodeURIComponent(from.value)+'&end_date='+encodeURIComponent(to.value):'days='+period.value;
     const recipient=el('select','input');recipient.add(new Option('Все получатели',''));if(prefs.recipient){recipient.add(new Option(prefs.recipient,prefs.recipient));recipient.value=prefs.recipient;}
     let sortKey=prefs.sortKey||'issues', descending=prefs.descending!==false, cache=null;
-    const dateText=v=>v?new Date(v.replace(' ','T')+'Z').toLocaleString('ru-RU'):'—';
+    recipient.setAttribute('aria-label','Получатель');
+    const dateText=v=>v?dateFormat.format(new Date(v.replace(' ','T')+'Z')):'—';
     const output=el('div','aPanel analytics-compact');
     let view=['overview','people','items','history'].includes(prefs.view)?prefs.view:'overview',historyPage=1;
     const metric=el('select','input');metric.add(new Option('По операциям',''));if(prefs.metric){metric.add(new Option(prefs.metric,prefs.metric));metric.value=prefs.metric;}
     const nav=line(...[['overview','Обзор'],['people','Получатели'],['items','Имущество'],['history','История']].map(([key,title])=>button(title,()=>{view=key;historyPage=1;return load();})));
     nav.classList.add('analytics-nav');
-    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. График по UTC, время выдачи местное.'),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),dates,nav,output);
+    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. Время · '+zoneLabel),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),dates,nav,output);
     const fmt=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
     const quantities=rows=>rows.map(x=>fmt(x.quantity)+' '+(x.unit||'')).join(' · ')||'—';
     function table(headers,rows,keys=null){
@@ -309,23 +319,63 @@
       const box=el('div','aPanel'),max=Math.max(1,...rows.map(value));
       for(const r of rows){const track=el('div','analytics-track'),fill=el('div','analytics-fill');fill.style.width=(100*value(r)/max)+'%';track.append(fill);const row=el('div','analytics-bar');const link=button(label(r),()=>openPerson(r.recipient));link.classList.add('analytics-link');track.title=label(r)+' · '+fmt(value(r));row.append(link,track,el('b','',fmt(value(r))));box.append(row);}return box;
     }
+    function itemBrowser(host,filters){
+      const search=el('input','input'),limit=el('select','input'),results=el('div');
+      search.type='search';
+      search.placeholder='Поиск имущества';
+      search.setAttribute('aria-label','Поиск имущества');
+      limit.setAttribute('aria-label','Позиций на странице');
+      results.setAttribute('aria-live','polite');
+      for(const size of [20,50,100])limit.add(new Option(String(size),size));
+      host.append(el('h2','','Имущество'),line(search,limit),results);
+      let timer,generation=0;
+      async function renderItems(page=1){
+        const token=++generation;
+        results.replaceChildren(hint('Загрузка…'));
+        try{
+          const params=new URLSearchParams({page,size:limit.value,q:search.value});
+          const data=await api('warehouse-items?'+filters+'&'+params);
+          if(token!==generation||!host.isConnected)return;
+          if(!data.total)return results.replaceChildren(hint('Нет совпадений'));
+          const first=(page-1)*Number(limit.value);
+          const controls=line(hint('Показано '+(first+1)+'–'+(first+data.items.length)+' из '+data.total));
+          if(page>1)controls.append(button('Назад',()=>renderItems(page-1)));
+          if(data.more)controls.append(button('Далее',()=>renderItems(page+1)));
+          results.replaceChildren(controls,table(['Наименование','Категория','Количество','Выдач'],
+            data.items.map(r=>[r.name,r.category,quantities([r]),fmt(r.issues)])));
+        }catch(e){if(token===generation)results.replaceChildren(hint(e.message));}
+      }
+      search.oninput=()=>{
+        ++generation;
+        results.replaceChildren(hint('Поиск…'));
+        clearTimeout(timer);
+        timer=setTimeout(()=>{if(results.isConnected)renderItems();},250);
+      };
+      limit.onchange=()=>{clearTimeout(timer);renderItems();};
+      renderItems();
+    }
     let seq=0;
     async function load(){
       const token=++seq,who=recipient.value;
       output.replaceChildren(hint('Загрузка…'));
       try{
         dates.hidden=period.value!=='custom';if(period.value==='custom'&&(!from.value||!to.value||from.value>to.value))throw Error('Выберите корректный диапазон дат');
-        const base='warehouse-analytics?'+query();
-        try{localStorage.setItem('warehouseAnalytics',JSON.stringify({period:period.value,from:from.value,to:to.value,recipient:who,view,metric:metric.value,sortKey,descending}));}catch(e){}
-        const key=base+'|'+who;
-        let all,d;if(cache&&cache.key===key){({all,d}=cache);}else{all=await api(base);d=who?await api(base+'&recipient='+encodeURIComponent(who)):all;if(token!==seq)return;cache={key,all,d};}
-        if(token!==seq)return;
+        const filters=query()+'&recipient='+encodeURIComponent(who);
+        try{localStorage.setItem(preferenceKey,JSON.stringify({period:period.value,from:from.value,to:to.value,recipient:who,view,metric:metric.value,sortKey,descending}));}catch(e){}
+        let d;
+        if(cache?.key===filters&&Date.now()-cache.time<30000)d=cache.data;
+        else{
+          d=await api('warehouse-analytics?'+filters+'&include_items=false');
+          if(token!==seq)return;
+          cache={key:filters,data:d,time:Date.now()};
+        }
         recipient.replaceChildren(new Option('Все получатели',''));
-        const names=new Set(all.recipients.map(r=>r.recipient));if(who)names.add(who);
+        const names=new Set(d.names);
+        if(who)names.add(who);
         [...names].sort((a,b)=>a.localeCompare(b,'ru')).forEach(n=>recipient.add(new Option(n,n)));recipient.value=who;
         const selectedUnit=metric.value;
         metric.replaceChildren(new Option('По операциям',''));
-        all.units.forEach(r=>metric.add(new Option('Количество · '+r.unit,r.unit)));
+        d.units.forEach(r=>metric.add(new Option('Количество · '+r.unit,r.unit)));
         if([...metric.options].some(o=>o.value===selectedUnit))metric.value=selectedUnit;
         [...nav.querySelectorAll('button')].forEach((b,i)=>{const active=['overview','people','items','history'][i]===view;b.classList.toggle('analytics-active',active);b.setAttribute('aria-pressed',String(active));});
         output.replaceChildren();
@@ -335,23 +385,49 @@
         }
         output.append(el('h2','',who?'Получатель: '+who:'Сводная статистика'),grid);
         if(d.summary.ungrouped)output.append(hint('Старые строки без номера корзины: '+d.summary.ungrouped));
-        if(!d.summary.lines)output.append(hint('За выбранный период выдач нет.'));
-        if(!who && ['overview','people'].includes(view)){
+        if(!d.summary.lines){
+          output.append(hint('За выбранный период выдач нет.'));
+          return;
+        }
+        if(view==='people'||(view==='overview'&&!who)){
           const list=[...d.recipients];
-          const value=r=>metric.value?Number(d.recipient_units.find(x=>x.recipient===r.recipient&&x.unit===metric.value)?.quantity||0):r.issues;
+          const byPerson=new Map();
+          for(const row of d.recipient_units){
+            if(!byPerson.has(row.recipient))byPerson.set(row.recipient,new Map());
+            byPerson.get(row.recipient).set(row.unit,row);
+          }
+          const unit=metric.value;
+          const qty=r=>byPerson.get(r.recipient)?.get(unit)?.quantity||0;
+          const value=unit?qty:r=>r.issues;
           const ranked=[...list].sort((a,b)=>value(b)-value(a));
-          const switches=el('div','analytics-switches');for(const opt of metric.options){const btn=button(opt.text,()=>{metric.value=opt.value;return load();});btn.classList.toggle('analytics-active',opt.value===metric.value);switches.append(btn);}
-          const comparison=el('section','analytics-comparison');comparison.append(el('h2','',view==='overview'?'Сравнение получателей · топ-5':'Сравнение получателей'),switches,bars(view==='overview'?ranked.slice(0,5):ranked,r=>r.recipient,value));output.append(comparison);
-          const qty=r=>Number(d.recipient_units.find(x=>x.recipient===r.recipient&&x.unit===(metric.value||d.units[0]?.unit))?.quantity||0);
-          list.sort((a,b)=>(descending?-1:1)*(sortKey==='name'?a.recipient.localeCompare(b.recipient,'ru'):sortKey==='quantity'?qty(a)-qty(b):sortKey==='last_issue'?(a.last_issue||'').localeCompare(b.last_issue||''):a[sortKey]-b[sortKey]));
-          if(view==='people')output.append(table(['Получатель','Выдач','Строк','Количество','Последняя выдача'],list.map(r=>[Object.assign(button(r.recipient,()=>openPerson(r.recipient)),{className:'analytics-link'}),fmt(r.issues),fmt(r.lines),quantities(d.recipient_units.filter(x=>x.recipient===r.recipient)),dateText(r.last_issue)]),['name','issues','lines','quantity','last_issue']));
+          const switches=el('div','analytics-switches');
+          for(const opt of metric.options){
+            const btn=button(opt.text,()=>{metric.value=opt.value;return load();});
+            btn.classList.toggle('analytics-active',opt.value===unit);
+            btn.setAttribute('aria-pressed',String(opt.value===unit));
+            switches.append(btn);
+          }
+          const comparison=el('section','analytics-comparison');
+          comparison.append(el('h2','',who?'Получатель':view==='overview'?'Сравнение получателей · топ-5':'Сравнение получателей'),switches,
+            bars(view==='overview'?ranked.slice(0,5):ranked,r=>r.recipient,value));
+          output.append(comparison);
+          if(view==='people'){
+            if(!unit&&sortKey==='quantity'){sortKey='issues';descending=true;}
+            list.sort((a,b)=>(descending?-1:1)*(sortKey==='name'?a.recipient.localeCompare(b.recipient,'ru'):
+              sortKey==='quantity'?qty(a)-qty(b):sortKey==='last_issue'?(a.last_issue||'').localeCompare(b.last_issue||''):
+              a[sortKey]-b[sortKey]));
+            if(!unit)output.append(hint('Для сортировки по количеству выберите единицу измерения выше.'));
+            output.append(table(['Получатель','Выдач','Строк',unit?'Количество · '+unit:'Количество','Последняя выдача'],
+              list.map(r=>[Object.assign(button(r.recipient,()=>openPerson(r.recipient)),{className:'analytics-link'}),
+                fmt(r.issues),fmt(r.lines),unit?fmt(qty(r)):quantities([...byPerson.get(r.recipient).values()]),dateText(r.last_issue)]),
+              ['name','issues','lines',unit?'quantity':null,'last_issue']));
+          }
         }
         if(view==='overview'){
           const charts=el('div','analytics-charts'),daily=el('section','aRecord'),cat=el('section','aRecord');
           daily.append(el('h2','','Динамика выдач'));
           const plot=el('div','analytics-plot analytics-fit');
-          const end=period.value==='custom'?to.value:new Date().toISOString().slice(0,10);
-          const start=period.value==='custom'?from.value:Number(period.value)?new Date(Date.now()-Number(period.value)*86400000).toISOString().slice(0,10):d.daily[0]?.day||end;
+          const {start,end}=d;
           const span=(Date.parse(end)-Date.parse(start))/86400000;
           const monthly=span>90,weekly=!monthly&&span>35;
           const bucket=day=>monthly?day.slice(0,7):weekly?new Date(Date.parse(start)+Math.floor((Date.parse(day)-Date.parse(start))/604800000)*604800000).toISOString().slice(0,10):day;
@@ -371,17 +447,15 @@
           }
           charts.append(daily,cat);output.insertBefore(charts,output.querySelector('.analytics-comparison'));
         }
-        if(view==='items'||(who&&view==='overview')){
-          const search=el('input','input');search.placeholder='Поиск имущества';
-          const limit=el('select','input');for(const n of [20,50,100])limit.add(new Option(n===100?'Все доступные':String(n),n));
-          const results=el('div');function renderItems(){const rows=d.items.filter(r=>(r.name+' '+r.category).toLocaleLowerCase().includes(search.value.toLocaleLowerCase()));results.replaceChildren(table(['Наименование','Категория','Количество','Выдач'],rows.slice(0,Number(limit.value)).map(r=>[r.name,r.category,quantities([r]),fmt(r.issues)])),hint('Показано '+Math.min(rows.length,Number(limit.value))+' из '+rows.length+' доступных позиций'));}
-          search.oninput=limit.onchange=renderItems;output.append(el('h2','','Имущество (до 100 позиций)'),line(search,limit),results);renderItems();
-        }
+        if(view==='items'||(who&&view==='overview'))itemBrowser(output,filters);
         if(view==='history'){
-          const h=await api('warehouse-history?'+query()+'&recipient='+encodeURIComponent(who)+'&page='+historyPage);
+          const h=await api('warehouse-history?'+filters+'&page='+historyPage);
           if(token!==seq)return;
           for(const r of h.items){const details=el('details','aRecord');details.append(el('summary','',dateText(r.date)+' · '+r.recipient+' · '+r.lines+' строк'),table(['Наименование','Категория','Количество'],r.items.map(x=>[x.name,x.category,fmt(x.qty)+' '+x.unit])));output.append(details);}
-          output.append(line(button('Назад',()=>{if(historyPage>1){historyPage--;return load();}}),hint('Страница '+historyPage),button('Далее',()=>{if(h.more){historyPage++;return load();}})));
+          const pager=line(hint('Страница '+historyPage));
+          if(historyPage>1)pager.prepend(button('Назад',()=>{historyPage--;return load();}));
+          if(h.more)pager.append(button('Далее',()=>{historyPage++;return load();}));
+          output.append(pager);
         }
       }catch(e){if(token===seq)output.replaceChildren(hint(e.message));}
     }
@@ -390,8 +464,18 @@
       dialog.append(line(el('h2','',name),button('Закрыть ×',()=>dialog.close())),body);
       document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
       body.append(hint('Загрузка…'));
-      try{const d=await api('warehouse-analytics?'+query()+'&recipient='+encodeURIComponent(name));
-        body.replaceChildren(hint('Выдач: '+fmt(d.summary.issues)+' · Позиций: '+fmt(d.unique_items)+' · Получено: '+quantities(d.units)),table(['Категория','Количество'],d.categories.map(r=>[r.category,quantities([r])])),table(['Наименование','Количество','Выдач'],d.items.map(r=>[r.name,quantities([r]),fmt(r.issues)])),button('История выдач',()=>{dialog.close();recipient.value=name;view='history';historyPage=1;return load();}));
+      try{
+        const filters=query()+'&recipient='+encodeURIComponent(name);
+        const d=await api('warehouse-analytics?'+filters+'&include_items=false');
+        if(!dialog.open)return;
+        body.replaceChildren(hint('Выдач '+fmt(d.summary.issues)+' · Позиций '+fmt(d.unique_items)+' · Получено '+quantities(d.units)),
+          table(['Категория','Количество'],d.categories.map(r=>[r.category,quantities([r])])),
+          button('История выдач',()=>{
+            dialog.close();recipient.value=name;view='history';historyPage=1;
+            cache={key:filters,data:d,time:Date.now()};
+            return load();
+          }));
+        itemBrowser(body,filters);
       }catch(e){body.replaceChildren(hint(e.message));}
     }
     period.onchange=recipient.onchange=from.onchange=to.onchange=()=>{historyPage=1;return load();};
@@ -399,10 +483,10 @@
     await load();
   }
   async function start(){
+    if(tab==='analytics'){await analytics();return;}
     const data=await api('overview');
     labels=data.labels;
     $('#summary').textContent='Пользователи '+data.users.length+' · Сессии '+data.sessions.length+' · '+data.version;
-    if(tab==='analytics'){await analytics();return;}
     if(tab==='users')users(data);
     if(tab==='sessions')sessions(data);
     if(tab==='settings')settings(data.settings);

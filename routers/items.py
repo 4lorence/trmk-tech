@@ -8,7 +8,7 @@ from typing import Optional
 from urllib.parse import urlparse
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from database import get_db
@@ -49,9 +49,17 @@ class StatusUpdate(BaseModel):
 
 
 @router.get("/api/items")
-def list_items(db: sqlite3.Connection = Depends(get_db)):
-    rows = db.execute("SELECT * FROM items WHERE is_deleted=0 OR is_deleted IS NULL ORDER BY id DESC").fetchall()
-    return [dict(r) for r in rows]
+def list_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    # Read the version and rows in one SQLite snapshot, even during concurrent writes.
+    with db:
+        db.execute("BEGIN")
+        token = db.execute("SELECT token FROM registry_version WHERE id=1").fetchone()[0]
+        tag = f'W/"registry-v1-{token}"'
+        headers = {"ETag": tag, "Cache-Control": "private, no-store"}
+        if request.headers.get("if-none-match") == tag:
+            return Response(status_code=304, headers=headers)
+        rows = db.execute("SELECT * FROM items WHERE is_deleted=0 OR is_deleted IS NULL ORDER BY id DESC").fetchall()
+    return JSONResponse([dict(row) for row in rows], headers=headers)
 
 
 @router.get("/api/items/customers")

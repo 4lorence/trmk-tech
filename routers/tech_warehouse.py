@@ -1,11 +1,12 @@
 """Общие маршруты двух независимых складов: учёт прихода/расхода, импорт/экспорт Excel и логирование в audit_log."""
 import io
+from heapq import nsmallest
 from fastapi import HTTPException
-from inventory import key, notes_by_key, set_note
+from inventory import key, prepare_search, set_note
 from routers.stock_cards import add_cards
-from stock_details import LEVELS, COLUMNS, details, level, remove_details
+from stock_details import LEVELS, COLUMNS, load_attachments, stock_selection, remove_details
 from stock_config import TECH, UNIT
-from inventory import photos_by_key, current_count, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
+from inventory import current_count, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -95,6 +96,38 @@ def build_router(store):
         return JSONResponse(_active_count(db, user), headers={"Cache-Control": "no-store"})
 
 
+    @router.get(path + "/suggestions")
+    def suggestions(request: Request, q: str = "", category: str = "all", tab: str = "stock",
+                    db: sqlite3.Connection = Depends(get_db)):
+        from fastapi.responses import JSONResponse
+        user = get_session_user(request, db)
+        if not user_can(user, menu):
+            raise HTTPException(403, "Нет доступа к складу")
+        clauses, params = [], []
+        if tab != "moves":
+            clauses.append("archived=0")
+        elif store == UNIT:
+            clauses.append("legacy_id IS NULL")
+        if category in store.categories:
+            clauses.append("category=?")
+            params.append(category)
+        query = q.strip().casefold().replace("ё", "е")
+        # Сначала уникальные названия. Не вызываем Python-функцию на каждом движении.
+        where = " WHERE " + " AND ".join(clauses) if clauses else ""
+        rows = db.execute(f"SELECT DISTINCT name FROM {store.moves}{where}", params)
+
+        def matches():
+            for (name,) in rows:
+                if not name:
+                    continue
+                title = name.casefold().replace("ё", "е")
+                if query in title:
+                    yield (not title.startswith(query), sort_key(name), name)
+
+        names = [entry[2] for entry in nsmallest(12, matches())]
+        return JSONResponse(names, headers={"Cache-Control": "no-store"})
+
+
     @router.get(path, response_class=HTMLResponse)
     def tech_warehouse_page(
         request: Request,
@@ -155,26 +188,24 @@ def build_router(store):
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
 
         db.execute("BEGIN")
-        stock = stock_rows(db, category, q, store=store)
-
+        counts, unit_totals = {}, {}
         if tab == "stock":
-            cards = details(db, store)
-            for position in stock:
-                position["minimum"], position["location"] = cards.get(key(position), (0, ""))
-                position["level"] = level(position["balance"], position["minimum"])
+            rows = stock_rows(db, category, q, store=store, with_cards=True)
+            counts, stock = stock_selection(rows, state)
+            # Итоги по всей выборке до разбивки на страницы. Единицы не смешиваем.
+            for row in stock:
+                group = unit_totals.setdefault(row["unit"], dict(total_in=0, total_out=0, balance=0))
+                for field in group:
+                    group[field] += row[field]
+            stock.sort(key=lambda r: sort_key(r["name"]), reverse=sort == "-name")
+            column = sort.removeprefix("-")
+            if column != "name":
+                stock.sort(key=lambda r: sort_key(r[column] or "") if column in ("category","unit","location")
+                           else r[column], reverse=sort.startswith("-"))
+            total = len(stock)
         else:
             state = "all"
-        if state == "order":
-            stock = [r for r in stock if r["minimum"] and r["balance"] <= r["minimum"]]
-        elif state != "all":
-            stock = [r for r in stock if r["level"] == state]
-        column = sort.removeprefix("-")
-        # stock_rows уже отсортирован по наименованию.
-        if tab == "stock" and sort != "name":
-            stock.sort(key=lambda r: sort_key(r[column] or "") if column in ("name","category","unit","location")
-                       else r[column], reverse=sort.startswith("-"))
-        total = len(stock)
-        if tab == "moves":
+            prepare_search(db)
             # У одиночных движений отрицательный ключ, у выдач — общий номер.
             total = db.execute(f"""
                 SELECT COUNT(DISTINCT COALESCE(issue_id, -id))
@@ -206,48 +237,25 @@ def build_router(store):
             moves = list(groups.values())
 
         visible = stock[offset:offset+limit] if tab=="stock" else []
-        if visible:
-            photos = photos_by_key(db, store)
-            notes = notes_by_key(db, store=store)
-            for position in visible:
-                position["photo"] = photos.get(key(position), "")
-                position["note"] = notes.get(key(position), "")
-        item_names = [r[0] for r in db.execute(
-            f"SELECT DISTINCT name FROM {store.moves} WHERE archived=0")]
-        if tab=="stock" and category=="all":
-            suggestions = item_names
-        else:
-            clauses = ["archived=0"] if tab=="stock" else []
-            if category!="all":
-                clauses.append("category=?")
-            where = " WHERE " + " AND ".join(clauses) if clauses else ""
-            suggestions = [r[0] for r in db.execute(
-                f"SELECT DISTINCT name FROM {store.moves}{where}", (category,) if category!="all" else ())]
+        load_attachments(db, store, visible)
         count_date = last_count(db, store=store)
         active_count = _active_count(db, user)
-        db.commit()  # Освобождаем SQLite до сортировки подсказок и сборки HTML.
-        item_names.sort(key=sort_key)
-        if suggestions is not item_names:
-            suggestions.sort(key=sort_key)
+        db.commit()
         can_count = user_can(user, store.code + ".inventory")
         can_report = can_count or user_can(user, store.code + ".reports")
         html = render_tech_warehouse_page(
             store=store, can_create=user_can(user,"warehouse.create") if store == UNIT else can_edit,
-            can_count=can_count, can_report=can_report, suggestions=suggestions,
+            can_count=can_count, can_report=can_report,
             count_date=count_date,
             active_count=active_count,
             stock=visible,
             state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),
             page=page, pages=pages, size=size, total=total,
             moves=moves,
-            item_names=item_names,
             category=category,
             q=q,
             tab=tab,
-            total_positions=len(stock),
-            total_in_sum=sum(r["total_in"] for r in stock),
-            total_out_sum=sum(r["total_out"] for r in stock),
-            total_balance_sum=sum(r["balance"] for r in stock),
+            counts=counts, unit_totals=unit_totals,
             can_edit=can_edit,
             can_delete=can_delete,
             status_html=status_html,
@@ -288,7 +296,9 @@ def build_router(store):
             if not row:
                 raise HTTPException(409,"Позиция изменилась. Обновите страницу.")
             identity=key(row)
-            old=notes_by_key(db, store=store).get(identity,"")
+            note_row = db.execute(f"SELECT note FROM {store.notes} WHERE name=? AND category=? AND unit=?",
+                                  identity).fetchone()
+            old = note_row[0] if note_row else ""
             if old!=previous.replace("\r\n","\n"):
                 raise HTTPException(409,"Комментарий уже изменён. Обновите страницу перед сохранением.")
             new=note.replace("\r\n","\n").strip()

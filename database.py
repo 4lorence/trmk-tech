@@ -370,6 +370,16 @@ def init_db() -> None:
         c.execute("CREATE INDEX IF NOT EXISTS idx_tech_balance ON tech_warehouse_moves(archived,name,category,unit,id,operation,qty)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_unit_issue ON unit_moves(COALESCE(issue_id,-id))")
         c.execute("CREATE INDEX IF NOT EXISTS idx_visit_lookup ON visit_log(user_name,path,created_at)")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_tech_kiosk_date ON tech_warehouse_moves(created_at,user_name)
+                     WHERE operation='out' AND month_label='Киоск (планшет)'""")
+        c.execute("""CREATE TABLE IF NOT EXISTS registry_version(
+            id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL)""")
+        c.execute("INSERT OR IGNORE INTO registry_version VALUES(1,hex(randomblob(16)))")
+        for action in ("INSERT", "DELETE", "UPDATE"):
+            c.execute(f"""CREATE TRIGGER IF NOT EXISTS registry_version_{action}
+                AFTER {action} ON items BEGIN
+                    UPDATE registry_version SET token=hex(randomblob(16)) WHERE id=1;
+                END""")
         # Маркер меняется в той же транзакции, что и остатки, включая импорт,
         # архивирование и правки из других процессов. Откат отменяет оба изменения.
         c.execute("""CREATE TABLE IF NOT EXISTS kiosk_catalog_version(

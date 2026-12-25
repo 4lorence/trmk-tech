@@ -12,7 +12,7 @@ body.registry .wrap>.header{margin:0}
 #summary span{padding-inline:20px;border-left:1px solid var(--border-focus)}
 #summary span:first-child{padding-left:0;border:0}
 #summary b{font-size:17px;margin-left:6px;font-variant-numeric:tabular-nums}
-#totalActive{color:#d38a0a}
+#totalActive{color:var(--warning)}
 #totalBought{color:var(--success)}
 .registry .reg-tools :is(.search,.select,.btn){width:auto;height:40px;min-width:0;font-size:13px}
 .registry .reg-tools .search{flex:1 1 200px;min-width:160px;background-color:var(--surface-0)}
@@ -38,14 +38,13 @@ body.registry .wrap>.header{margin:0}
 .registry th:nth-child(7){width:17%}
 .registry.no-authors :is(td,th):nth-child(6),.registry.no-comments :is(td,th):nth-child(7){display:none}
 .registry .wrap input[type=checkbox]{width:16px;height:16px;flex-shrink:0;vertical-align:middle;accent-color:var(--accent);cursor:pointer}
-.registry .table-wrap tr:has(:checked[type=checkbox]) td{background:var(--accent-glow)}
 .registry .table-wrap td .btn{min-height:30px}
 .registry .wrap select.reg-status{
   width:150px;min-height:31px;height:31px;border-radius:9px;padding:3px 24px 3px 22px;
   font-size:13px;background-color:var(--surface-0);border-color:var(--border-color)
 }
 .registry .wrap select.reg-status{--dot:var(--text-muted);background-image:radial-gradient(circle,var(--dot) 3px,transparent 4px),linear-gradient(45deg,transparent 50%,var(--text-muted) 50%),linear-gradient(135deg,var(--text-muted) 50%,transparent 50%);background-size:9px 9px,5px 5px,5px 5px;background-position:8px center,right 14px center,right 9px center;background-repeat:no-repeat;appearance:none}
-.registry .wrap select.reg-status.active{--dot:#f0a516}
+.registry .wrap select.reg-status.active{--dot:var(--warning)}
 .registry .wrap select.reg-status.purchased{--dot:var(--success)}
 .request-name,#sortName,#pages button{font:inherit;color:inherit;letter-spacing:inherit;text-transform:inherit;text-align:left;background:none;border:none;cursor:pointer}
 .request-name{overflow-wrap:anywhere;vertical-align:middle}
@@ -57,7 +56,7 @@ body.registry .wrap>.header{margin:0}
 .registry #pages{gap:4px}
 #pages button{width:34px;height:34px;border-radius:8px;text-align:center}
 #pages button:hover,#focusTable[aria-pressed=true]{background:var(--accent-glow);color:var(--accent)}
-#pages button[aria-current]{background:#405fde;color:white}
+#pages button[aria-current]{background:var(--primary);color:white}
 #pages button:disabled{opacity:.4}
 #tgBar{justify-content:center}
 #requestInfo{margin:0 0 0 auto;height:100dvh;max-height:none;width:min(450px,100%);max-width:100%;border:0;background:var(--surface-0);color:var(--text-primary);padding:24px;overflow-wrap:anywhere}
@@ -100,6 +99,7 @@ body.registry .wrap>.header{margin:0}
   .registry .reg-tools .filter-btn{flex:1;font-size:12px;padding:4px}
   .registry .reg-tools select{width:100%;max-width:100%;font-size:12px;padding-inline:6px 19px;background-position:right 5px center}
   #focusTable,#viewOptions{display:none}
+  .registry .card:has(:checked[type=checkbox]){background:var(--accent-glow);box-shadow:inset 3px 0 var(--accent)}
   .registry .card{padding:12px;overflow-wrap:anywhere}
   .registry .card div{min-width:0;flex-wrap:wrap;row-gap:8px}
   .registry .card>div:first-child>div{flex-wrap:nowrap}

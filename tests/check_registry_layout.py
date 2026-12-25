@@ -36,13 +36,31 @@ def run():
         f"Бумага А4 {i}" for i in range(82, -1, -2)
     ]
 
+    tag = client.get("/api/items").headers["etag"]
+    poll = {"if-none-match": tag}
+    assert client.get("/api/items", headers=poll).status_code == 304
+    with sqlite3.connect(database.DB_NAME) as db:
+        db.execute("UPDATE items SET is_deleted=1 WHERE id=1")
+        db.rollback()
+        assert client.get("/api/items", headers=poll).status_code == 304
+        for deleted, count in [(1, 83), (0, 84)]:
+            db.execute("UPDATE items SET is_deleted=? WHERE id=1", (deleted,))
+            db.commit()
+            fresh = client.get("/api/items", headers=poll)
+            assert fresh.status_code == 200 and len(fresh.json()) == count
+            assert fresh.headers["etag"] != poll["if-none-match"]
+            poll["if-none-match"] = fresh.headers["etag"]
+
     def serve(route):
         url = urlsplit(route.request.url)
         if url.hostname != "registry.test":
             return route.abort()
         if url.path.startswith("/static/"):
             return route.fulfill(path=ROOT / url.path.lstrip("/"))
-        response = client.get(url.path)
+        response = client.get(url.path, headers={"if-none-match":route.request.headers.get("if-none-match", "")})
+        if url.path == "/api/items":
+            return route.fulfill(status=response.status_code, headers={"etag":response.headers["etag"]},
+                                 content_type="application/json", body=response.content)
         route.fulfill(status=response.status_code, content_type=response.headers.get("content-type"),
                       body=response.content)
 
@@ -55,6 +73,20 @@ def run():
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.goto("http://registry.test/registry")
         page.wait_for_selector("#pcTableBody tr")
+        page.evaluate("window.originalRow = document.querySelector('#pcTableBody tr')")
+        with page.expect_response("**/api/items") as poll_result:
+            page.evaluate("loadItems(true)")
+        assert poll_result.value.status == 304
+        assert page.evaluate("originalRow.isConnected")
+        page.route("**/api/items", lambda route: route.abort(), times=1)
+        page.evaluate("loadItems(true)")
+        assert page.is_visible("#registrySync button") and page.evaluate("originalRow.isConnected")
+        page.click("#registrySync button")
+        page.wait_for_selector("#registrySync", state="hidden")
+        with sqlite3.connect(database.DB_NAME) as db:
+            db.execute("UPDATE items SET comment='Изменено' WHERE id=84")
+        page.evaluate("loadItems(true)")
+        assert page.evaluate("itemsData[0].comment === 'Изменено'")
         for width in [1859, 1366, 1100, 1024, 820, 761, 390, 320]:
             page.set_viewport_size(dict(width=width, height=768))
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
@@ -67,6 +99,9 @@ def run():
             else:
                 assert page.locator("#mobileCards .card").first.is_visible()
         page.set_viewport_size(dict(width=1366, height=768))
+        page.fill("#searchField", "несуществующая позиция")
+        assert "сбросьте фильтры" in page.inner_text("#noDataDesktop")
+        page.fill("#searchField", "")
         page.check("#choosePage")
         page.click('#pages [aria-label="Далее"]')
         assert page.inner_text("#tgCount") == "20"

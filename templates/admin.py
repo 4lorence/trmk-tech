@@ -279,8 +279,8 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css?v=7"><script defer src="/static/js/admin.js?v=8"></script></head>
-<body class="admin3" data-more="__MORE__">
+</style><link rel="stylesheet" href="/static/admin.css?v=38"><script defer src="/static/js/admin.js?v=38"></script></head>
+<body class="admin3" data-more="__MORE__" data-report-zone="__REPORT_ZONE__" data-admin-id="__ADMIN_ID__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="glass header">

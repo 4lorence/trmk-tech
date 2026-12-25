@@ -1,5 +1,15 @@
 """Все константы проекта в одном месте."""
 import os
+from datetime import timedelta, timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+# Храним исходные даты как прежде. Границы отчётов общие для всех рабочих мест.
+try:
+    REPORT_TZ = ZoneInfo(os.getenv("TRMK_REPORT_TZ") or "Europe/Moscow")
+except (ZoneInfoNotFoundError, ValueError):
+    import logging
+    logging.getLogger(__name__).warning("Часовой пояс недоступен. Отчёты будут построены по UTC+03:00")
+    REPORT_TZ = timezone(timedelta(hours=3), "МСК")
 
 DB_NAME = "procurement.db"
 ADMIN_PASSWORD = os.getenv("MTO_ADMIN_PASSWORD", "admin123")

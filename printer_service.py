@@ -1,5 +1,7 @@
 """Фоновый мониторинг Bambu Lab. Не отправляет команды управления печатью."""
 import asyncio
+import fcntl
+from pathlib import Path
 import json
 import logging
 import math
@@ -162,7 +164,71 @@ def _rows():
         return [dict(r) for r in db.execute("SELECT id,host,serial,access_cipher FROM farm_printers WHERE enabled=1 AND access_cipher<>''")]
 
 
+class Recorder:
+    """One local writer per database, independent from MQTT clients in all workers."""
+
+    def __init__(self, path):
+        self.path = Path(path).resolve()
+        self._file = None
+        self._closed = False
+        self._guard = threading.Lock()
+        self._previous = {}
+        self._seen = {}
+
+    def _claim(self):
+        if self._file is not None:
+            return True
+        folder = self.path.parent / "logs"
+        folder.mkdir(exist_ok=True, mode=0o700)
+        # Keep the same inode across restarts. Closing the descriptor releases flock.
+        f = (folder / f".{self.path.name}.printer-writer.lock").open("a")
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            f.close()
+            return False
+        except OSError:
+            f.close()
+            raise
+        self._file = f
+        return True
+
+    def record(self, states):
+        from printer_history import init_history, observe
+        from printer_usage import observe_usage
+        with self._guard:
+            if self._closed or not self._claim():
+                return False
+            if not states:
+                self._previous.clear()
+                self._seen.clear()
+                return True
+            now = time.time()
+            seen = {pid: s["last_seen"] for pid, s in states.items()
+                    if s.get("status") == "connected" and s.get("last_seen")
+                    and now - s["last_seen"] <= 90}
+            with closing(sqlite3.connect(self.path, timeout=5)) as db:
+                with db:
+                    db.execute("BEGIN IMMEDIATE")
+                    previous = observe_usage(db, states, self._previous, now)
+                    init_history(db)
+                    for pid, stamp in seen.items():
+                        if self._seen.get(pid) != stamp:
+                            observe(db, pid, states[pid])
+            self._previous, self._seen = previous, seen
+            return True
+
+    def close(self):
+        # Cancelling asyncio.to_thread does not stop the SQLite transaction in its thread.
+        with self._guard:
+            self._closed = True
+            if self._file is not None:
+                self._file.close()
+                self._file = None
+
+
 async def monitor():
+    recorder = Recorder(DB_NAME)
     connections = {}
     retry_at = {}
     failures = {}
@@ -208,20 +274,11 @@ async def monitor():
                     if key not in wanted:
                         retry_at.pop(key, None)
                         failures.pop(key, None)
-                # Persist observed jobs outside MQTT callbacks and the state lock.
+                # Combine all observations in one transaction on the elected writer.
                 try:
-                    from printer_usage import observe_usage
-                    await asyncio.to_thread(observe_usage, {key: snapshot(key) for key in wanted})
+                    await asyncio.to_thread(recorder.record, {key: snapshot(key) for key in wanted})
                 except Exception:
-                    log.warning("Printer utilization update failed")
-                from printer_history import observe
-                for key in wanted:
-                    try:
-                        state = snapshot(key)
-                        if time.time() - state.get("last_seen", 0) <= 90:
-                            await asyncio.to_thread(observe, key, state)
-                    except Exception:
-                        log.warning("Print history update failed for printer %s", key)
+                    log.exception("Printer telemetry recording failed")
                 with _lock:
                     for key in list(_states):
                         if key not in wanted:
@@ -230,6 +287,7 @@ async def monitor():
                 log.warning("Printer monitor reconciliation failed")
             await asyncio.sleep(10)
     finally:
+        await asyncio.to_thread(recorder.close)
         for conn in connections.values():
             try:
                 await asyncio.to_thread(conn.close)

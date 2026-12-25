@@ -84,6 +84,11 @@ def run():
             assert page.evaluate("new FormData(document.getElementById('stockSearch')).get('category')")=="all"
             page.tap('.stock-more>summary')
             assert page.is_visible('#stockSummary summary')
+            if page.is_visible('[aria-controls="unitTotals"]'):
+                page.tap('[aria-controls="unitTotals"]')
+                assert page.is_visible('#unitTotals')
+                page.tap('#unitTotals button')
+                page.tap('.stock-more>summary')
             was_open=page.is_visible('#stockSummary span')
             page.tap('#stockSummary summary',timeout=3000)
             assert page.is_visible('#stockSummary span') != was_open

@@ -31,12 +31,10 @@
   document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
   let historyOffset=0, historyRequest=0, historyPrinter=0;
   const historyLimit=20;
-  async function loadUsage(token){
-    const panel=$('historyUsage');
-    panel.textContent='Загрузка статистики…';
-    try{
-      const data=await api('/usage?days='+Number($('historyDays').value)+'&printer_id='+historyPrinter);
-      if(token!==historyRequest)return;
+  let historyController;
+  const reportZone=data=>data.zone==='МСК'?'Europe/Moscow':data.zone;
+  function showUsage(data){
+      const panel=$('historyUsage');
       panel.replaceChildren();
       const groups=new Map();
       const states=['printing','paused','idle','unknown'];
@@ -68,33 +66,39 @@
       const totals=[0,0,0,0];for(const g of groups.values())g.values.forEach((v,i)=>totals[i]+=v);
       const all=totals.reduce((a,b)=>a+b,0);
       panel.append(make('p','Наработка: '+fmt(totals[0])+' · Доступность телеметрии: '+(all?Math.round((all-totals[3])*100/all)+'%':'—')));
-      panel.append(make('h3','Активность по дням (UTC)'));
-      const recorded=new Map((data.activity||[]).map(a=>[a.day,a]));
-      const today=Math.floor(Date.now()/86400000)*86400;
-      let activity=Array.from({length:Number($('historyDays').value)},(_,i)=>{const day=today-i*86400;return recorded.get(day)||{day,seconds:null};}).reverse();
-      const capacity=historyPrinter?1:groups.size;const yearly=Number($('historyDays').value)===365;
-      if(yearly){const months=new Map();for(const a of activity){const key=new Date(a.day*1000).toISOString().slice(0,7);if(!months.has(key))months.set(key,{day:a.day,seconds:null,days:0});const m=months.get(key);m.days++;if(a.seconds!=null)m.seconds=(m.seconds||0)+a.seconds;}activity=[...months.values()];}
-      const max=86400*capacity;
-      panel.append(make('small',yearly?'Помесячная активность · шкала по числу дней периода':'Шкала: 0–'+max/3600+' машино-ч в сутки'));
+      const days=Number($('historyDays').value),hourly=days===1,yearly=days===365;
+      const zone=reportZone(data);
+      panel.append(make('h3',hourly?'Активность по часам':yearly?'Активность по месяцам':'Активность по дням'));
+      let activity=data.activity||[];
+      if(yearly){
+        const months=new Map();
+        const formatter=new Intl.DateTimeFormat('ru-RU',{timeZone:zone,month:'long',year:'numeric'});
+        for(const a of activity){
+          const key=formatter.format(a.day*1000);
+          if(!months.has(key))months.set(key,{day:a.day,seconds:null,hours:0});
+          const m=months.get(key);
+          m.hours+=a.hours;
+          if(a.seconds!=null)m.seconds=(m.seconds||0)+a.seconds;
+        }
+        activity=[...months.values()];
+      }
+      const capacity=historyPrinter?1:groups.size;
+      const labelsAt=new Intl.DateTimeFormat('ru-RU',{timeZone:zone,...(
+        hourly?{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'}:
+        yearly?{month:'short',year:'numeric'}:{day:'2-digit',month:'2-digit',year:'numeric'})});
+      panel.append(make('small','Шкала по числу принтеров и часов в интервале'));
       for(const a of activity){
         const row=make('div','');row.className='farm-activity-row';
-        row.append(make('small',new Date(a.day*1000).toLocaleDateString('ru-RU',yearly?{timeZone:'UTC',month:'long',year:'numeric'}:{timeZone:'UTC'})));
+        row.append(make('small',labelsAt.format(a.day*1000)));
         const bar=make('div','');bar.className='farm-activity-track';
-        const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/(max*(a.days||1)))+'%';bar.append(fill);
-        row.append(bar,make('small',a.seconds==null?'Нет записи печати':fmt(a.seconds)));panel.append(row);
+        const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/(capacity*3600*a.hours))+'%';bar.append(fill);
+        row.append(bar,make('small',a.seconds==null?'Нет данных':fmt(a.seconds)));panel.append(row);
       }
       if(!activity.length)panel.append(make('small','Нет зарегистрированной печати'));
       panel.append(make('small','Проценты рассчитаны по записанным интервалам, включая отсутствие телеметрии. Остановки сервера не учтены.'));
-    }catch(e){if(token===historyRequest)panel.textContent='Статистика недоступна: '+e.message;}
   }
-  async function loadHistory(){
-    const token=++historyRequest;
-    loadUsage(token);
-    $('historyError').textContent='Загрузка…';
-    try{
-      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset+'&printer_id='+historyPrinter+'&q='+encodeURIComponent($('historySearch').value)+'&status='+encodeURIComponent($('historyStatus').value)+'&sort='+encodeURIComponent($('historySort').value));
-      if(token!==historyRequest)return;
-      const labels={running:'Печатает',pause:'Пауза',prepare:'Подготовка',slicing:'Подготовка',finished:'Завершено',failed:'Ошибка'};
+  const duration=seconds=>{const m=Math.floor(Math.max(0,seconds)/60);return Math.floor(m/60)+' ч '+m%60+' мин';};
+  function showSummary(data){
       const summary=data.summary||{};
       $('historySummary').replaceChildren();
       for(const [label,value] of [['Всего',data.total],['Активные',(summary.running||0)+(summary.pause||0)+(summary.prepare||0)+(summary.slicing||0)],['Завершено',summary.finished||0],['Ошибки',summary.failed||0]]){
@@ -103,10 +107,12 @@
         const count=document.createElement('strong');count.textContent=value;card.append(title,count);$('historySummary').append(card);
       }
       const completed=(summary.finished||0)+(summary.failed||0);
-      const duration=seconds=>{const m=Math.floor(Math.max(0,seconds)/60);return Math.floor(m/60)+' ч '+m%60+' мин';};
-      $('historyMetrics').textContent='Успешность завершённых заданий: '+(completed?Math.round((summary.finished||0)*100/completed)+'%':'—')+' · Наблюдаемая длительность заданий: '+duration(data.metrics?.observed_seconds||0)+' · Средняя длительность завершённых: '+(data.metrics?.avg_seconds==null?'—':duration(data.metrics.avg_seconds))+' · Максимальная: '+(data.metrics?.max_seconds==null?'—':duration(data.metrics.max_seconds));
+      $('historyMetrics').textContent=(summary.unknown?'Итог неизвестен: '+summary.unknown+' · ':'')+'Успешность завершённых заданий: '+(completed?Math.round((summary.finished||0)*100/completed)+'%':'—')+' · Наблюдаемая длительность заданий: '+duration(data.metrics?.observed_seconds||0)+' · Средняя длительность завершённых: '+(data.metrics?.avg_seconds==null?'—':duration(data.metrics.avg_seconds))+' · Максимальная: '+(data.metrics?.max_seconds==null?'—':duration(data.metrics.max_seconds));
+  }
+  function showJobs(data){
+      const labels={running:'Печатает',pause:'Пауза',prepare:'Подготовка',slicing:'Подготовка',finished:'Завершено',failed:'Ошибка',unknown:'Итог неизвестен'};
       $('historyRows').replaceChildren();
-      const date=v=>v?new Date(v*1000).toLocaleString('ru-RU'):'—';
+      const date=v=>v?new Date(v*1000).toLocaleString('ru-RU',{timeZone:reportZone(data)}):'—';
       for(const item of data.items){
         const tr=document.createElement('tr');
         for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),duration((item.ended_at||item.last_seen)-item.first_seen),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
@@ -120,16 +126,57 @@
       $('historyPrev').disabled=historyOffset===0;
       $('historyNext').disabled=historyOffset+historyLimit>=data.total;
       $('historyError').textContent=data.total?'':'Нет записей за период';
-    }catch(e){if(token===historyRequest)$('historyError').textContent=e.message;}
+  }
+  async function loadHistory(background=false){
+    if(!$('historyDialog').open||document.hidden||(background&&historyController))return;
+    historyController?.abort();
+    const controller=historyController=new AbortController();
+    const token=++historyRequest;
+    const stats=!$('historyStatsPane').hidden;
+    const days=Number($('historyDays').value);
+    const params=new URLSearchParams({days,printer_id:historyPrinter});
+    if(!background){
+      $('historyError').textContent='Загрузка…';
+      $('historyZone').textContent='';
+      for(const key of ['historySummary','historyUsage','historyMetrics','historyRows','historyPage'])$(key).replaceChildren();
+      $('historyNext').disabled=$('historyPrev').disabled=true;
+    }
+    if(stats)params.set('include_jobs','true');
+    else for(const [key,value] of Object.entries({limit:historyLimit,offset:historyOffset,q:$('historySearch').value,
+      status:$('historyStatus').value,sort:$('historySort').value}))params.set(key,value);
+    try{
+      const data=await api((stats?'/usage?':'/history?')+params,{},controller);
+      if(token!==historyRequest)return;
+      $('historyError').textContent='';
+      $('historyZone').textContent=data.zone+' · '+(days===1?'23 предыдущих часа и текущий неполный час':'Включая текущий неполный день');
+      if(stats){showSummary(data.jobs);showUsage(data);}
+      else showJobs(data);
+    }catch(e){
+      if(token===historyRequest)$('historyError').textContent='Не удалось обновить данные. '+e.message;
+    }finally{
+      if(token===historyRequest)historyController=null;
+    }
+  }
+  function cancelHistory(){
+    ++historyRequest;
+    historyController?.abort();
+    historyController=null;
   }
   function historyTab(stats){
+    if($('historyJobsPane').hidden===stats)return;
     $('historyStatsPane').hidden=!stats;$('historyJobsPane').hidden=stats;
     $('historyStatsTab').setAttribute('aria-pressed',String(stats));
     $('historyJobsTab').setAttribute('aria-pressed',String(!stats));
+    loadHistory();
   }
   $('historyStatsTab').onclick=()=>historyTab(true);
   $('historyJobsTab').onclick=()=>historyTab(false);
-  setInterval(()=>{if($('historyDialog').open&&!document.hidden)loadHistory();},10000);
+  setInterval(()=>loadHistory(true),10000);
+  $('historyDialog').addEventListener('close',cancelHistory);
+  document.addEventListener('visibilitychange',()=>{
+    if(document.hidden)cancelHistory();
+    else loadHistory(true);
+  });
   function openHistory(id=0,name=''){
     historyPrinter=id;historyOffset=0;$('historySearch').value='';$('historyStatus').value='';$('historySort').value='newest';
     $('historyDialog').querySelector('h2').textContent='История печати'+(name?' · '+name:'');
@@ -138,22 +185,21 @@
   $('historyOpen').onclick=()=>openHistory();
   $('historyClose').onclick=()=>$('historyDialog').close();
   $('historyDays').onchange=()=>{historyOffset=0;loadHistory();};
-  $('historyRefresh').onclick=loadHistory;
+  $('historyRefresh').onclick=()=>loadHistory();
   for(const id of ['historySearch','historyStatus','historySort'])$(id).onchange=()=>{historyOffset=0;loadHistory();};
   $('historyPrev').onclick=()=>{historyOffset=Math.max(0,historyOffset-historyLimit);loadHistory();};
   $('historyNext').onclick=()=>{historyOffset+=historyLimit;loadHistory();};
   let cards = new Map(), polling = false;
-  async function api(path = '', options = {}) {
-    const controller = new AbortController();
+  async function api(path = '', options = {}, controller = new AbortController()) {
     const timer = setTimeout(()=>controller.abort(),path==='/discover'?25000:15000);
-    let response;
-    try { response = await fetch('/api/printers' + path, {...options,signal:controller.signal,cache:'no-store'}); }
-    finally { clearTimeout(timer); }
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка запроса');
-    }
-    return response.json();
+    try {
+      const response=await fetch('/api/printers' + path, {...options,signal:controller.signal,cache:'no-store'});
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка запроса');
+      }
+      return await response.json();
+    } finally { clearTimeout(timer); }
   }
   const previews = new Map();
   const players = new Map();
@@ -207,7 +253,7 @@
   function syncVideo(v) {
     const p = previews.get(v);
     if (!p) return;
-    if (!document.hidden && p.visible && !cameraDialog.open) {
+    if (!document.hidden && p.visible && !document.querySelector('dialog[open]')) {
       if (!v.hasAttribute('src') && Date.now() >= (p.retryAt || 0)) { p.lastProgress=Date.now(); startVideo(v,p.url); }
     } else if (v.hasAttribute('src')) stopVideo(v);
   }
@@ -230,6 +276,9 @@
     }
   },5000);
   function syncPreviews() { for (const v of previews.keys()) syncVideo(v); }
+  for(const dialog of document.querySelectorAll('dialog')){
+    new MutationObserver(syncPreviews).observe(dialog,{attributes:true,attributeFilter:['open']});
+  }
   document.addEventListener('visibilitychange',syncPreviews);
   window.addEventListener('pagehide',()=>{for(const v of players.keys())stopVideo(v);});
   window.addEventListener('pageshow',syncPreviews);
