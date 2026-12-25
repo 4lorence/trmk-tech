@@ -58,3 +58,10 @@ body.admin3 .wrap{max-width:none;gap:14px}
 .admin3 #auditBody td{padding:9px 12px;vertical-align:middle}
 .admin3 .audit-table:has(#auditBody) th{padding:9px 12px}
 .admin3 #auditBody .cell-details{line-height:1.45}
+
+.admin3 .analytics-scroll{overflow-x:auto;max-width:100%;min-width:0}
+.admin3 .analytics-table{display:table;min-width:520px;table-layout:auto}
+.admin3 .analytics-table td,.admin3 .analytics-table th{padding:9px 10px;vertical-align:middle}
+.admin3 .analytics-bar{display:grid;grid-template-columns:minmax(85px,150px) minmax(30px,1fr) 48px;align-items:center;gap:10px;font-size:13px}
+.admin3 .analytics-track{height:14px;border-radius:4px;background:var(--surface-2);overflow:hidden}
+.admin3 .analytics-fill{height:100%;background:var(--accent);border-radius:4px}

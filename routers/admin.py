@@ -37,7 +37,7 @@ def _require_admin(request: Request, db: sqlite3.Connection):
 def admin_page(request: Request, tab: str = "users", page: int=1, query: str="", day: str="", db: sqlite3.Connection = Depends(get_db)):
     try:
         user = _require_admin(request, db)
-        if tab not in ("users","history","visits","roles","server","sessions","updates","backups","settings"):
+        if tab not in ("users","history","visits","roles","server","sessions","updates","backups","settings","analytics"):
             tab = "users"
 
         users = db.execute("SELECT * FROM users ORDER BY CASE WHEN role='admin' THEN 0 ELSE 1 END, username COLLATE NOCASE ASC").fetchall()

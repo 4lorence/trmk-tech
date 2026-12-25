@@ -50,7 +50,7 @@
     page.append(p);
     return p;
   };
-  const tabs={users:'Пользователи',roles:'Роли',sessions:'Сессии',history:'Журнал',visits:'Посещения',backups:'Копии',server:'Сервер',settings:'Настройки',updates:'Обновления'};
+  const tabs={users:'Пользователи',roles:'Роли',sessions:'Сессии',history:'Журнал',visits:'Посещения',analytics:'Аналитика склада',backups:'Копии',server:'Сервер',settings:'Настройки',updates:'Обновления'};
   const params=new URLSearchParams(location.search);
   const tab=Object.hasOwn(tabs,params.get('tab'))?params.get('tab'):'users';
   for(const [key,name] of Object.entries(tabs)){
@@ -269,10 +269,63 @@
     }
     panel('Сервер · '+(d.warnings.length?'требует внимания':'работает'),grid,button('Обновить показатели',()=>location.reload()));
   }
+  async function analytics(){
+    const period=el('select','input');
+    for(const [v,t] of [[1,'24 часа'],[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[365,'Год'],[0,'Всё время']])period.add(new Option(t,v));
+    period.value='30';
+    const recipient=el('select','input');recipient.add(new Option('Все получатели',''));
+    const sort=el('select','input');sort.add(new Option('По выдачам','issues'));sort.add(new Option('По имени','name'));sort.add(new Option('По строкам','lines'));
+    const output=el('div','aPanel');
+    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. Даты UTC.'),line(period,recipient,sort,button('Обновить',load)),output);
+    const fmt=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
+    const quantities=rows=>rows.map(x=>fmt(x.quantity)+' '+(x.unit||'')).join(' · ')||'—';
+    function table(headers,rows){
+      const wrap=el('div','analytics-scroll'),t=el('table','audit-table analytics-table'),head=el('thead'),hr=el('tr');
+      headers.forEach(h=>hr.append(el('th','',h)));head.append(hr);t.append(head);
+      const body=el('tbody');for(const cells of rows){const tr=el('tr');for(const v of cells){const td=el('td');if(v instanceof Node)td.append(v);else td.textContent=v;tr.append(td);}body.append(tr);}t.append(body);wrap.append(t);return wrap;
+    }
+    function bars(rows,label,value){
+      const box=el('div','aPanel'),max=Math.max(1,...rows.map(value));
+      for(const r of rows){const track=el('div','analytics-track'),fill=el('div','analytics-fill');fill.style.width=(100*value(r)/max)+'%';track.append(fill);const row=el('div','analytics-bar');row.append(el('span','',label(r)),track,el('b','',fmt(value(r))));box.append(row);}return box;
+    }
+    let seq=0;
+    async function load(){
+      const token=++seq,who=recipient.value;
+      output.replaceChildren(hint('Загрузка…'));
+      try{
+        const base='warehouse-analytics?days='+period.value;
+        const all=await api(base);
+        const d=who?await api(base+'&recipient='+encodeURIComponent(who)):all;
+        if(token!==seq)return;
+        recipient.replaceChildren(new Option('Все получатели',''));
+        const names=new Set(all.recipients.map(r=>r.recipient));if(who)names.add(who);
+        [...names].sort((a,b)=>a.localeCompare(b,'ru')).forEach(n=>recipient.add(new Option(n,n)));recipient.value=who;
+        output.replaceChildren();
+        const grid=el('div','aGrid');
+        for(const [k,v] of [['Получателей',fmt(d.summary.recipients)],['Выдач',fmt(d.summary.issues)],['Строк выдачи',fmt(d.summary.lines)],['Количество',quantities(d.units)]]){
+          const box=el('div','aRecord');box.append(hint(k),el('strong','',v));grid.append(box);
+        }
+        output.append(el('h2','',who?'Получатель: '+who:'Сводная статистика'),grid);
+        if(d.summary.ungrouped)output.append(hint('Старые строки без номера корзины: '+d.summary.ungrouped));
+        if(!d.summary.lines)output.append(hint('За выбранный период выдач нет.'));
+        if(!who){
+          const list=[...d.recipients].sort((a,b)=>sort.value==='name'?a.recipient.localeCompare(b.recipient,'ru'):b[sort.value]-a[sort.value]);
+          output.append(el('h2','','Сравнение получателей'),bars(list,r=>r.recipient,r=>r.issues),
+            table(['Получатель','Выдач','Строк','Количество','Последняя выдача'],list.map(r=>[button(r.recipient,()=>{recipient.value=r.recipient;return load();}),fmt(r.issues),fmt(r.lines),quantities(d.recipient_units.filter(x=>x.recipient===r.recipient)),r.last_issue||'—'])));
+        }
+        output.append(el('h2','','Динамика выдач'),bars(d.daily,r=>r.day,r=>r.issues),
+          el('h2','','Категории'),table(['Категория','Количество'],d.categories.map(r=>[r.category,quantities([r])])),
+          el('h2','','Имущество (до 100 позиций)'),table(['Наименование','Категория','Количество','Выдач'],d.items.map(r=>[r.name,r.category,quantities([r]),fmt(r.issues)])));
+      }catch(e){if(token===seq)output.replaceChildren(hint(e.message));}
+    }
+    period.onchange=recipient.onchange=sort.onchange=load;
+    await load();
+  }
   async function start(){
     const data=await api('overview');
     labels=data.labels;
     $('#summary').textContent='Пользователи '+data.users.length+' · Сессии '+data.sessions.length+' · '+data.version;
+    if(tab==='analytics'){await analytics();return;}
     if(tab==='users')users(data);
     if(tab==='sessions')sessions(data);
     if(tab==='settings')settings(data.settings);
