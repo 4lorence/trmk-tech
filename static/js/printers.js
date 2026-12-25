@@ -42,7 +42,7 @@
       for (const p of items) {
         const card = node('article','','farm-card');
         const body = card;
-        body.append(node('strong',p.name,'farm-card-title'),node('p',p.model+' · '+p.host,'farm-card-meta'),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
+        body.append(node('strong',p.name,'farm-card-title'),node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta'),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
         const telemetry = node('div','','farm-telemetry');
         body.lastChild.remove();
         body.append(telemetry);
@@ -51,7 +51,7 @@
           const actions = node('div','','actions');
           const edit = node('button','Изменить','btn');
           edit.onclick = () => open(p);
-          const del = node('button','Удалить','btn');
+          const del = node('button','Удалить','btn farm-delete');
           del.onclick = async () => {
             if (!confirm('Удалить принтер «'+p.name+'»?')) return;
             del.disabled = true;
@@ -142,20 +142,24 @@
         const progress = document.createElement('progress');
         progress.max=100; progress.value=Math.max(0,Math.min(100,percent));
         progress.setAttribute('aria-label','Прогресс печати');
-        el.append(node('small',progress.value+'%'),progress);
+        const head=node('div','','farm-progress-head');
+        head.append(node('small','Прогресс печати'),node('strong',progress.value+'%'));
+        el.append(head,progress);
       }
       const remaining=number(s.mc_remaining_time);
       if (remaining !== null && remaining >= 0) el.append(node('p','Осталось: '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин'));
       const temps=node('div','','farm-temps');
       for (const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол'],['chamber_temper','Камера']]) {
         const v=number(s[key]);
-        temps.append(node('span',label+': '+(v===null?'—':Math.round(v)+' °C')));
+        const tile=node('span','');
+        tile.append(node('small',label),node('b',v===null?'—':Math.round(v)+' °C'));
+        temps.append(tile);
       }
       el.append(temps);
       if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num));
-      if (s.print_error && s.print_error !== '0') el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
+      if (s.print_error && s.print_error !== '0' && s.print_error !== 0) el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
     }
-    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU')));
+    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU'),'farm-last-seen'));
   }
   async function refresh() {
     if (polling) return;
