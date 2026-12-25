@@ -31,8 +31,40 @@
   document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
   let historyOffset=0, historyRequest=0, historyPrinter=0;
   const historyLimit=20;
+  async function loadUsage(token){
+    const panel=$('historyUsage');
+    panel.textContent='Загрузка статистики…';
+    try{
+      const data=await api('/usage?days='+Number($('historyDays').value)+'&printer_id='+historyPrinter);
+      if(token!==historyRequest)return;
+      panel.replaceChildren();
+      const groups=new Map();
+      const states=['printing','paused','idle','unknown'];
+      const labels=['Печать','Пауза','Ожидание','Нет данных'];
+      const colors=['#269b70','#d99b35','#7195dd','#888888'];
+      for(const item of data.items){
+        if(!groups.has(item.printer_id))groups.set(item.printer_id,{name:item.printer_name,values:[0,0,0,0]});
+        const i=states.indexOf(item.state);
+        if(i>=0)groups.get(item.printer_id).values[i]+=Math.max(0,Number(item.seconds)||0);
+      }
+      const make=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
+      panel.append(make('h3','Загрузка за зарегистрированное время'));
+      if(!groups.size){panel.append(make('p','Пока нет данных'));return;}
+      const fmt=s=>Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин '+Math.floor(s%60)+' с';
+      for(const g of groups.values()){
+        const total=g.values.reduce((a,b)=>a+b,0);
+        const row=make('div','');row.style.cssText='margin:10px 0';
+        row.append(make('strong',g.name+' · '+(total?Math.round(g.values[0]*100/total)+'%':'—')));
+        const bar=make('div','');bar.style.cssText='display:flex;height:12px;border-radius:5px;overflow:hidden;margin:5px 0';
+        g.values.forEach((v,i)=>{if(!v||!total)return;const part=make('span','');part.style.cssText='background:'+colors[i]+';width:'+v*100/total+'%';part.title=labels[i]+': '+fmt(v);bar.append(part);});
+        row.append(bar,make('small',g.values.map((v,i)=>labels[i]+': '+fmt(v)).join(' · ')));panel.append(row);
+      }
+      panel.append(make('small','Проценты рассчитаны по записанным интервалам, включая отсутствие телеметрии. Остановки сервера не учтены.'));
+    }catch(e){if(token===historyRequest)panel.textContent='Статистика недоступна: '+e.message;}
+  }
   async function loadHistory(){
     const token=++historyRequest;
+    loadUsage(token);
     $('historyError').textContent='Загрузка…';
     try{
       const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset+'&printer_id='+historyPrinter);
