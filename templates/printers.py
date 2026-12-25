@@ -17,7 +17,7 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=4"></script>
+<script defer src="/static/js/printers.js?v=5"></script>
 </head><body class="models" data-manage="__MANAGE__">
 __MENU__
 <main class="wrap">

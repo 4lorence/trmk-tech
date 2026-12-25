@@ -30,6 +30,7 @@ class Connection:
         import paho.mqtt.client as mqtt
         from printer_secrets import decrypt
         self.id = row["id"]
+        self.last_request = 0.0
         self.signature = (row["host"], row["serial"], row["access_cipher"])
         self.topic = "device/" + row["serial"] + "/report"
         self.request_topic = "device/" + row["serial"] + "/request"
@@ -52,10 +53,27 @@ class Connection:
         if reason_code.is_failure:
             _state(self.id, status="connection_error")
             return
-        _state(self.id, status="connected")
+        _state(self.id, status="connected", connected_at=time.time())
         client.subscribe(self.topic)
         # Запрос полного отчёта, без изменения параметров печати.
-        client.publish(self.request_topic, json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+        self.request_report()
+
+    def request_report(self):
+        self.last_request = time.monotonic()
+        self.client.publish(self.request_topic, json.dumps({"pushing": {"sequence_id": "0", "command": "pushall"}}))
+
+    def check_health(self):
+        if not self.client.is_connected():
+            return
+        state = snapshot(self.id)
+        last = max(state.get("last_seen", 0), state.get("connected_at", 0))
+        age = time.time() - last
+        if age > 180:
+            _state(self.id, status="offline")
+            return False
+        if age > 45 and time.monotonic() - self.last_request > 45:
+            self.request_report()
+        return True
 
     def on_disconnect(self, client, userdata, flags, reason_code, properties):
         _state(self.id, status="offline")
@@ -95,6 +113,8 @@ def _rows():
 
 async def monitor():
     connections = {}
+    retry_at = {}
+    failures = {}
     try:
         while True:
             try:
@@ -102,17 +122,32 @@ async def monitor():
                 wanted = {r["id"]: r for r in rows}
                 for key, conn in list(connections.items()):
                     row = wanted.get(key)
-                    if row is None or conn.signature != (row["host"], row["serial"], row["access_cipher"]):
+                    changed = row is None or conn.signature != (row["host"], row["serial"], row["access_cipher"])
+                    unhealthy = not changed and conn.check_health() is False
+                    if changed or unhealthy:
                         await asyncio.to_thread(conn.close)
                         del connections[key]
-                        with _lock:
-                            _states.pop(key, None)
+                        if changed:
+                            retry_at.pop(key, None)
+                            failures.pop(key, None)
+                            with _lock:
+                                _states.pop(key, None)
+                        else:
+                            retry_at[key] = time.monotonic() + 15
                 for key, row in wanted.items():
-                    if key not in connections:
+                    if key not in connections and time.monotonic() >= retry_at.get(key, 0):
                         try:
                             connections[key] = await asyncio.to_thread(Connection, row)
+                            failures.pop(key, None)
+                            retry_at.pop(key, None)
                         except Exception:
+                            failures[key] = failures.get(key, 0) + 1
+                            retry_at[key] = time.monotonic() + min(300, 10 * 2 ** min(failures[key], 5))
                             _state(key, status="configuration_error")
+                for key in list(retry_at):
+                    if key not in wanted:
+                        retry_at.pop(key, None)
+                        failures.pop(key, None)
                 with _lock:
                     for key in list(_states):
                         if key not in wanted:

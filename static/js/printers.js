@@ -5,7 +5,11 @@
   let current = null;
   let cards = new Map(), polling = false;
   async function api(path = '', options = {}) {
-    const response = await fetch('/api/printers' + path, options);
+    const controller = new AbortController();
+    const timer = setTimeout(()=>controller.abort(),path==='/discover'?25000:15000);
+    let response;
+    try { response = await fetch('/api/printers' + path, {...options,signal:controller.signal,cache:'no-store'}); }
+    finally { clearTimeout(timer); }
     if (!response.ok) {
       const data = await response.json().catch(() => ({}));
       throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка запроса');
