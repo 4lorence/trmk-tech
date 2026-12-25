@@ -32,20 +32,21 @@
   function stopVideo(v) {
     const p=players.get(v);
     players.delete(v);
-    if(p){p.ws.close();URL.revokeObjectURL(p.url);}
+    if(p){p.ws.onmessage=null;p.ws.onerror=null;p.ws.onclose=null;p.ws.close();URL.revokeObjectURL(p.url);}
     v.pause();v.removeAttribute('src');v.load();
     const state=previews.get(v);if(state)state.lastProgress=Date.now();
   }
   function startVideo(v,path) {
     stopVideo(v);
-    if(!window.MediaSource){v.dispatchEvent(new Event('error'));return;}
+    if(!window.MediaSource){v.title='Браузер не поддерживает MSE';const state=previews.get(v);if(state)state.retryAt=Infinity;else {$('cameraStatus').textContent=v.title;clearCamera();$('cameraRefresh').disabled=false;}return;}
     const ms=new MediaSource(), url=URL.createObjectURL(ms);
     const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+path);
     ws.binaryType='arraybuffer';
     const p={ws,url,queue:[],bytes:0,sb:null};
-    players.set(v,p);v.src=url;
+    players.set(v,p);v.src=url;v.title='Подключение камеры…';
     const active=()=>players.get(v)===p;
-    const fail=()=>{if(active())v.dispatchEvent(new Event('error'));};
+    const fail=()=>{if(active()){v.title='Нет связи · повторное подключение';v.dispatchEvent(new Event('error'));}};
+    v.onplaying=()=>{v.title='Прямой эфир';};
     function pump(){
       if(!active()||!p.sb||p.sb.updating)return;
       try{
@@ -91,7 +92,7 @@
   function retryPreview(v) {
     const p=previews.get(v);
     if (!p || !v.hasAttribute('src')) return;
-    p.retryAt=Date.now()+10000;
+    p.retryAt=Date.now()+10000+Math.random()*3000;
     stopVideo(v);
   }
   setInterval(()=>{
@@ -102,7 +103,7 @@
   },5000);
   function syncPreviews() { for (const v of previews.keys()) syncVideo(v); }
   document.addEventListener('visibilitychange',syncPreviews);
-  window.addEventListener('pagehide',()=>{for(const v of previews.keys())stopVideo(v);});
+  window.addEventListener('pagehide',()=>{for(const v of players.keys())stopVideo(v);});
   window.addEventListener('pageshow',syncPreviews);
   function open(p) {
     current = p;
