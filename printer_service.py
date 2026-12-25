@@ -208,6 +208,15 @@ async def monitor():
                     if key not in wanted:
                         retry_at.pop(key, None)
                         failures.pop(key, None)
+                # Persist observed jobs outside MQTT callbacks and the state lock.
+                from printer_history import observe
+                for key in wanted:
+                    try:
+                        state = snapshot(key)
+                        if time.time() - state.get("last_seen", 0) <= 90:
+                            await asyncio.to_thread(observe, key, state)
+                    except Exception:
+                        log.warning("Print history update failed for printer %s", key)
                 with _lock:
                     for key in list(_states):
                         if key not in wanted:
