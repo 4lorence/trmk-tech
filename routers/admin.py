@@ -174,6 +174,7 @@ def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", d
     return {
         "days": days,
         "recipient": recipient,
+        "unique_items": rows("SELECT COUNT(*) AS n FROM (SELECT name,category,unit"+source+" GROUP BY name,category,unit)")[0]["n"],
         "summary": rows("SELECT COUNT(DISTINCT user_name) AS recipients, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, SUM(CASE WHEN issue_id IS NULL THEN 1 ELSE 0 END) AS ungrouped" + source)[0],
         "recipients": rows("SELECT user_name AS recipient, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, MAX(created_at) AS last_issue" + source + " GROUP BY user_name ORDER BY issues DESC,user_name"),
         "units": rows("SELECT unit,SUM(qty) AS quantity" + source + " GROUP BY unit ORDER BY unit"),
@@ -182,6 +183,23 @@ def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", d
         "daily": rows("SELECT substr(created_at,1,10) AS day,COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues" + source + " GROUP BY day ORDER BY day"),
         "categories": rows("SELECT category,unit,SUM(qty) AS quantity" + source + " GROUP BY category,unit ORDER BY category,unit"),
     }
+
+
+@router.get("/api/admin/warehouse-history")
+def warehouse_history(request: Request, days: int = 30, recipient: str = "", page: int = 1, db=Depends(get_db)):
+    _require_admin(request, db)
+    if days not in (0,1,7,30,90,365) or page < 1 or page > 100000:
+        raise HTTPException(422, "Некорректный период или страница")
+    source = """ FROM tech_warehouse_moves WHERE operation='out' AND month_label='Киоск (планшет)'
+        AND (?=0 OR datetime(created_at)>=datetime('now', ?)) AND (?='' OR user_name=?)"""
+    params = (days, f"-{days} days", recipient, recipient)
+    groups = db.execute("SELECT COALESCE(issue_id,-id) AS issue, user_name AS recipient, MAX(created_at) AS date, COUNT(*) AS lines"+source+" GROUP BY issue,user_name ORDER BY date DESC,issue DESC LIMIT 21 OFFSET ?",params+((page-1)*20,)).fetchall()
+    result = []
+    for group in groups[:20]:
+        entry = dict(group)
+        entry["items"] = [dict(r) for r in db.execute("SELECT name,category,unit,qty"+source+" AND COALESCE(issue_id,-id)=? AND user_name=? ORDER BY id",params+(entry["issue"],entry["recipient"]))]
+        result.append(entry)
+    return {"items":result,"more":len(groups)>20,"page":page}
 
 
 @router.get("/api/admin/overview")
