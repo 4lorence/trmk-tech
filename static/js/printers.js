@@ -74,17 +74,27 @@
     results.textContent = 'Поиск принтеров в локальной сети…';
     try {
       const found = await api('/discover', {method:'POST'});
-      results.replaceChildren(node('h2','Результаты поиска'));
+      const heading = node('div','','farm-discovery-head');
+      const close = node('button','Закрыть','btn');
+      close.onclick = () => results.replaceChildren();
+      heading.append(node('h2','Найдено принтеров: '+found.length),close);
+      results.replaceChildren(heading);
+      const list = node('div','','farm-discovery-list');
+      results.append(list);
       if (!found.length) results.append(node('p','Новые принтеры не обнаружены. Можно добавить вручную.'));
       for (const p of found) {
-        const row = node('div','','actions');
-        row.append(node('p',p.name+' · '+p.host+' · '+(p.serial||'Серийный номер не получен')));
+        const row = node('div','','farm-found');
+        const info = node('div','','farm-found-info');
+        info.append(node('strong',p.name),node('small','IP: '+p.host),node('small','SN: '+(p.serial||'Не получен')));
+        row.append(info);
+        row.dataset.host = p.host;
+        row.dataset.serial = p.serial || '';
         const add = node('button','Добавить','btn');
         add.onclick = () => {
           open(null);
           for (const k of ['name','model','host','serial']) form.elements[k].value = p[k] || '';
         };
-        row.append(add); results.append(row);
+        row.append(add); list.append(row);
       }
     } catch(e) { results.textContent=e.message; }
     finally { discover.disabled=false; }
@@ -101,7 +111,17 @@
     data.enabled=form.elements.enabled.checked;
     try {
       await api(current?'/'+current.id:'',{method:current?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      editor.close(); await load();
+      editor.close();
+      for (const row of document.querySelectorAll('.farm-found')) {
+        if (row.dataset.host === data.host.trim() || (row.dataset.serial && row.dataset.serial.toUpperCase() === data.serial.trim().toUpperCase())) row.remove();
+      }
+      const list = document.querySelector('.farm-discovery-list');
+      if (list) {
+        const count = list.children.length;
+        if (!count) $('discoveryResults').replaceChildren();
+        else $('discoveryResults').querySelector('h2').textContent = 'Найдено принтеров: '+count;
+      }
+      await load();
     } catch(e) { $('editorError').textContent=e.message; }
     finally { submit.disabled=false; }
   };

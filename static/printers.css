@@ -34,3 +34,14 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
 #printerForm small{font-weight:400}
 #printerForm .actions .btn{flex:1;min-height:44px}
 @media(max-width:760px){.farm-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.farm .header h1{font-size:20px}.farm-toolbar{width:100%;margin:0}.farm-toolbar .btn{flex:1}.farm #gallery{grid-template-columns:1fr;gap:10px}.farm-stat{padding:12px}.farm-card{padding:14px}}
+
+.farm #discoveryResults{gap:8px}
+.farm-discovery-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.farm-discovery-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:8px}
+.farm #discoveryResults .farm-found{display:flex;align-items:center;gap:10px;padding:10px;border:1px solid var(--border-color);border-radius:10px;background:var(--surface-1)}
+.farm-found-info{flex:1;min-width:0;display:grid;gap:3px}
+.farm-found-info small{overflow-wrap:anywhere}
+.farm-found .btn{flex-shrink:0;min-height:40px}
+#printerForm h2,#printerForm .farm-check,#printerForm .actions,#editorError,#printerForm label:has([name=access_code]){grid-column:1/-1}
+@media(min-width:761px){.farm #printerEditor{width:min(650px,calc(100% - 32px))}#printerForm{grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}}
+@media(max-width:760px){.farm-stat{padding:9px 12px;gap:3px}.farm-stat strong{font-size:24px}.farm-summary{gap:6px}.farm #discoveryResults{padding:12px}.farm-found .btn{font-size:13px;padding:8px 10px}#printerForm{padding:16px;gap:10px}}
