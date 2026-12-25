@@ -41,3 +41,11 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         .replace("__CAN_EDIT_ITEMS__", "true" if can_edit_items else "false")
     )
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
+
+
+@router.get("/printers", response_class=HTMLResponse)
+def printers_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    from security import require_perm
+    from templates.printers import render_printers
+    user = require_perm(request, db, "menu.printers")
+    return HTMLResponse(render_printers(user), headers={"Cache-Control": "no-store"})

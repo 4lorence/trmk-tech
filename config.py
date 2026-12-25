@@ -43,6 +43,7 @@ PERMISSION_GROUPS = {
         "menu.akb": "АКБ",
         "menu.documents": "Документы",
         "menu.models": "3D-модели — просмотр каталога",
+        "menu.printers": "Ферма 3D-печати",
         "menu.tasks": "Задачи",
         "menu.info": "База знаний",
     },

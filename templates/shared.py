@@ -335,6 +335,8 @@ def build_drawer(current_user, active_page: str = "main") -> str:
             links += f'<a href="/documents" class="drawer-link {"active" if active_page == "documents" else ""}"><span class="drawer-icon">{ICONS["documents"]}</span><span>Документы</span></a>'
         if user_can(current_user, "menu.models"):
             links += f'<a href="/models" class="drawer-link {"active" if active_page == "models" else ""}"><span class="drawer-icon">{ICONS["models"]}</span><span>3D-модели</span></a>'
+        if user_can(current_user, "menu.printers"):
+            links += f'<a href="/printers" class="drawer-link {"active" if active_page == "printers" else ""}"><span class="drawer-icon">{ICONS["models"]}</span><span>Ферма 3D-печати</span></a>'
         if user_can(current_user, "menu.tasks"):
             links += f'<a href="/tasks" class="drawer-link {"active" if active_page == "tasks" else ""}"><span class="drawer-icon">{ICONS["tasks"]}</span><span>Задачи</span></a>'
         if user_can(current_user, "menu.info"):

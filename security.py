@@ -130,6 +130,7 @@ SECTIONS = {
     "/uchet/akb": "menu.akb",
     "/documents": "menu.documents",
     "/models": "menu.models",
+    "/printers": "menu.printers",
     "/tasks": "menu.tasks",
     "/info": "menu.info",
 }
