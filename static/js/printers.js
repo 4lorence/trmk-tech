@@ -27,11 +27,33 @@
     }
     return response.json();
   }
+  const previews = new Map();
+  function stopVideo(v) {
+    v.pause(); v.removeAttribute('src'); v.load();
+  }
+  function syncVideo(v) {
+    const p = previews.get(v);
+    if (!p) return;
+    if (!document.hidden && p.visible && !cameraDialog.open) {
+      if (!v.hasAttribute('src')) v.src = p.url;
+    } else if (v.hasAttribute('src')) stopVideo(v);
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const e of entries) {
+      const p = previews.get(e.target);
+      if (p) { p.visible = e.isIntersecting; syncVideo(e.target); }
+    }
+  });
+  function syncPreviews() { for (const v of previews.keys()) syncVideo(v); }
+  document.addEventListener('visibilitychange',syncPreviews);
+  window.addEventListener('pagehide',()=>{for(const v of previews.keys())stopVideo(v);});
+  window.addEventListener('pageshow',syncPreviews);
   function open(p) {
     current = p;
     form.reset();
     $('editorError').textContent = '';
     if (p) for (const k of ['name','model','host','serial']) form.elements[k].value = p[k];
+    form.elements.camera_preview.checked = p ? !!p.camera_preview : true;
     form.elements.enabled.checked = p ? !!p.enabled : true;
     $('accessHint').textContent = p && p.has_access_code ? 'Код сохранён. Оставьте поле пустым, чтобы не менять его.' : 'Код можно указать позже.';
     editor.showModal();
@@ -85,7 +107,7 @@
     }
   }
   $('cameraClose').onclick = () => cameraDialog.close();
-  cameraDialog.addEventListener('close',clearCamera);
+  cameraDialog.addEventListener('close',()=>{clearCamera();syncPreviews();});
   $('cameraRefresh').onclick = cameraFrame;
   $('cameraLive').onclick = () => {
     if (liveMode) { clearCamera(); cameraFrame(); return; }
@@ -112,6 +134,8 @@
       const items = await api();
       $('printerError').textContent = '';
       const gallery = $('gallery');
+      for (const v of previews.keys()) { observer.unobserve(v); stopVideo(v); }
+      previews.clear();
       gallery.replaceChildren();
       cards = new Map();
       if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
@@ -126,11 +150,22 @@
         body.append(telemetry);
         cards.set(String(p.id), telemetry);
         if (document.body.dataset.camera === '1' && p.enabled && p.has_access_code) {
+          if (p.camera_preview) {
+            const v = document.createElement('video');
+            v.className='farm-preview-video';
+            v.muted=true; v.autoplay=true; v.playsInline=true;
+            v.style.cssText='width:100%;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:10px';
+            previews.set(v,{visible:false,url:'/api/printers/'+p.id+'/camera/video?preview=true'});
+            v.addEventListener('error',()=>{const state=previews.get(v);if(state && v.hasAttribute('src')){stopVideo(v);setTimeout(()=>syncVideo(v),10000);}});
+            body.insertBefore(v,telemetry);
+            observer.observe(v);
+          }
           const camera = node('button','Открыть камеру','btn farm-camera-button');
           camera.onclick = () => {
             cameraId = p.id;
             $('cameraTitle').textContent = 'Камера · '+p.name;
             cameraDialog.showModal();
+            syncPreviews();
             $('cameraAuto').checked = false;
             cameraFrame();
           };
@@ -198,7 +233,7 @@
     submit.disabled=true;
     const data = Object.fromEntries(new FormData(form));
     data.enabled=form.elements.enabled.checked;
-    data.camera_preview=false;
+    data.camera_preview=form.elements.camera_preview.checked;
     try {
       await api(current?'/'+current.id:'',{method:current?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
       editor.close();
