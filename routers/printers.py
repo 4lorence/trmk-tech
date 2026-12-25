@@ -17,7 +17,7 @@ class PrinterInput(BaseModel):
     serial: str
     enabled: bool = True
     access_code: str = ""
-    camera_preview: bool = True
+    camera_preview: bool = False
 
 
 def values(data):
@@ -161,6 +161,6 @@ def camera_live(printer_id: int, request: Request, preview: bool = False, db: sq
         raise HTTPException(404, "Принтер не найден")
     if not row["enabled"] or not row["access_cipher"]:
         raise HTTPException(409, "Камера не настроена")
-    if preview and not row["camera_preview"]:
+    if preview:
         raise HTTPException(409, "Миниатюра отключена")
     return StreamingResponse(stream(row["host"], row["access_cipher"], preview=preview), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control":"no-store","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"})
