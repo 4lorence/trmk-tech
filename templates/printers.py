@@ -18,40 +18,43 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=39"></script>
-<link rel="stylesheet" href="/static/printers.css?v=39">
+<script defer src="/static/js/printers.js?v=40"></script>
+<link rel="stylesheet" href="/static/printers.css?v=40">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
-<header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><div class="farm-toolbar"><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button><button class="btn" id="discoverPrinters" hidden>Найти принтеры</button></div></header>
-<section id="farmSummary" class="farm-summary" aria-label="Статистика фермы"></section>
+<header class="header farm-heading">
+  <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1>
+  <div class="farm-toolbar"><button class="btn" id="historyOpen">История печати</button><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button></div>
+</header>
+<section class="farm-overview" aria-label="Статистика фермы">
+  <div id="farmSummary" class="farm-summary"></div>
+  <span id="farmConnection" role="status">Загрузка…</span>
+</section>
 <p id="printerError" role="alert"></p><section id="discoveryResults" aria-live="polite"></section>
 <section class="farm-controls" aria-label="Настройки отображения">
-  <div class="farm-view-switch" role="group" aria-label="Вид карточек">
-    <button class="btn" id="compactView" aria-pressed="false">Компактный</button>
-    <button class="btn" id="detailView" aria-pressed="true">Подробный</button>
-    <button class="btn" id="camerasView" aria-pressed="false" hidden>Камеры</button>
-    <button class="btn" id="tvView" aria-pressed="false">Телевизор</button>
-    <button class="btn" id="problemsView" aria-pressed="false">Проблемы</button>
-  </div>
   <div class="farm-tools">
-    <label class="farm-sort-label"><select class="select" id="farmSort" aria-label="Сортировка принтеров">
+    <select class="select" id="farmView" aria-label="Режим отображения">
+      <option value="compact">Компактный</option><option value="detail">Подробный</option>
+      <option value="cameras">Камеры</option><option value="tv">Телевизор</option><option value="problems">Проблемы</option>
+    </select>
+    <select class="select" id="farmSort" aria-label="Сортировка принтеров">
       <option value="name">По названию</option><option value="problem">Проблемы первыми</option>
       <option value="remaining">Скоро завершатся</option><option value="progress">По готовности</option>
       <option value="idle">Свободные первыми</option><option value="manual">Вручную</option>
-    </select></label>
-    <details id="farmOptions"><summary class="btn">Вид и порядок ▾</summary><div>
+    </select>
+    <details id="farmOptions"><summary class="btn">Настройки</summary><div>
+      <label id="previewOption" hidden>Камеры <select class="select" id="farmPreviewLimit" aria-label="Количество видеопотоков"><option value="all">Все</option><option value="0">Выключены</option><option value="1">Одна (экономно)</option><option value="2">Две (экономно)</option><option value="4">Четыре (экономно)</option></select></label>
       <label><input id="farmAutoSort" type="checkbox"> Автоматическая сортировка</label>
+      <button class="btn" id="toggleAms" aria-pressed="true">Скрыть AMS</button>
       <button class="btn" id="farmReorder">Обновить порядок</button>
       <button class="btn" id="farmReload">Обновить список</button>
-      <button class="btn" id="toggleAms" aria-pressed="true">Скрыть AMS</button>
-      <label id="previewOption" hidden>Видеопотоки <select class="select" id="farmPreviewLimit" aria-label="Лимит видеопотоков"><option value="0">Выключены</option><option value="1">Один</option><option value="2">Два</option><option value="4">Четыре</option></select></label>
+      <button class="btn" id="discoverPrinters" hidden>Найти принтеры</button>
+      <button class="btn" id="farmFull">На весь экран</button>
     </div></details>
-    <button class="btn" id="farmFull">На весь экран</button>
-    <button class="btn" id="historyOpen">История печати</button>
   </div>
+  <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" hidden></span></div>
 </section>
-<div class="farm-feed"><span id="farmConnection" role="status">Загрузка телеметрии…</span><span id="farmShown"></span><span id="farmPreviewInfo" hidden></span></div>
 <section id="gallery" aria-label="Принтеры">
 <div class="empty-models">Загрузка…</div>
 </section>
