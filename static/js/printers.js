@@ -45,11 +45,14 @@
         const title=document.createElement('small');title.textContent=label;
         const count=document.createElement('strong');count.textContent=value;card.append(title,count);$('historySummary').append(card);
       }
+      const completed=(summary.finished||0)+(summary.failed||0);
+      const duration=seconds=>{const m=Math.floor(Math.max(0,seconds)/60);return Math.floor(m/60)+' ч '+m%60+' мин';};
+      $('historyMetrics').textContent='Успешность завершённых заданий: '+(completed?Math.round((summary.finished||0)*100/completed)+'%':'—')+' · Наблюдаемая длительность заданий: '+duration(data.metrics?.observed_seconds||0);
       $('historyRows').replaceChildren();
       const date=v=>v?new Date(v*1000).toLocaleString('ru-RU'):'—';
       for(const item of data.items){
         const tr=document.createElement('tr');
-        for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
+        for(const value of [item.printer_name,item.task_name||item.filename||'—',date(item.first_seen),date(item.ended_at),duration((item.ended_at||item.last_seen)-item.first_seen),labels[item.status]||item.status,item.progress==null?'—':item.progress+'%']){
           const td=document.createElement('td');td.textContent=value;td.style.cssText='padding:8px;max-width:260px;overflow-wrap:anywhere;border-bottom:1px solid var(--border-color)';tr.append(td);
         }
         $('historyRows').append(tr);
