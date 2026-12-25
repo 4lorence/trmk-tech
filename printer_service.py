@@ -115,6 +115,32 @@ class Connection:
                    "nozzle_target_temper", "bed_target_temper",
                    "subtask_name", "gcode_file", "task_id", "subtask_id", "project_id", "print_error", "layer_num", "total_layer_num")
         clean = clean_report(fields, allowed)
+        # Retain only selected AMS telemetry, never the complete MQTT report.
+        ams = fields.get("ams")
+        if isinstance(ams, dict):
+            previous = snapshot(self.id).get("ams", {})
+            merged = dict(previous)
+            for key in ("tray_now", "tray_tar", "ams_exist_bits", "tray_exist_bits"):
+                value = ams.get(key)
+                if isinstance(value, (str, int)) and not isinstance(value, bool):
+                    merged[key] = str(value)[:32]
+            units = ams.get("ams")
+            if isinstance(units, list):
+                safe_units = []
+                for unit in units[:32]:
+                    if not isinstance(unit, dict):
+                        continue
+                    safe = {k: str(unit[k])[:32] for k in ("id", "humidity", "humidity_raw", "temp")
+                            if isinstance(unit.get(k), (str, int, float))}
+                    trays = unit.get("tray")
+                    if isinstance(trays, list):
+                        safe["tray"] = [
+                            {k: str(tray[k])[:80] for k in ("id", "tray_type", "tray_color", "remain", "tray_info_idx")
+                             if isinstance(tray.get(k), (str, int, float))}
+                            for tray in trays[:16] if isinstance(tray, dict)]
+                    safe_units.append(safe)
+                merged["ams"] = safe_units
+            clean["ams"] = merged
         if clean:
             with _lock:
                 state = _states.setdefault(self.id, {})
