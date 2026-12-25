@@ -12,7 +12,7 @@
     n.onclick=async e=>{
       e.preventDefault();
       n.disabled=true;
-      try { await fn(); } catch(err) { alert(err.message); }
+      try { await fn(); } catch(err) { toast(err.message,'error'); }
       finally { n.disabled=false; }
     };
     return n;
@@ -53,12 +53,18 @@
   const tabs={users:'Пользователи',roles:'Роли',sessions:'Сессии',history:'Журнал',visits:'Посещения',analytics:'Аналитика склада',backups:'Копии',server:'Сервер',settings:'Настройки',updates:'Обновления'};
   const params=new URLSearchParams(location.search);
   const tab=Object.hasOwn(tabs,params.get('tab'))?params.get('tab'):'users';
+  const jump=el('select','select admin-jump');
+  jump.setAttribute('aria-label','Раздел администрирования');
   for(const [key,name] of Object.entries(tabs)){
+    jump.add(new Option(name,key));
     const a=link(name,'?tab='+key);
     a.className='tab-btn'+(key===tab?' active':'');
     if(key===tab)a.setAttribute('aria-current','page');
     $('.tabs').append(a);
   }
+  jump.value=tab;
+  jump.onchange=()=>location.assign('?tab='+jump.value);
+  $('.tabs').after(jump);
   if(['history','visits'].includes(tab)){
     const form=el('form','aLine');
     const input=el('input','input'), day=el('input','input');
@@ -123,8 +129,8 @@
         (roles[preset.value]||[]).map(k=>labels[k]).join(' · ')||'Текущие права сохранятся';
     };
     const save=button('Сохранить',async()=>{
-      if(role.value!==u.role&&!confirm('Изменить роль на «'+role.selectedOptions[0].text+'»?'))return;
-      if(preset.value&&role.value==='user'&&!confirm('Заменить индивидуальные права выбранным шаблоном?'))return;
+      if(role.value!==u.role&&!await workUI.ask('Изменить роль на «'+role.selectedOptions[0].text+'»?','Применить'))return;
+      if(preset.value&&role.value==='user'&&!await workUI.ask('Заменить индивидуальные права выбранным шаблоном?','Применить'))return;
       await api(path+'profile','PATCH',{username:name.value,role:role.value,
         permissions:preset.value&&role.value==='user'?roles[preset.value]:null,
         kiosk:boxes.kiosk.checked,registry:boxes.registry.checked,tasks:boxes.tasks.checked});
@@ -138,7 +144,7 @@
       location.reload();
     });
     const access=async action=>{
-      if(!confirm('Завершить все сеансы пользователя и применить действие?'))return;
+      if(!await workUI.ask('Завершить все сеансы пользователя и применить действие?','Завершить',true))return;
       await api(path+'access?action='+action,'POST');
       location.reload();
     };
@@ -181,13 +187,18 @@
         const r=await fetch(form.action,{method:'POST',body:new FormData(form)});
         if(!r.ok)throw Error((await r.json()).detail||'Не удалось создать пользователя');
         location.reload();
-      }catch(err){alert(err.message);}
+      }catch(err){toast(err.message,'error');}
       finally{submit.disabled=false;}
     };
     const query=$('#findUser');
+    const saved=workUI.read();
+    workUI.apply(['findUser'],saved);
+    workUI.remember(()=>workUI.values(['findUser']));
     query.oninput=()=>document.querySelectorAll('.user-item').forEach(n=>{
       n.hidden=!$('.user-name',n).textContent.toLowerCase().includes(query.value.toLowerCase().trim());
     });
+    query.oninput();
+    workUI.restore(saved.pos);
     for(const u of data.users){
       const row=$('.user-item[data-uid="'+u.id+'"]');
       if(!row)continue;
@@ -206,7 +217,7 @@
       box.append(el('b','',s.username+(s.current?' · это устройство':'')),hint(s.browser+' · '+s.ip),
         hint('Вход '+when(s.started)+' · Активность '+when(s.seen)));
       p.append(line(box,button('Завершить',async()=>{
-        if(!confirm('Завершить сессию '+s.username+'?'))return;
+        if(!await workUI.ask('Завершить сессию '+s.username+'?','Завершить',true))return;
         await api('sessions/'+s.id,'DELETE'); location.reload();
       })));
     }
@@ -229,7 +240,7 @@
       e.preventDefault();
       const body={};
       for(const k of Object.keys(cfg))body[k]=k==='daily'?form.elements[k].checked:Number(form.elements[k].value);
-      try{await api('settings','PUT',body); toast('Настройки сохранены','success');}catch(err){alert(err.message);}
+      try{await api('settings','PUT',body); toast('Настройки сохранены','success');}catch(err){toast(err.message,'error');}
     };
     p.append(form);
   }

@@ -216,13 +216,6 @@ let articlesData = [];
 let currentView = 'articles';
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
-function toast(msg, type='info') {
-  const c = document.getElementById('toasts'); const t = document.createElement('div');
-  t.className = 'toast ' + type; t.innerHTML = `<span>${msg}</span><button class="toast-close" onclick="this.parentElement.remove()">✕</button><div class="toast-progress"></div>`;
-  c.appendChild(t); requestAnimationFrame(() => t.classList.add('show'));
-  setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200);
-}
-
 function openLightbox(src) {
   document.getElementById('lightboxImg').src = src;
   document.getElementById('lightbox').style.display = 'flex';
@@ -275,11 +268,11 @@ function switchView(view) {
     sidebar.classList.add('show');
     btnNew.style.display = CAN_CREATE ? 'inline-flex' : 'none';
     content.innerHTML = '<div class="empty-state">Выберите статью в меню слева...</div>';
-    loadArticles(document.getElementById('searchInput').value.trim());
+    return loadArticles(document.getElementById('searchInput').value.trim());
   } else {
     sidebar.hidden = true;
     btnNew.style.display = 'none';
-    loadVideos();
+    return loadVideos();
   }
 }
 
@@ -650,7 +643,7 @@ async function saveArticle(id) {
 }
 
 async function deleteArticle(id) {
-  if (!confirm('Удалить статью и все её файлы?')) return;
+  if (!await workUI.ask('Удалить статью и все её файлы?','Удалить',true)) return;
   try {
     const r = await fetch(`/api/info/articles/${id}`, { method: 'DELETE' });
     if (!r.ok) throw new Error();
@@ -678,7 +671,7 @@ async function submitComment(articleId) {
 }
 
 async function deleteComment(commentId, articleId) {
-  if (!confirm('Удалить комментарий?')) return;
+  if (!await workUI.ask('Удалить комментарий?','Удалить',true)) return;
   try {
     const r = await fetch(`/api/info/comments/${commentId}`, { method: 'DELETE' });
     if (!r.ok) throw new Error();
@@ -687,8 +680,12 @@ async function deleteComment(commentId, articleId) {
   } catch(e) { toast('Ошибка', 'error'); }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-  switchView('articles');
+document.addEventListener('DOMContentLoaded', async () => {
+  const saved=workUI.read(),box=document.getElementById('sidebar');
+  workUI.apply(['searchInput'],saved);
+  workUI.remember(()=>({currentView,...workUI.values(['searchInput'])}),box);
+  await switchView(saved.currentView==='videos'?'videos':'articles');
+  workUI.restore(saved.pos,box);
 });
 </script>
 </body></html>"""

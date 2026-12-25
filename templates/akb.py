@@ -52,7 +52,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/akb.css?v=22">
-<script src="/static/js/akb.js?v=29" defer></script>
+<script src="/static/js/akb.js?v=37" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
 <div class="toasts" id="toasts"></div>
@@ -140,14 +140,6 @@ __DRAWER_CSS__
         <button type="submit" class="btn btn-primary" id="addBatBtn">Добавить</button>
       </div>
     </form>
-  </div>
-</div>
-
-<div id="confirmModal" class="modal-overlay" onclick="if(event.target===this)closeConfirm()">
-  <div class="modal">
-    <h3 id="confirmTitle">Удалить?</h3>
-    <p id="confirmText" style="font-size:13px;color:var(--text-secondary);margin-bottom:20px;line-height:1.5;"></p>
-    <div class="modal-btns"><button class="btn btn-ghost" onclick="closeConfirm()">Отмена</button><button class="btn btn-primary" id="confirmBtn" onclick="doConfirm()" style="background:var(--danger);color:white;">Удалить</button></div>
   </div>
 </div>
 

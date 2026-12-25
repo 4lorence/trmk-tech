@@ -149,9 +149,9 @@
     box.showModal();
     send('start',{resume:window.activeCountId});
   };
-  window.removeStock=(b,ref,balance,moves)=>{
+  window.removeStock=async (b,ref,balance,moves)=>{
     const d=b.dataset;
-    if(confirm('Удалить «'+d.name+'» из раздела «'+d.cat+'»? Остаток '+balance+' '+d.unit+'. История сохранится.'))
+    if(await workUI.ask('Удалить «'+d.name+'» из раздела «'+d.cat+'»? Остаток '+balance+' '+d.unit+'. История сохранится.','Удалить',true))
       send('remove',{ref,balance,moves,name:d.name,confirm:true});
   };
   function edit(k=''){
@@ -227,8 +227,8 @@
           mark.title=checked.has(k)?'Снять отметку':'Подтвердить текущее количество';
         }
         button(pending.has(k)?'Перепроверить':'Изменить',()=>edit(k));
-        if(canDelete)button('✕',()=>{
-          if(confirm('Удалить «'+r.name+'» ('+r.category+', '+r.balance+' '+r.unit+') из черновика?'))
+        if(canDelete)button('✕',async()=>{
+          if(await workUI.ask('Удалить «'+r.name+'» ('+r.category+', '+r.balance+' '+r.unit+') из черновика?','Удалить',true))
             send('delete',{key:k,confirm:true});
         }).setAttribute('aria-label','Удалить '+r.name);
       }
@@ -277,22 +277,25 @@
     el('Expand').textContent=full?'Свернуть':'На весь экран';
     el('Expand').setAttribute('aria-pressed',String(full));
   };
-  const safeClose=()=>!busy&&(form.hidden||confirm('Закрыть без сохранения открытой строки? Остальной черновик сохранится.'));
-  el('Close').onclick=()=>{if(safeClose()){rememberView();box.close();}};
-  box.oncancel=e=>{if(!safeClose())e.preventDefault();else rememberView();};
+  el('Close').onclick=async()=>{
+    if(busy)return;
+    if(!form.hidden&&!await workUI.ask('Закрыть без сохранения открытой строки? Остальной черновик сохранится.','Закрыть без сохранения',true))return;
+    rememberView();box.close();
+  };
+  box.oncancel=e=>{e.preventDefault();el('Close').click();};
   window.addEventListener('beforeunload',e=>{
     if(box.open&&!form.hidden){e.preventDefault();e.returnValue='';}
   });
-  el('Finish').onclick=()=>{
+  el('Finish').onclick=async()=>{
     const left=sorted.length-checked.size;
     const warning=left?'Не проверено позиций: '+left+'. Они будут проведены с текущими значениями черновика.\n':'';
-    if(confirm(warning+el('Summary').textContent+'. Применить изменения по всем разделам и страницам?'))send('finish');
+    if(await workUI.ask(warning+el('Summary').textContent+'. Применить изменения по всем разделам и страницам?','Завершить инвентаризацию'))send('finish');
   };
   el('Undo').onclick=()=>send('undo');
-  el('Cancel').onclick=()=>{
-    if(confirm((draft.readonly?'Это черновик другого сотрудника. ':'')+'Отменить всю инвентаризацию №'+draft.id+'? Все правки черновика будут потеряны. Для перерыва нажмите «Закрыть черновик».'))send('cancel');
+  el('Cancel').onclick=async()=>{
+    if(await workUI.ask((draft.readonly?'Это черновик другого сотрудника. ':'')+'Отменить всю инвентаризацию №'+draft.id+'? Все правки черновика будут потеряны. Для перерыва нажмите «Закрыть черновик».','Отменить инвентаризацию',true))send('cancel');
   };
-  el('Refresh').onclick=()=>{
-    if(confirm('Сверить с текущим складом? Введённые значения сохранятся. Изменившиеся позиции нужно будет перепроверить.'))send('refresh');
+  el('Refresh').onclick=async()=>{
+    if(await workUI.ask('Сверить с текущим складом? Введённые значения сохранятся. Изменившиеся позиции нужно будет перепроверить.','Сверить'))send('refresh');
   };
 })();

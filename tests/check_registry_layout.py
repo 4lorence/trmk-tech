@@ -74,6 +74,12 @@ def run():
         assert page.inner_text("#rangeInfo") == "Показано 1–20 из 42"
         page.fill("#searchField", "бумага а4 82")
         assert page.locator("#pcTableBody tr").count() == 1
+        page.reload()
+        page.wait_for_selector("#pcTableBody tr")
+        assert page.input_value("#priority")=="Срочно" and page.locator("#pcTableBody tr").count()==1
+        page.click("#clearFilters")
+        page.click(".undo-filter .toast-btn")
+        assert page.input_value("#searchField")=="бумага а4 82"
         page.click("#clearFilters")
         page.click("#sortName")
         assert page.locator("#pcTableBody .request-name").first.inner_text() == "Бумага А4 0"
@@ -85,6 +91,9 @@ def run():
         page.reload()
         page.wait_for_selector("#pcTableBody tr")
         assert page.locator("#pcTableBody tr").count() == 50
+        page.eval_on_selector(".table-wrap","el=>el.scrollTop=432")
+        page.reload()
+        page.wait_for_function("document.querySelector('.table-wrap').scrollTop > 400")
         page.goto("http://registry.test/registry#item-1")
         page.wait_for_selector("#item-1")
         assert client.post("/login", data=dict(username="Reader", password="test-only")).status_code == 303

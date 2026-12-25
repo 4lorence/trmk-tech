@@ -77,6 +77,11 @@ function render() {
       <p>${items.length ? 'Измените запрос или сбросьте фильтры.' : !archive && rights.has('create') ? 'Нажмите «Добавить», чтобы загрузить первый файл.' : ''}</p></div>`;
 }
 
+const modelFields=['modelSearch',...Object.keys(filters),'order'];
+let savedModels=location.hash?null:workUI.read();
+if(savedModels?.archive&&rights.has('archive'))archive=true;
+const modelView=()=>({...workUI.values(modelFields),limit,archive});
+workUI.remember(()=>savedModels?null:modelView());
 async function load(reset=false) {
   const token = ++loadId;
   $('newModel').hidden = archive || !rights.has('create');
@@ -95,6 +100,12 @@ async function load(reset=false) {
       if (k === 'category') $('categories').replaceChildren(...values.map(v => new Option(v,v)));
     }
     limit = 24;
+    if(savedModels&&!reset){
+      workUI.apply(modelFields,savedModels);
+      limit=Math.max(24,Number(savedModels.limit)||24);
+      workUI.restore(savedModels.pos);
+    }
+    savedModels=null;
     render();
   } catch (e) {
     items = [];
@@ -269,7 +280,7 @@ function showFile(file) {
     const button=batch.querySelector('button'),status=batch.querySelector('small');
     if(button.disabled)return;
     const data=new FormData(batch);
-    if(!confirm(`Записать изготовление «${m.title}» — ${data.get('qty')} ${unit(m)}?`))return;
+    if(!await workUI.ask(`Записать изготовление «${m.title}» — ${data.get('qty')} ${unit(m)}?`,'Записать'))return;
     data.set('revision',m.revision);
     button.disabled=true;
     try{
@@ -285,7 +296,7 @@ function showFile(file) {
   $('versions').onchange = e => showFile(m.files.find(f => f.version === Number(e.target.value)));
   if ($('editModel')) $('editModel').onclick = () => edit(m);
   if ($('moveModel')) $('moveModel').onclick = async () => {
-    if (!confirm((m.archived ? 'Восстановить' : 'Переместить в архив') + ' «' + m.title + '»?')) return;
+    if (!await workUI.ask((m.archived ? 'Восстановить' : 'Переместить в архив') + ' «' + m.title + '»?',m.archived?'Восстановить':'В архив',!m.archived)) return;
     const data = new FormData();
     data.set('revision', m.revision);
     data.set('archived', !m.archived);
@@ -425,12 +436,19 @@ $('gallery').onclick = e => {
 $('archived').onclick = () => { archive = true; load(true); };
 $('live').onclick = () => { archive = false; load(true); };
 $('clear').onclick = () => {
+  const saved=modelView(), pos=workUI.position();
+  toast('Фильтры сброшены','info',()=>{
+    workUI.apply(modelFields,saved);
+    limit=saved.limit;
+    render();
+    workUI.restore(pos);
+  });
   $('modelSearch').value = '';
   for (const k of Object.keys(filters)) $(k).value = '';
   render();
 };
 $('more').onclick = () => { limit += 24; render(); };
-document.querySelector('.library-tools').oninput = () => { limit = 24; render(); };
+document.querySelector('.library-tools').oninput = () => { savedModels=null; limit = 24; render(); };
 function followLink() {
   const match = location.hash.match(/^#model-(\d+)$/);
   if (match) openModel(Number(match[1]));

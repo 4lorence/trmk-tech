@@ -129,26 +129,45 @@ reg('choosePage').onchange = e => {
   syncTgBar();
   renderAll();
 };
-reg('sortName').onclick = e => {
-  sortDirection = sortDirection === 1 ? -1 : sortDirection + 1;
-  e.currentTarget.parentElement.setAttribute('aria-sort', ['descending','none','ascending'][sortDirection + 1]);
-  e.currentTarget.querySelector('span').textContent = ['↓','↕','↑'][sortDirection + 1];
+function setSort(value) {
+  sortDirection = value;
+  const button=reg('sortName');
+  button.parentElement.setAttribute('aria-sort', ['descending','none','ascending'][sortDirection + 1]);
+  button.querySelector('span').textContent = ['↓','↕','↑'][sortDirection + 1];
+}
+reg('sortName').onclick = () => {
+  setSort(sortDirection === 1 ? -1 : sortDirection + 1);
   goToPage();
 };
 const tabs = document.querySelectorAll('.reg-tools .filter-btn');
-tabs.forEach(tab => tab.onclick = () => {
+function setTab(tab) {
   activeFilter = tab.dataset.filter;
   tabs.forEach(t => {
     t.classList.toggle('active', t === tab);
     t.setAttribute('aria-pressed', String(t === tab));
   });
-  goToPage();
-});
-reg('clearFilters').onclick = () => {
+}
+tabs.forEach(tab=>tab.onclick=()=>{setTab(tab);goToPage();});
+const registryFields=['searchField','personFilter','priority'];
+const registryBox=document.querySelector('.table-wrap');
+const registrySnapshot=()=>({...workUI.values(registryFields),activeFilter,currentPage,sortDirection});
+let previousRegistry=pendingItem?null:workUI.read();
+function restoreRegistry(saved){
+  workUI.apply(registryFields,saved);
+  document.dispatchEvent(new Event('filters-restored'));
+  setTab([...tabs].find(tab=>tab.dataset.filter===saved.activeFilter)||tabs[0]);
+  setSort([-1,1].includes(saved.sortDirection)?saved.sortDirection:0);
+  currentPage=Math.max(1,Number(saved.currentPage)||1);
+  workUI.restore(saved.pos,registryBox);
+}
+workUI.remember(()=>previousRegistry?null:registrySnapshot(),registryBox);
+reg('clearFilters').onclick = event => {
+  const saved={...registrySnapshot(),pos:workUI.position(registryBox)};
+  if(event.isTrusted)toast('Фильтры сброшены','info',()=>{restoreRegistry(saved);renderAll();});
   reg('searchField').value = reg('personFilter').value = priorityFilter.value = '';
   tabs[0].click();
 };
-reg('searchField').oninput = reg('personFilter').onchange = priorityFilter.onchange = () => goToPage();
+reg('searchField').oninput = reg('personFilter').onchange = priorityFilter.onchange = () => {previousRegistry=null;goToPage();};
 reg('pageSize').onchange = () => { saveView(); goToPage(); };
 reg('summaryToggle').onclick = () => {
   reg('summary').hidden = !reg('summary').hidden;

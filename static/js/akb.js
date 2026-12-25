@@ -13,7 +13,7 @@ if (addForm) {
     const addBtn = document.getElementById('addBatBtn'); addBtn.disabled = true; addBtn.textContent = '...';
     try {
       const r = await fetch('/api/batteries', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-      if (!r.ok) { const err = await r.json().catch(() => ({})); toast(esc(err.detail || 'Ошибка'), 'error'); return; }
+      if (!r.ok) { const err = await r.json().catch(() => ({})); toast(err.detail || 'Ошибка', 'error'); return; }
       const item = await r.json(); location.hash = 'bat-' + item.id; location.reload();
     } catch(err) { toast('Ошибка сети', 'error'); } finally { addBtn.disabled = false; addBtn.textContent = 'Добавить'; }
   });
@@ -30,7 +30,7 @@ const number = n => Number(n).toLocaleString('ru-RU');
 const fold = value => value.toLowerCase().replaceAll('ё', 'е');
 let sortKey = 'capacity';
 let direction = -1;
-let deleting = null;
+
 
 function totals() {
   const sums = new Map([['', 0]]);
@@ -84,7 +84,18 @@ function clearFilters() {
   search.value = category.value = chem.value = stock.value = '';
   filter();
 }
-akb('akbReset').onclick = clearFilters;
+const akbFields=['searchField','akbCategory','akbChem','akbStock'];
+const akbBox=table.parentElement;
+akb('akbReset').onclick=()=>{
+  const saved=workUI.values(akbFields),pos=workUI.position(akbBox);
+  clearFilters();
+  toast('Фильтры сброшены','info',()=>{
+    workUI.apply(akbFields,saved);
+    document.dispatchEvent(new Event("filters-restored"));
+    filter();
+    workUI.restore(pos,akbBox);
+  });
+};
 
 const sortSelect = akb('akbSort');
 const sortPreference = 'akb.sort.' + document.body.dataset.account;
@@ -169,7 +180,7 @@ async function saveField(input) {
       row.animate([{backgroundColor:'var(--accent-glow)'},{backgroundColor:'transparent'}],450);
     totals();
     filter(false);
-    if(conflict) toast(esc(data.detail),'error');
+    if(conflict) toast(data.detail,'error');
     else toast('Сохранено', 'success');
   } catch {
     input.value = old;
@@ -185,27 +196,16 @@ table.onkeydown = e => {
   if (e.key === 'Escape') e.target.value = e.target.closest('tr').dataset[e.target.name];
   if (e.key === 'Enter' || e.key === 'Escape') e.target.blur();
 };
-table.addEventListener('click', e => {
+table.addEventListener('click', async e => {
   if(e.target.matches('.add-note')){
     e.target.closest('td').classList.add('writing');
     e.target.nextElementSibling.focus();
     return;
   }
   if (!e.target.closest('.row-del')) return;
-  deleting = e.target.closest('tr');
-  const d = deleting.dataset;
-  akb('confirmText').textContent = [d.capacity + ' мАч', d.chemistry, deleting.querySelector('.category').textContent, d.quantity + ' шт.'].join(' · ');
-  akb('confirmModal').classList.add('show');
-  akb('confirmModal').querySelector('button').focus();
-});
-function closeConfirm() {
-  akb('confirmModal').classList.remove('show');
-  deleting = null;
-}
-async function doConfirm() {
-  const row = deleting;
-  closeConfirm();
-  if (!row) return;
+  const row=e.target.closest('tr'),d=row.dataset;
+  const name=[d.capacity+' мАч',d.chemistry,row.querySelector('.category').textContent,d.quantity+' шт.'].join(' · ');
+  if(!await workUI.ask('Удалить АКБ? '+name,'Удалить',true))return;
   try {
     const res = await fetch('/api/batteries/' + row.dataset.id, {method:'DELETE'});
     if (!res.ok) throw Error();
@@ -214,7 +214,7 @@ async function doConfirm() {
     filter(false);
     toast('АКБ удалён', 'success', row.dataset.id);
   } catch { toast('Ошибка удаления', 'error'); }
-}
+});
 async function undoDelete(id, btn) {
   btn.disabled = true;
   try {
@@ -240,8 +240,7 @@ focusButton.onclick = () => {
 };
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  if (deleting) closeConfirm();
-  else if (akb('addBatModal').classList.contains('show')) closeAddBatModal();
+  if (akb('addBatModal').classList.contains('show')) closeAddBatModal();
   else if (document.body.classList.contains('akb-focus') && !e.target.matches('input,select')) focusButton.click();
 });
 function revealBattery() {
@@ -252,6 +251,12 @@ function revealBattery() {
   target.scrollIntoView({block:'center'});
 }
 totals();
+if(!location.hash){
+  const saved=workUI.read();
+  workUI.apply(akbFields,saved);
+  workUI.restore(saved.pos,akbBox);
+}
+workUI.remember(()=>workUI.values(akbFields),akbBox);
 filter();
 window.addEventListener('load', revealBattery);
 window.addEventListener('hashchange', revealBattery);

@@ -226,15 +226,7 @@ let itemsData = []; let chosenIds = new Set(); let activeFilter = 'all'; let isS
 __DRAWER_JS__
 __THEME_JS__
 
-function toast(msg, type='info', undoId=null) {
-  const c = document.getElementById('toasts'); const t = document.createElement('div');
-  t.className = 'toast ' + type;
-  let undoBtn = ''; if (undoId) undoBtn = `<button class="toast-btn" onclick="undoDelete(${undoId}, this)">Вернуть</button>`;
-  t.innerHTML = `<span>${msg}</span>${undoBtn}<button class="toast-close" onclick="this.parentElement.remove()">✕</button><div class="toast-progress"></div>`;
-  c.appendChild(t); requestAnimationFrame(() => t.classList.add('show'));
-  if (!undoId) setTimeout(() => { t.classList.remove('show'); setTimeout(() => t.remove(), 300); }, 3200);
-}
-async function undoDelete(id, btn) { btn.disabled = true; try { const r = await fetch(`/api/items/${id}/restore`, {method: 'POST'}); if (r.ok) { btn.parentElement.remove(); loadItems(); } } catch(e) {} }
+async function undoDelete(id, btn) { btn.disabled = true; try { const r = await fetch(`/api/items/${id}/restore`, {method: 'POST'}); if (r.ok) { btn.parentElement.remove(); loadItems(); } else throw Error(); } catch(e) {btn.disabled=false;toast('Не удалось вернуть заявку','error');} }
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function badgeFor(u) {
@@ -263,7 +255,9 @@ async function loadItems() {
   try {
     const r = await fetch('/api/items', {cache: 'no-store'}); if (!r.ok) throw new Error(); itemsData = await r.json();
     const ids = new Set(itemsData.map(i => i.id)); for (const id of [...chosenIds]) if (!ids.has(id)) chosenIds.delete(id);
-    renderPersonFilter(); renderAll(); syncTgBar();
+    renderPersonFilter();
+    if(previousRegistry){restoreRegistry(previousRegistry);previousRegistry=null;}
+    renderAll(); syncTgBar();
   } catch(e) { toast('Ошибка загрузки', 'error'); }
 }
 
@@ -350,7 +344,7 @@ async function setStatus(id, newStatus) {
 }
 async function deleteItem(id) {
   const item = itemsData.find(row => row.id === id);
-  if (!item || !confirm('Удалить заявку «' + item.title + '»?')) return;
+  if (!item || !await workUI.ask('Удалить заявку «' + item.title + '»?','Удалить',true)) return;
   document.querySelectorAll(`[data-id="${id}"]`).forEach(el => el.style.opacity = '0.3');
   try { const r = await fetch(`/api/items/${id}`, {method: 'DELETE'}); if (!r.ok) { toast('Ошибка', 'error'); loadItems(); return; } toast('Удалено', 'success', id); loadItems(); } catch(e) { toast('Ошибка', 'error'); loadItems(); }
 }
@@ -436,5 +430,5 @@ function renderAll() {
   });
 }
 </script>
-<script src="/static/js/registry.js?v=28"></script>
+<script src="/static/js/registry.js?v=37"></script>
 </body></html>"""

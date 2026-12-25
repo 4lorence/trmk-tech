@@ -254,7 +254,7 @@
         title.focus();
         return;
       }
-      if (!confirm('Переименовать «'+previousName+'» в «'+payload.name+'»? В действующих движениях будет показано новое название.')) return;
+      if (!await workUI.ask('Переименовать «'+previousName+'» в «'+payload.name+'»? В действующих движениях будет показано новое название.','Переименовать')) return;
     }
     saving=true;body.inert=true;message.textContent='Сохранение…';
     try {

@@ -141,7 +141,6 @@ def run():
             assert page.input_value("[name=size]") == "50"
             assert page.is_visible("#activeCountBanner")
             assert before == snapshot()
-        page.on("dialog", lambda d: d.accept())
         for store, width in [(UNIT, 390), (TECH, 1366)]:
             # Завершаем проверку сохранности черновиков до отмены тестовых сессий.
             endpoint = store.path + "/inventory"
@@ -156,6 +155,7 @@ def run():
             assert page.input_value("#cardName") == old
             page.fill("#cardName", "Ящик № 999")
             page.click("#cardForm button")
+            page.click("#workAccept")
             page.wait_for_selector(".stock-line.changed")
             assert page.inner_text(".stock-line.changed .show-card") == "Ящик № 999"
             assert int(page.inner_text(".stock-footer [aria-current]")) > 1
