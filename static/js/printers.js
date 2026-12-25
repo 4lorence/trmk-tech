@@ -29,13 +29,13 @@
     catch(_){$('printerError').textContent='Полноэкранный режим недоступен';}
   };
   document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
-  let historyOffset=0, historyRequest=0;
+  let historyOffset=0, historyRequest=0, historyPrinter=0;
   const historyLimit=20;
   async function loadHistory(){
     const token=++historyRequest;
     $('historyError').textContent='Загрузка…';
     try{
-      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset);
+      const data=await api('/history?days='+Number($('historyDays').value)+'&limit='+historyLimit+'&offset='+historyOffset+'&printer_id='+historyPrinter);
       if(token!==historyRequest)return;
       const labels={running:'Печатает',pause:'Пауза',prepare:'Подготовка',slicing:'Подготовка',finished:'Завершено',failed:'Ошибка'};
       const summary=data.summary||{};
@@ -60,7 +60,12 @@
       $('historyError').textContent=data.total?'':'Нет записей за период';
     }catch(e){if(token===historyRequest)$('historyError').textContent=e.message;}
   }
-  $('historyOpen').onclick=()=>{historyOffset=0;$('historyDialog').showModal();loadHistory();};
+  function openHistory(id=0,name=''){
+    historyPrinter=id;historyOffset=0;
+    $('historyDialog').querySelector('h2').textContent='История печати'+(name?' · '+name:'');
+    $('historyDialog').showModal();loadHistory();
+  }
+  $('historyOpen').onclick=()=>openHistory();
   $('historyClose').onclick=()=>$('historyDialog').close();
   $('historyDays').onchange=()=>{historyOffset=0;loadHistory();};
   $('historyRefresh').onclick=loadHistory;
@@ -257,6 +262,17 @@
       if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
       for (const p of items) {
         const card = node('article','','farm-card');
+        card.tabIndex=0;
+        card.style.cursor='pointer';
+        card.title='История печати · '+p.name;
+        card.addEventListener('click',e=>{
+          if(e.target.closest('button,video,a,input,select,textarea,[role="button"]'))return;
+          if(window.getSelection()?.toString())return;
+          openHistory(p.id,p.name);
+        });
+        card.addEventListener('keydown',e=>{
+          if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openHistory(p.id,p.name);}
+        });
         const body = card;
         const header = node('div','','farm-card-head');
         header.append(node('strong',p.name,'farm-card-title'),node('strong','Ожидание','farm-status'));
