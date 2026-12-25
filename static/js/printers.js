@@ -57,7 +57,7 @@
         row.append(make('strong',g.name+' · '+(total?Math.round(g.values[0]*100/total)+'%':'—')));
         const bar=make('div','');bar.style.cssText='display:flex;height:12px;border-radius:5px;overflow:hidden;margin:5px 0';
         g.values.forEach((v,i)=>{if(!v||!total)return;const part=make('span','');part.style.cssText='background:'+colors[i]+';width:'+v*100/total+'%';part.title=labels[i]+': '+fmt(v);bar.append(part);});
-        const detail=make('small',g.values.map((v,i)=>labels[i]+': '+fmt(v)).join(' · '));row.append(bar,detail);panel.append(row);
+        const detail=make('div','');detail.className='farm-usage-detail';g.values.forEach((v,i)=>{const entry=make('span','');const dot=make('i','');dot.style.background=colors[i];entry.append(dot,make('span',labels[i]+': '+fmt(v)));detail.append(entry);});row.append(bar,detail);panel.append(row);
         if(historyPrinter&&total){
           const ring=make('div','');ring.className='farm-usage-ring';
           let start=0;const stops=g.values.map((v,i)=>{const end=start+100*v/total;const stop=colors[i]+' '+start+'% '+end+'%';start=end;return stop;});
@@ -71,14 +71,16 @@
       panel.append(make('h3','Активность по дням (UTC)'));
       const recorded=new Map((data.activity||[]).map(a=>[a.day,a]));
       const today=Math.floor(Date.now()/86400000)*86400;
-      const activity=Array.from({length:Number($('historyDays').value)},(_,i)=>{const day=today-i*86400;return recorded.get(day)||{day,seconds:null};}).reverse();
-      const max=86400*(historyPrinter?1:groups.size);
-      panel.append(make('small','Шкала: 0–'+max/3600+' машино-ч в сутки'));
+      let activity=Array.from({length:Number($('historyDays').value)},(_,i)=>{const day=today-i*86400;return recorded.get(day)||{day,seconds:null};}).reverse();
+      const capacity=historyPrinter?1:groups.size;const yearly=Number($('historyDays').value)===365;
+      if(yearly){const months=new Map();for(const a of activity){const key=new Date(a.day*1000).toISOString().slice(0,7);if(!months.has(key))months.set(key,{day:a.day,seconds:null,days:0});const m=months.get(key);m.days++;if(a.seconds!=null)m.seconds=(m.seconds||0)+a.seconds;}activity=[...months.values()];}
+      const max=86400*capacity;
+      panel.append(make('small',yearly?'Помесячная активность · шкала по числу дней периода':'Шкала: 0–'+max/3600+' машино-ч в сутки'));
       for(const a of activity){
         const row=make('div','');row.className='farm-activity-row';
-        row.append(make('small',new Date(a.day*1000).toLocaleDateString('ru-RU',{timeZone:'UTC'})));
+        row.append(make('small',new Date(a.day*1000).toLocaleDateString('ru-RU',yearly?{timeZone:'UTC',month:'long',year:'numeric'}:{timeZone:'UTC'})));
         const bar=make('div','');bar.className='farm-activity-track';
-        const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/max)+'%';bar.append(fill);
+        const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/(max*(a.days||1)))+'%';bar.append(fill);
         row.append(bar,make('small',a.seconds==null?'Нет записи печати':fmt(a.seconds)));panel.append(row);
       }
       if(!activity.length)panel.append(make('small','Нет зарегистрированной печати'));
