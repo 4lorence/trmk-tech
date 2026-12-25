@@ -18,8 +18,8 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=40"></script>
-<link rel="stylesheet" href="/static/printers.css?v=40">
+<script defer src="/static/js/printers.js?v=41"></script>
+<link rel="stylesheet" href="/static/printers.css?v=41">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
@@ -44,6 +44,7 @@ __MENU__
       <option value="idle">Свободные первыми</option><option value="manual">Вручную</option>
     </select>
     <details id="farmOptions"><summary class="btn">Настройки</summary><div>
+      <label id="densityOption">Плотность карточек <select class="select" id="farmDensity" aria-label="Плотность карточек"><option value="small">Мелкие</option><option value="standard">Стандартные</option><option value="large">Крупные</option></select></label>
       <label id="previewOption" hidden>Камеры <select class="select" id="farmPreviewLimit" aria-label="Количество видеопотоков"><option value="all">Все</option><option value="0">Выключены</option><option value="1">Одна (экономно)</option><option value="2">Две (экономно)</option><option value="4">Четыре (экономно)</option></select></label>
       <label><input id="farmAutoSort" type="checkbox"> Автоматическая сортировка</label>
       <button class="btn" id="toggleAms" aria-pressed="true">Скрыть AMS</button>
