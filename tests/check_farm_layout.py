@@ -58,14 +58,30 @@ def run():
         assert ids()==['1','2','3','4','5']
         assert page.locator('#farmSummary [data-kind=problem] strong').inner_text()=='2'
         assert page.locator('.farm-card[data-printer-id="1"] .farm-material').inner_text()=='ABS · AMS'
-        page.wait_for_function('sockets.size === 2')
-        assert page.evaluate('maxSockets')<=2
-        page.click('#compactView')
-        page.wait_for_function('sockets.size === 0')
-        assert not page.locator('.farm-camera-frame').first.is_visible()
-        page.click('#problemsView')
+        page.wait_for_function('sockets.size === 5')
+        assert page.input_value('#farmView')=='compact'
+        assert page.locator('.farm-camera-frame:visible').count()==5
+        page.select_option('#farmView','detail')
+        page.wait_for_function('sockets.size === 5')
+        page.select_option('#farmView','compact')
+        page.wait_for_function('sockets.size === 5')
+        assert page.locator('.farm-camera-frame:visible').count()==5
+        # The previous default limit migrates once; no more hidden cameras after upgrade.
+        page.evaluate("localStorage.setItem('farm-view-v2.'+document.querySelector('#drawer').dataset.account,JSON.stringify({view:'compact',limit:2,sort:'name'}))")
+        page.reload();page.wait_for_selector('.farm-card[data-status=printing]')
+        page.wait_for_function('sockets.size === 5')
+        assert page.input_value('#farmPreviewLimit')=='all'
+        page.set_viewport_size(dict(width=390,height=844))
+        page.wait_for_function('sockets.size===5')
+        assert page.locator('.farm-camera-frame:visible').count()==5
+        page.locator('.farm-preview-video').first.click()
+        page.wait_for_function('sockets.size===1 && [...sockets][0].path.endsWith("/camera/ws")')
+        page.click('#cameraClose')
+        page.wait_for_function('sockets.size===5')
+        page.set_viewport_size(dict(width=1600,height=1000))
+        page.select_option('#farmView','problems')
         assert ids()==['3','5']
-        page.click('#detailView')
+        page.select_option('#farmView','detail')
         page.select_option('#farmSort','problem')
         assert ids()[:2]==['3','5']
         page.select_option('#farmSort','remaining')
@@ -82,11 +98,17 @@ def run():
         order=ids()
         page.reload();page.wait_for_selector('.farm-card[data-status="printing"]')
         assert page.input_value('#farmSort')=='manual' and ids()==order
-        page.click('#tvView')
+        page.select_option('#farmView','tv')
         assert page.locator('body').get_attribute('data-view')=='tv'
         page.wait_for_function('sockets.size===0')
-        page.click('#camerasView')
-        page.wait_for_function('sockets.size<=2')
+        page.select_option('#farmView','cameras')
+        page.wait_for_function('sockets.size===5')
+        page.click('#farmOptions summary')
+        page.select_option('#farmPreviewLimit','1')
+        page.wait_for_function('sockets.size<=1')
+        page.select_option('#farmPreviewLimit','2')
+        page.reload();page.wait_for_selector('.farm-card[data-status=printing]')
+        assert page.input_value('#farmPreviewLimit')=='2'
         page.click('#farmOptions summary')
         page.select_option('#farmPreviewLimit','1')
         page.wait_for_function('sockets.size<=1')
@@ -95,7 +117,7 @@ def run():
         page.wait_for_function('sockets.size===0')
         page.click('#historyClose')
         page.wait_for_function('sockets.size<=1')
-        page.click('#detailView')
+        page.select_option('#farmView','detail')
         page.evaluate("window.original = document.querySelector('.farm-card[data-printer-id=\"1\"] .farm-temps')")
         since=len(calls)
         page.wait_for_timeout(5200)
@@ -124,9 +146,9 @@ def run():
         for width in [1366,820,390,320]:
             page.set_viewport_size(dict(width=width,height=844))
             for view in ['compact','detail','cameras','tv','problems']:
-                page.click('#'+view+'View')
+                page.select_option('#farmView',view)
                 assert page.evaluate('document.documentElement.scrollWidth <= innerWidth'),(width,view)
-        page.click('#detailView')
+        page.select_option('#farmView','compact')
         if os.getenv('FARM_SCREENSHOT'):
             page.set_viewport_size(dict(width=1366,height=950))
             page.screenshot(path=os.environ['FARM_SCREENSHOT'])
@@ -135,7 +157,7 @@ def run():
         client.get('/logout')
         assert client.post('/login',data=dict(username='Reader',password='test-only')).status_code==303
         page.reload();page.wait_for_selector('.farm-card')
-        assert not page.is_visible('#camerasView') and not page.is_visible('#previewOption')
+        assert page.locator('#farmView option[value=cameras]').count()==0 and not page.is_visible('#previewOption')
         assert page.locator('.farm-camera-frame').count()==0
         assert page.locator('.farm-delete').count()==0
         browser.close()

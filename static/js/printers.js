@@ -4,27 +4,32 @@
   const form = $('printerForm'), editor = $('printerEditor');
   let current = null;
   const canCamera = document.body.dataset.camera === '1';
-  const views = {compact:'compactView', detail:'detailView', cameras:'camerasView', tv:'tvView', problems:'problemsView'};
+  const views = ['compact','detail','cameras','tv','problems'];
   const prefKey='farm-view-v2.'+document.getElementById('drawer')?.dataset.account;
   let prefs={};
   try {
     prefs=JSON.parse(localStorage.getItem(prefKey)||'{}')||{};
     if(typeof prefs!=='object'||Array.isArray(prefs))prefs={};
-    prefs.view ??= localStorage.getItem('farm-view')||'detail';
+    prefs.view ??= localStorage.getItem('farm-view')||'compact';
     prefs.ams ??= localStorage.getItem('farm-ams')!=='hide';
   }catch(_){}
-  if(!Object.hasOwn(views,prefs.view)||(prefs.view==='cameras'&&!canCamera))prefs.view='detail';
+  if(!views.includes(prefs.view)||(prefs.view==='cameras'&&!canCamera))prefs.view='compact';
   const sorts=['name','problem','remaining','progress','idle','manual'];
   if(!sorts.includes(prefs.sort))prefs.sort='name';
   prefs.order=Array.isArray(prefs.order)?prefs.order.filter(id=>typeof id==='string'):[];
   prefs.auto=prefs.auto===true;
-  prefs.limit=[0,1,2,4].includes(prefs.limit)?prefs.limit:2;
+  // The old default of two streams unintentionally hid cameras. Migrate once.
+  if(prefs.streamVersion!==1){
+    if(prefs.limit===undefined||prefs.limit===2)prefs.limit='all';
+    prefs.streamVersion=1;
+  }
+  prefs.limit=['all',0,1,2,4].includes(prefs.limit)?prefs.limit:'all';
   function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch(_){}}
   function setView(view){
-    if(!Object.hasOwn(views,view)||(view==='cameras'&&!canCamera))return;
+    if(!views.includes(view)||(view==='cameras'&&!canCamera))return;
     prefs.view=view;
     document.body.dataset.view=view;
-    for(const [key,id] of Object.entries(views))$(id).setAttribute('aria-pressed',String(key===view));
+    $('farmView').value=view;
     $('toggleAms').hidden=['tv','cameras'].includes(view);
     savePrefs();
     applyView();
@@ -36,9 +41,9 @@
     $('toggleAms').textContent=show?'Скрыть AMS':'Показать AMS';
     savePrefs();
   }
-  $('camerasView').hidden=!canCamera;
+  if(!canCamera)$('farmView').querySelector('[value=cameras]').remove();
   $('previewOption').hidden=!canCamera;
-  for(const [key,id] of Object.entries(views))$(id).onclick=()=>setView(key);
+  $('farmView').onchange=()=>setView($('farmView').value);
   $('toggleAms').onclick=()=>setAms(!prefs.ams);
   $('farmSort').value=prefs.sort;
   $('farmAutoSort').checked=prefs.auto;
@@ -53,9 +58,10 @@
   $('farmAutoSort').onchange=()=>{prefs.auto=$('farmAutoSort').checked;savePrefs();if(prefs.auto)arrange();};
   $('farmReorder').onclick=()=>{arrange();applyView();$('farmOptions').open=false;};
   $('farmReload').onclick=()=>{$('farmOptions').open=false;load();};
-  $('farmPreviewLimit').onchange=()=>{prefs.limit=Number($('farmPreviewLimit').value);savePrefs();syncPreviews();};
+  $('farmPreviewLimit').onchange=()=>{prefs.limit=$('farmPreviewLimit').value==='all'?'all':Number($('farmPreviewLimit').value);savePrefs();syncPreviews();};
   document.addEventListener('click',e=>{if(!$('farmOptions').contains(e.target))$('farmOptions').open=false;});
   $('farmFull').onclick=async()=>{
+    $('farmOptions').open=false;
     try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
     catch(_){$('printerError').textContent='Полноэкранный режим недоступен';}
   };
@@ -285,7 +291,8 @@
     }
     const empty=$('farmEmpty');
     if(empty){empty.hidden=shown>0;empty.textContent=cards.size?'Нет принтеров, требующих внимания':'Принтеры пока не добавлены';}
-    $('farmShown').textContent='Показано '+shown+' из '+cards.size;
+    $('farmShown').hidden=shown===cards.size;
+    $('farmShown').textContent=shown+' из '+cards.size;
     updateOrderButtons();syncPreviews();
   }
   async function api(path = '', options = {}, controller = new AbortController()) {
@@ -349,8 +356,8 @@
     ws.onerror=fail;ws.onclose=fail;
   }
   function eligible(v,p){
-    return feedOK&&!document.hidden&&p.visible&&!v.closest('[hidden]')&&
-      ['detail','cameras','problems'].includes(prefs.view)&&
+    return feedOK&&!document.hidden&&(prefs.limit==='all'||p.visible)&&!v.closest('[hidden]')&&
+      ['compact','detail','cameras','problems'].includes(prefs.view)&&
       !document.querySelector('dialog[open]')&&
       !['disabled','not_configured','offline','connection_error','configuration_error','unknown'].includes(stateOf(readings.get(p.id)||{}));
   }
@@ -359,18 +366,20 @@
     const eligibleVideos=[...document.querySelectorAll('#gallery video')].filter(v=>{
       const p=previews.get(v);return p&&eligible(v,p)&&now>=(p.retryAt||0);
     });
-    const wanted=new Set(eligibleVideos.slice(0,prefs.limit));
+    const wanted=new Set(prefs.limit==='all'?eligibleVideos:eligibleVideos.slice(0,prefs.limit));
     for(const [v,p] of previews){
       if(!wanted.has(v)&&v.hasAttribute('src'))stopVideo(v);
-      p.label.textContent=wanted.has(v)?'Подключение…':eligible(v,p)?'В ожидании видеопотока':'Предпросмотр приостановлен';
-      if(wanted.has(v)&&v.hasAttribute('src'))p.label.textContent=v.readyState>=2?'Прямой эфир':'Подключение…';
-      if(p.retryAt>now&&eligible(v,p))p.label.textContent=p.retryAt===Infinity?'Видео не поддерживается':'Повтор подключения';
+      let label=prefs.limit===0?'Камера выключена':wanted.has(v)?'Подключение…':eligible(v,p)?'Ожидание':'Пауза';
+      if(wanted.has(v)&&v.hasAttribute('src'))label=v.readyState>=2?'● Эфир':'Подключение…';
+      if(p.retryAt>now&&eligible(v,p))label=p.retryAt===Infinity?'Видео не поддерживается':'Переподключение…';
+      if(['offline','connection_error','configuration_error','unknown','disabled','not_configured'].includes(stateOf(readings.get(p.id)||{})))label='Камера недоступна';
+      if(p.label.textContent!==label)p.label.textContent=label;
     }
     for(const v of wanted)if(!v.hasAttribute('src')){
       const p=previews.get(v);p.lastProgress=now;startVideo(v,p.url);
     }
-    $('farmPreviewInfo').hidden=!canCamera||!['detail','cameras','problems'].includes(prefs.view);
-    $('farmPreviewInfo').textContent='Камеры: '+wanted.size+' / '+prefs.limit;
+    $('farmPreviewInfo').hidden=!canCamera||!['compact','detail','cameras','problems'].includes(prefs.view);
+    $('farmPreviewInfo').textContent=prefs.limit==='all'?'Камеры: все':prefs.limit===0?'Камеры: выключены':'Камеры: до '+prefs.limit;
   }
   const observer=new IntersectionObserver(entries=>{
     for(const e of entries){const p=previews.get(e.target);if(p)p.visible=e.isIntersecting;}
@@ -551,6 +560,7 @@
             observer.observe(v);
           }
           const camera = node('button','Открыть камеру','btn farm-camera-button');
+          if(p.camera_preview)camera.classList.add('farm-camera-has-preview');
           camera.onclick = () => {
             cameraId = p.id;
             $('cameraTitle').textContent = 'Камера · '+p.name;
@@ -580,11 +590,12 @@
       const empty=node('div','','empty-models');empty.id='farmEmpty';gallery.append(empty);
       arrange();applyView();
       await refresh();
-    } catch(e) { $('printerError').textContent=e.message; if(!cards.size)$('gallery').replaceChildren(node('p','Не удалось загрузить список. Повторите через «Вид и порядок».','empty-models')); } finally {loading=false;}
+    } catch(e) { $('printerError').textContent=e.message; if(!cards.size)$('gallery').replaceChildren(node('p','Не удалось загрузить список. Повторите через «Настройки».','empty-models')); } finally {loading=false;}
   }
   const discover = $('discoverPrinters');
   discover.hidden = !manage;
   discover.onclick = async () => {
+    $('farmOptions').open=false;
     const results = $('discoveryResults');
     discover.disabled = true;
     results.textContent = 'Поиск принтеров в локальной сети…';
@@ -650,7 +661,8 @@
     if (!data.ams.length) {panel.append(node('small','AMS не подключён'));el.append(panel);return;}
     for (const unit of data.ams) {
       const uid=Number(unit.id);
-      const head=node('small','AMS '+(Number.isInteger(uid)?uid+1:'')+' · '+(unit.temp && Number.isFinite(Number(unit.temp))?unit.temp+' °C':'—')+' · влажность: '+(unit.humidity_raw?unit.humidity_raw+' (датчик)':'—'));
+      const head=node('small','AMS '+(Number.isInteger(uid)?uid+1:''));
+      head.append(node('span',' · '+(unit.temp && Number.isFinite(Number(unit.temp))?unit.temp+' °C':'—')+' · влажность: '+(unit.humidity_raw?unit.humidity_raw+' (датчик)':'—'),'farm-detail'));
       panel.append(head);
       if(Array.isArray(unit.tray))panel.append(node('small','Занято: '+unit.tray.filter(t=>t.tray_type).length+' из '+unit.tray.length,'farm-detail'));
       const slots=node('div','','farm-ams-slots');
@@ -716,10 +728,10 @@
     const remaining=number(s.mc_remaining_time);
     if(active&&remaining!==null&&remaining>=0){
       const timing=node('div','','farm-timing');
-      timing.append(node('p',Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин','farm-eta'));
+      timing.append(node('p','Осталось '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин','farm-eta'));
       if(s.gcode_state==='RUNNING'&&number(s.last_seen)!==null&&remaining<525600){
         timing.append(node('small',endText(),'farm-detail farm-end'));
-      }else timing.append(node('small','Оставшееся время'));
+      }
       el.append(timing);
     }
     const temps=node('div','','farm-temps');
@@ -743,7 +755,7 @@
   }
   function summary(){
     const states=[...readings.values()].map(stateOf);
-    const counts=[['Всего',cards.size,'all'],['В сети',[...readings.values()].filter(s=>s.status==='connected').length,'connected'],['Печатают',states.filter(x=>x==='printing').length,'printing'],['Свободны',states.filter(x=>['idle','finished'].includes(x)).length,'idle'],['Требуют внимания',states.filter(x=>problemStates.has(x)).length,'problem']];
+    const counts=[['Всего',cards.size,'all'],['В сети',[...readings.values()].filter(s=>s.status==='connected').length,'connected'],['Печатают',states.filter(x=>x==='printing').length,'printing'],['Свободны',states.filter(x=>['idle','finished'].includes(x)).length,'idle'],['Проблемы',states.filter(x=>problemStates.has(x)).length,'problem']];
     const key=JSON.stringify(counts);
     if($('farmSummary').dataset.counts!==key){
       $('farmSummary').dataset.counts=key;
@@ -753,7 +765,8 @@
     }
     const feed=$('farmConnection');
     feed.dataset.ok=String(feedOK);
-    feed.textContent=feedOK?'Данные обновлены · '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'Нет связи с сервером'+(lastSuccess?' · последний ответ '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'');
+    feed.title=lastSuccess?'Последнее обновление: '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'';
+    feed.textContent=feedOK?'Данные актуальны':'Нет связи с сервером'+(lastSuccess?' · последний ответ '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'');
   }
   async function refresh(){
     if(polling)return;
