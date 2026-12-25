@@ -42,6 +42,19 @@ def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
     return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
 
 
+@router.post("/discover")
+def discover(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    manage(request, db)
+    from printer_discovery import discover_printers
+    rows = db.execute("SELECT host,serial FROM farm_printers").fetchall()
+    hosts = {r["host"] for r in rows}
+    serials = {r["serial"] for r in rows}
+    try:
+        return [p for p in discover_printers() if p["host"] not in hosts and p["serial"] not in serials]
+    except OSError:
+        raise HTTPException(503, "Не удалось выполнить поиск в локальной сети")
+
+
 @router.post("")
 def add_printer(data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
     manage(request, db)

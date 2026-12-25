@@ -17,14 +17,14 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=1"></script>
+<script defer src="/static/js/printers.js?v=2"></script>
 </head><body class="models" data-manage="__MANAGE__">
 __MENU__
 <main class="wrap">
-<header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button></header>
+<header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button><button class="btn" id="discoverPrinters" hidden>Найти принтеры</button></header>
 <section id="gallery" aria-label="Принтеры">
 <div class="empty-models">Загрузка…</div>
 </section>
-<p id="printerError" role="alert"></p>
+<p id="printerError" role="alert"></p><section id="discoveryResults" aria-live="polite"></section>
 <dialog id="printerEditor"><form id="printerForm" style="padding:20px;display:grid;gap:12px"><h2>Настройки принтера</h2><label>Название <input name="name" required maxlength="100"></label><label>Модель <input name="model" required maxlength="60" value="H2S"></label><label>IPv4-адрес <input name="host" required placeholder="192.168.1.10"></label><label>Серийный номер <input name="serial" required maxlength="64"></label><label><input name="enabled" type="checkbox" checked> Мониторинг включён</label><p id="editorError" role="alert"></p><div class="actions"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn" id="cancelPrinter">Отмена</button></div></form></dialog>
 </main></body></html>"""

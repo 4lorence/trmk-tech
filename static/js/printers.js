@@ -54,6 +54,29 @@
       }
     } catch(e) { $('printerError').textContent=e.message; }
   }
+  const discover = $('discoverPrinters');
+  discover.hidden = !manage;
+  discover.onclick = async () => {
+    const results = $('discoveryResults');
+    discover.disabled = true;
+    results.textContent = 'Поиск принтеров в локальной сети…';
+    try {
+      const found = await api('/discover', {method:'POST'});
+      results.replaceChildren(node('h2','Результаты поиска'));
+      if (!found.length) results.append(node('p','Новые принтеры не обнаружены. Можно добавить вручную.'));
+      for (const p of found) {
+        const row = node('div','','actions');
+        row.append(node('p',p.name+' · '+p.host+' · '+(p.serial||'Серийный номер не получен')));
+        const add = node('button','Добавить','btn');
+        add.onclick = () => {
+          open(null);
+          for (const k of ['name','model','host','serial']) form.elements[k].value = p[k] || '';
+        };
+        row.append(add); results.append(row);
+      }
+    } catch(e) { results.textContent=e.message; }
+    finally { discover.disabled=false; }
+  };
   $('addPrinter').hidden = !manage;
   $('addPrinter').onclick = () => open(null);
   $('cancelPrinter').onclick = () => editor.close();
