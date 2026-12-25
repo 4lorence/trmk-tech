@@ -42,6 +42,40 @@
     if (cls) el.className = cls;
     return el;
   }
+  const cameraDialog = $('cameraDialog');
+  let cameraId = null, cameraAbort = null, cameraUrl = null;
+  function clearCamera() {
+    if (cameraAbort) cameraAbort.abort();
+    cameraAbort = null;
+    if (cameraUrl) URL.revokeObjectURL(cameraUrl);
+    cameraUrl = null;
+    $('cameraImage').removeAttribute('src');
+    $('cameraImage').hidden = true;
+  }
+  async function cameraFrame() {
+    clearCamera();
+    const controller = new AbortController();
+    cameraAbort = controller;
+    $('cameraStatus').textContent = 'Получение кадра…';
+    $('cameraRefresh').disabled = true;
+    try {
+      const r = await fetch('/api/printers/'+cameraId+'/camera',{signal:controller.signal,cache:'no-store'});
+      if (!r.ok) throw new Error((await r.json().catch(()=>({}))).detail || 'Камера недоступна');
+      const blob = await r.blob();
+      if (cameraAbort !== controller || !cameraDialog.open) return;
+      cameraUrl = URL.createObjectURL(blob);
+      $('cameraImage').src = cameraUrl;
+      $('cameraImage').hidden = false;
+      $('cameraStatus').textContent = 'Кадр получен: '+new Date().toLocaleTimeString('ru-RU');
+    } catch(e) {
+      if (cameraAbort === controller) $('cameraStatus').textContent = e.message;
+    } finally {
+      if (cameraAbort === controller) $('cameraRefresh').disabled = false;
+    }
+  }
+  $('cameraClose').onclick = () => cameraDialog.close();
+  cameraDialog.addEventListener('close',clearCamera);
+  $('cameraRefresh').onclick = cameraFrame;
   async function load() {
     try {
       const items = await api();
@@ -58,6 +92,16 @@
         body.lastChild.remove();
         body.append(telemetry);
         cards.set(String(p.id), telemetry);
+        if (document.body.dataset.camera === '1' && p.enabled && p.has_access_code) {
+          const camera = node('button','Открыть камеру','btn farm-camera-button');
+          camera.onclick = () => {
+            cameraId = p.id;
+            $('cameraTitle').textContent = 'Камера · '+p.name;
+            cameraDialog.showModal();
+            cameraFrame();
+          };
+          body.append(camera);
+        }
         if (manage) {
           const actions = node('div','','actions farm-detail');
           const edit = node('button','Изменить','btn');

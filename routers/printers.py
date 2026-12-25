@@ -129,3 +129,21 @@ def delete_printer(printer_id: int, request: Request, db: sqlite3.Connection = D
     record_change(db, request, "printers", "Удаление принтера", "delete")
     db.commit()
     return {"ok": True}
+
+
+@router.get("/{printer_id}/camera")
+def camera(printer_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "menu.printers")
+    require_perm(request, db, "printers.camera")
+    from fastapi.responses import Response
+    from printer_camera import capture, CameraError
+    row = db.execute("SELECT host,access_cipher,enabled FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Принтер не найден")
+    if not row["enabled"] or not row["access_cipher"]:
+        raise HTTPException(409, "Камера не настроена")
+    try:
+        image = capture(row["host"], row["access_cipher"])
+    except CameraError as e:
+        raise HTTPException(503, str(e))
+    return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})

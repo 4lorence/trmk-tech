@@ -69,3 +69,8 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
 .farm[data-view=compact] #gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,240px),1fr))}
 .farm[data-view=compact] .farm-card{padding:12px;gap:5px}
 @media(max-width:760px){.farm-view-switch{justify-self:stretch}.farm-view-switch .btn{flex:1}.farm[data-view=compact] #gallery{grid-template-columns:1fr}}
+
+.farm #cameraDialog{width:min(850px,calc(100% - 24px));max-height:90dvh;overflow:auto;box-sizing:border-box}
+.farm-camera-panel{display:grid;gap:12px;padding:16px}
+.farm-camera-panel img{width:100%;height:auto;max-height:65dvh;object-fit:contain;border-radius:10px;background:#151b24}
+.farm-camera-button{min-height:40px}
