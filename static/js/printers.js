@@ -45,7 +45,10 @@
   const cameraDialog = $('cameraDialog');
   let cameraId = null, cameraAbort = null, cameraUrl = null, cameraTimer = null;
   function stopCameraTimer() { clearTimeout(cameraTimer); cameraTimer = null; }
+  let liveMode = false;
   function clearCamera() {
+    liveMode = false;
+    $('cameraLive').textContent = 'Прямой эфир';
     stopCameraTimer();
     if (cameraAbort) cameraAbort.abort();
     cameraAbort = null;
@@ -55,6 +58,7 @@
     $('cameraImage').hidden = true;
   }
   async function cameraFrame() {
+    if (liveMode) return;
     stopCameraTimer();
     if (cameraAbort) cameraAbort.abort();
     const controller = new AbortController();
@@ -83,6 +87,24 @@
   $('cameraClose').onclick = () => cameraDialog.close();
   cameraDialog.addEventListener('close',clearCamera);
   $('cameraRefresh').onclick = cameraFrame;
+  $('cameraLive').onclick = () => {
+    if (liveMode) { clearCamera(); cameraFrame(); return; }
+    clearCamera();
+    liveMode = true;
+    $('cameraLive').textContent = 'Остановить эфир';
+    $('cameraRefresh').disabled = true;
+    $('cameraStatus').textContent = 'Прямой эфир · до 5 кадров/с';
+    $('cameraImage').hidden = false;
+    $('cameraImage').src = '/api/printers/'+cameraId+'/camera/live?t='+Date.now();
+  };
+  $('cameraImage').addEventListener('error', () => {
+    if (liveMode) { clearCamera(); $('cameraRefresh').disabled = false; $('cameraStatus').textContent = 'Эфир недоступен. Попробуйте снова или обновите кадр.'; }
+  });
+  $('cameraFull').onclick = async () => {
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('cameraImage').requestFullscreen(); }
+    catch (_) { $('cameraStatus').textContent = 'Полноэкранный режим недоступен в этом браузере'; }
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden && liveMode) { clearCamera(); $('cameraRefresh').disabled = false; } });
   $('cameraAuto').onchange = () => { stopCameraTimer(); if ($('cameraAuto').checked && cameraDialog.open && !document.hidden && !$('cameraRefresh').disabled) cameraFrame(); };
   document.addEventListener('visibilitychange', () => { stopCameraTimer(); if (!document.hidden && cameraDialog.open && $('cameraAuto').checked && !$('cameraRefresh').disabled) cameraFrame(); });
   async function load() {

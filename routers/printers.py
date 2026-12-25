@@ -147,3 +147,17 @@ def camera(printer_id: int, request: Request, db: sqlite3.Connection = Depends(g
     except CameraError as e:
         raise HTTPException(503, str(e))
     return Response(image, media_type="image/jpeg", headers={"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"})
+
+
+@router.get("/{printer_id}/camera/live")
+def camera_live(printer_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "menu.printers")
+    require_perm(request, db, "printers.camera")
+    from fastapi.responses import StreamingResponse
+    from printer_camera import stream
+    row = db.execute("SELECT host,access_cipher,enabled FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Принтер не найден")
+    if not row["enabled"] or not row["access_cipher"]:
+        raise HTTPException(409, "Камера не настроена")
+    return StreamingResponse(stream(row["host"], row["access_cipher"]), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control":"no-store","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"})

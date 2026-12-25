@@ -40,3 +40,43 @@ def capture(host, ciphertext):
         raise CameraError("FFmpeg недоступен") from None
     finally:
         _SLOT.release()
+
+
+async def stream(host, ciphertext):
+    import asyncio
+    from printer_secrets import decrypt
+    if not _SLOT.acquire(blocking=False):
+        return
+    proc = None
+    try:
+        addr = ipaddress.IPv4Address(host)
+        if not any(addr in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
+            return
+        code = decrypt(ciphertext)
+        if not re.fullmatch(r"[A-Za-z0-9]{8}", code):
+            return
+        url = f"rtsps://bblp:{quote(code, safe='')}@{addr}:322/streaming/live/1"
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg","-nostdin","-hide_banner","-loglevel","error",
+            "-rtsp_transport","tcp","-i",url,"-an","-vf","fps=5,scale=640:-2",
+            "-threads","1","-c:v","mjpeg","-q:v","6","-f","mpjpeg","-boundary_tag","frame","pipe:1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        deadline = asyncio.get_running_loop().time() + 300
+        while asyncio.get_running_loop().time() < deadline:
+            chunk = await asyncio.wait_for(proc.stdout.read(65536), timeout=25)
+            if not chunk:
+                break
+            yield chunk
+    except Exception:
+        return
+    finally:
+        try:
+            if proc is not None:
+                if proc.returncode is None:
+                    try:
+                        proc.kill()
+                    except ProcessLookupError:
+                        pass
+                await asyncio.shield(proc.communicate())
+        finally:
+            _SLOT.release()
