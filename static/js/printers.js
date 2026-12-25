@@ -3,6 +3,17 @@
   const manage = document.body.dataset.manage === '1';
   const form = $('printerForm'), editor = $('printerEditor');
   let current = null;
+  function setView(view) {
+    document.body.dataset.view = view;
+    $('compactView').setAttribute('aria-pressed',String(view==='compact'));
+    $('detailView').setAttribute('aria-pressed',String(view==='detail'));
+    try { localStorage.setItem('farm-view',view); } catch (_) {}
+  }
+  let savedView='detail';
+  try { if(localStorage.getItem('farm-view')==='compact') savedView='compact'; } catch (_) {}
+  $('compactView').onclick=()=>setView('compact');
+  $('detailView').onclick=()=>setView('detail');
+  setView(savedView);
   let cards = new Map(), polling = false;
   async function api(path = '', options = {}) {
     const controller = new AbortController();
@@ -42,13 +53,13 @@
       for (const p of items) {
         const card = node('article','','farm-card');
         const body = card;
-        body.append(node('strong',p.name,'farm-card-title'),node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta'),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
+        body.append(node('strong',p.name,'farm-card-title'),node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta farm-detail'),node('small',p.serial,'farm-detail'),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
         const telemetry = node('div','','farm-telemetry');
         body.lastChild.remove();
         body.append(telemetry);
         cards.set(String(p.id), telemetry);
         if (manage) {
-          const actions = node('div','','actions');
+          const actions = node('div','','actions farm-detail');
           const edit = node('button','Изменить','btn');
           edit.onclick = () => open(p);
           const del = node('button','Удалить','btn farm-delete');
@@ -156,10 +167,10 @@
         temps.append(tile);
       }
       el.append(temps);
-      if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num));
+      if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num,'farm-detail'));
       if (s.print_error && s.print_error !== '0' && s.print_error !== 0) el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
     }
-    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU'),'farm-last-seen'));
+    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU'),'farm-last-seen farm-detail'));
   }
   async function refresh() {
     if (polling) return;

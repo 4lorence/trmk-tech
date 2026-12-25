@@ -17,13 +17,13 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=8"></script>
-<link rel="stylesheet" href="/static/printers.css?v=4">
+<script defer src="/static/js/printers.js?v=9"></script>
+<link rel="stylesheet" href="/static/printers.css?v=5">
 </head><body class="models farm" data-manage="__MANAGE__">
 __MENU__
 <main class="wrap">
 <header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><div class="farm-toolbar"><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button><button class="btn" id="discoverPrinters" hidden>Найти принтеры</button></div></header>
-<section id="farmSummary" class="farm-summary" aria-label="Статистика фермы"></section><p id="printerError" role="alert"></p><section id="discoveryResults" aria-live="polite"></section><section id="gallery" aria-label="Принтеры">
+<section id="farmSummary" class="farm-summary" aria-label="Статистика фермы"></section><p id="printerError" role="alert"></p><section id="discoveryResults" aria-live="polite"></section><div class="farm-view-switch" role="group" aria-label="Вид карточек"><button class="btn" id="compactView" aria-pressed="false">Компактный</button><button class="btn" id="detailView" aria-pressed="true">Подробный</button></div><section id="gallery" aria-label="Принтеры">
 <div class="empty-models">Загрузка…</div>
 </section>
 <dialog id="printerEditor"><form id="printerForm"><h2>Настройки принтера</h2><label>Название <input name="name" required maxlength="100"></label><label>Модель <input name="model" required maxlength="60" value="H2S"></label><label>IPv4-адрес <input name="host" required placeholder="192.168.1.10"></label><label>Серийный номер <input name="serial" required maxlength="64"></label><label>Access Code <input name="access_code" type="password" maxlength="8" autocomplete="new-password" placeholder="8 символов"><small id="accessHint"></small></label><label class="farm-check"><input name="enabled" type="checkbox" checked> Мониторинг включён</label><p id="editorError" role="alert"></p><div class="actions"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn" id="cancelPrinter">Отмена</button></div></form></dialog>
