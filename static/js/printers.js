@@ -68,8 +68,13 @@
   let cameraId = null, cameraAbort = null, cameraUrl = null, cameraTimer = null;
   function stopCameraTimer() { clearTimeout(cameraTimer); cameraTimer = null; }
   let liveMode = false;
+  const liveVideo = document.createElement('video');
+  liveVideo.controls = true; liveVideo.autoplay = true; liveVideo.muted = true; liveVideo.playsInline = true; liveVideo.hidden = true;
+  liveVideo.style.cssText='width:100%;max-height:70vh;background:#111827';
+  $('cameraImage').after(liveVideo);
   function clearCamera() {
     liveMode = false;
+    stopVideo(liveVideo); liveVideo.hidden = true;
     $('cameraLive').textContent = 'Прямой эфир';
     stopCameraTimer();
     if (cameraAbort) cameraAbort.abort();
@@ -115,15 +120,16 @@
     liveMode = true;
     $('cameraLive').textContent = 'Остановить эфир';
     $('cameraRefresh').disabled = true;
-    $('cameraStatus').textContent = 'Прямой эфир · до 5 кадров/с';
-    $('cameraImage').hidden = false;
-    $('cameraImage').src = '/api/printers/'+cameraId+'/camera/live?t='+Date.now();
+    $('cameraStatus').textContent = 'Прямой эфир · H.264';
+    liveVideo.hidden = false;
+    liveVideo.src = '/api/printers/'+cameraId+'/camera/video';
   };
+  liveVideo.addEventListener('error',()=>{if(liveMode){clearCamera();$('cameraRefresh').disabled=false;$('cameraStatus').textContent='Видео недоступно. Попробуйте снова.';}});
   $('cameraImage').addEventListener('error', () => {
     if (liveMode) { clearCamera(); $('cameraRefresh').disabled = false; $('cameraStatus').textContent = 'Эфир недоступен. Попробуйте снова или обновите кадр.'; }
   });
   $('cameraFull').onclick = async () => {
-    try { if (document.fullscreenElement) await document.exitFullscreen(); else await $('cameraImage').requestFullscreen(); }
+    try { if (document.fullscreenElement) await document.exitFullscreen(); else await (liveMode ? liveVideo : $('cameraImage')).requestFullscreen(); }
     catch (_) { $('cameraStatus').textContent = 'Полноэкранный режим недоступен в этом браузере'; }
   };
   document.addEventListener('visibilitychange', () => { if (document.hidden && liveMode) { clearCamera(); $('cameraRefresh').disabled = false; } });
@@ -167,7 +173,7 @@
             cameraDialog.showModal();
             syncPreviews();
             $('cameraAuto').checked = false;
-            cameraFrame();
+            $('cameraLive').click();
           };
           body.append(camera);
         }
