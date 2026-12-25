@@ -323,6 +323,36 @@
   const states = {disabled:'Мониторинг отключён',not_configured:'Нет Access Code',connecting:'Подключение',connected:'В сети',waiting:'Ожидание телеметрии',offline:'Не в сети',connection_error:'Ошибка подключения',configuration_error:'Ошибка настройки'};
   const jobs = {RUNNING:'Печатает',PAUSE:'Пауза',FINISH:'Завершено',FAILED:'Ошибка печати',IDLE:'Ожидание',PREPARE:'Подготовка',SLICING:'Подготовка'};
   function number(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
+  function drawAms(el, data) {
+    const panel=node('div','','farm-ams');
+    panel.style.cssText='display:grid;gap:6px;margin-top:8px';
+    if (!data || !Array.isArray(data.ams)) {panel.append(node('small','AMS: нет данных'));el.append(panel);return;}
+    if (!data.ams.length) {panel.append(node('small','AMS не подключён'));el.append(panel);return;}
+    for (const unit of data.ams) {
+      const uid=Number(unit.id);
+      const head=node('small','AMS '+(Number.isInteger(uid)?uid+1:'')+' · '+(unit.temp && Number.isFinite(Number(unit.temp))?unit.temp+' °C':'—')+' · влажность: '+(unit.humidity_raw?unit.humidity_raw+' (датчик)':'—'));
+      panel.append(head);
+      const slots=node('div','','farm-ams-slots');
+      slots.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px';
+      for(const tray of (Array.isArray(unit.tray)?unit.tray:[])) {
+        const tid=Number(tray.id), active=Number(data.tray_now)===uid*4+tid && Number(data.tray_now)<254;
+        const filled=Boolean(tray.tray_type);
+        const tile=node('div','','farm-ams-slot');
+        tile.style.cssText='min-width:0;text-align:center;padding:4px;border:1px solid #8886;border-radius:7px;display:grid;justify-items:center;gap:3px';
+        if(active&&filled){tile.style.borderColor='#22a06b';tile.style.boxShadow='inset 0 0 0 1px #22a06b';}
+        const spool=node('span','');
+        const color=/^[0-9a-f]{8}$/i.test(tray.tray_color||'')?'#'+tray.tray_color.slice(0,6):'transparent';
+        spool.style.cssText='width:24px;height:24px;border-radius:50%;border:1px solid #888;display:grid;place-items:center;background:'+(filled?color:'transparent');
+        const hub=node('span','');hub.style.cssText='width:7px;height:7px;border-radius:50%;background:#888';if(filled)spool.append(hub);
+        const remain=Number(tray.remain);
+        tile.append(node('small','A'+(tid+1)),spool,node('small',filled?tray.tray_type:'Пусто'),node('small',filled&&remain>0&&remain<=100?remain+'%':'—'));
+        if(active&&filled)tile.title='Выбранная катушка';
+        slots.append(tile);
+      }
+      panel.append(slots);
+    }
+    el.append(panel);
+  }
   function drawStatus(el,s) {
     el.replaceChildren();
     const live = s.status === 'connected';
@@ -366,6 +396,7 @@
         temps.append(tile);
       }
       el.append(temps);
+      drawAms(el,s.ams);
       if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num,'farm-detail'));
       if (s.print_error && s.print_error !== '0' && s.print_error !== 0) el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
     }
