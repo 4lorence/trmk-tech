@@ -77,13 +77,24 @@ ACTION_LABELS = {
     "login": ("Вход", "chip-high")
 }
 
+def _audit_details(row):
+    details = row.get("details") or ""
+    if row.get("entity_type") == "user":
+        import re
+        labels = {key: f"{group}: {label}" for group, perms in PERMISSION_GROUPS.items() for key, label in perms.items()}
+        if details.startswith("Права · ") or " · права " in details or details.startswith("Создание · "):
+            pattern = r"(?<![\w.])(?:" + "|".join(re.escape(k) for k in sorted(labels, key=len, reverse=True)) + r")(?![\w.])"
+            details = re.sub(pattern, lambda m: labels[m.group()], details)
+    return details
+
+
 def _render_audit_rows(rows) -> str:
     if not rows: return '<div class="empty">История изменений пуста</div>'
     html = ""
     for r in rows:
         act_label, act_cls = ACTION_LABELS.get(r.get("action"), (r.get("action"), "chip-low"))
         entity_label = ENTITY_LABELS.get(r.get("entity_type"), r.get("entity_type"))
-        details = _esc(r.get("details") or "")
+        details = _esc(_audit_details(r))
         uname = _esc(r.get("user_name") or "—")
         dt = _esc(r.get("created_at") or "")
         
@@ -268,7 +279,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css?v=2"><script defer src="/static/js/admin.js"></script></head>
 <body class="admin3" data-more="__MORE__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
@@ -528,7 +539,7 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
                 <span class="audit-card-who">{_esc(r.get("user_name") or "—")}</span>
                 <span class="chip {act_cls}">{act_label}</span>
               </div>
-              <div class="audit-card-details">{_esc(r.get("details") or "")}</div>
+              <div class="audit-card-details">{_esc(_audit_details(r))}</div>
               <div class="audit-card-when">{_esc(r.get("created_at") or "")} · {entity_label}</div>
               {rollback_btn}
             </div>"""
