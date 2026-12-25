@@ -146,9 +146,12 @@ def update_user_permissions(user_id: int, data: PermissionsUpdate, request: Requ
         raise HTTPException(status_code=404)
     if row["role"] == "admin":
         raise HTTPException(status_code=400, detail="Нельзя менять права администратора")
-    clean = [p for p in data.permissions if p in PERMISSIONS_DEF]
-    protect_draft(db, user_id, permissions=clean)
+    clean = list(dict.fromkeys(p for p in data.permissions if p in PERMISSIONS_DEF))
     target = db.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+    if _permission_delta(target["permissions"], clean) == "Без изменений":
+        db.rollback()
+        return {"status": "ok", "changed": False}
+    protect_draft(db, user_id, permissions=clean)
     if "kiosk" in clean and not target["password_hash"]:
         raise HTTPException(422,"Сначала задайте пароль пользователю через кнопку с ключом")
     from security import is_kiosk

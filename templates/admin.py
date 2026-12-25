@@ -62,7 +62,7 @@ def _render_user_row(u) -> str:
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}</button>
         </div>
       </summary>
-      <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}</div>
+      <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-save-perms disabled onclick="savePerms({uid})">Сохранить права</button> <small data-perm-status></small></div></div>
     </details>"""
 
 ENTITY_LABELS = {"document":"Документы", "task":"Задача", "info":"База знаний", "administration":"Управление", "user": "Пользователь", "model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
@@ -448,17 +448,32 @@ document.querySelectorAll('.admin-row input[data-list]').forEach(box=>{
     }finally{box.disabled=false;}
   };
 });
-async function togglePerm(uid,changed) {
-  const item = document.querySelector(`[data-uid="${uid}"]`); if (!item) return;
-  const checks = item.querySelectorAll('input[data-perm]'); const perms = [];
-  checks.forEach(c => { if (c.checked) perms.push(c.dataset.perm); });
-  checks.forEach(c=>c.disabled=true);
+function permSignature(item, initial=false) {
+  return JSON.stringify([...item.querySelectorAll('input[data-perm]')].filter(c=>initial?c.defaultChecked:c.checked).map(c=>c.dataset.perm).sort());
+}
+function togglePerm(uid) {
+  const item=document.querySelector(`[data-uid="${uid}"]`);
+  if(!item)return;
+  applyKioskMode(item);
+  const dirty=permSignature(item)!==permSignature(item,true);
+  item.querySelector('[data-save-perms]').disabled=!dirty;
+  item.querySelector('[data-perm-status]').textContent=dirty?'Есть несохранённые изменения':'';
+}
+async function savePerms(uid) {
+  const item=document.querySelector(`[data-uid="${uid}"]`);
+  if(!item)return;
+  const btn=item.querySelector('[data-save-perms]');
+  if(btn.disabled)return;
+  const checks=[...item.querySelectorAll('input[data-perm]')];
+  const perms=checks.filter(c=>c.checked).map(c=>c.dataset.perm);
+  btn.disabled=true;checks.forEach(c=>c.disabled=true);
   try {
     const r=await fetch('/api/admin/users/'+uid+'/permissions',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({permissions:perms})});
     if(!r.ok)throw Error((await r.json()).detail||'Ошибка');
+    checks.forEach(c=>c.defaultChecked=c.checked);
     toast('Права сохранены','success');
-  }catch(e){changed.checked=!changed.checked;toast(e.message,'error');}
-  finally{checks.forEach(c=>c.disabled=false);applyKioskMode(item);}
+  }catch(e){toast(e.message,'error');}
+  finally{checks.forEach(c=>c.disabled=false);togglePerm(uid);}
 }
 async function deleteUser(uid, name) {
   if (!confirm(`Удалить пользователя "${name}"?`)) return;
