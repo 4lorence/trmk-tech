@@ -18,8 +18,8 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=29"></script>
-<link rel="stylesheet" href="/static/printers.css?v=12">
+<script defer src="/static/js/printers.js?v=30"></script>
+<link rel="stylesheet" href="/static/printers.css?v=13">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
