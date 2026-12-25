@@ -1,5 +1,5 @@
-function openAddBatModal() { document.getElementById('addBatModal').classList.add('show'); setTimeout(() => document.getElementById('newCapacity').focus(), 60); }
-function closeAddBatModal() { document.getElementById('addBatModal').classList.remove('show'); }
+function openAddBatModal() { workUI.track(document.getElementById('addBatForm')); document.getElementById('addBatModal').classList.add('show'); setTimeout(() => document.getElementById('newCapacity').focus(), 60); }
+async function closeAddBatModal() { if(!addForm||!await workUI.discard(addForm))return;addForm.reset();document.getElementById('addBatModal').classList.remove('show'); }
 
 const addForm = document.getElementById('addBatForm');
 if (addForm) {
@@ -10,12 +10,12 @@ if (addForm) {
     if (!capacity || capacity <= 0) { toast('Укажите ёмкость', 'error'); return; }
     if (isNaN(quantity) || quantity < 0) { toast('Укажите количество', 'error'); return; }
     const payload = { capacity, chemistry: document.getElementById('newChem').value, category: document.getElementById('newCat').value, quantity, note: document.getElementById('newNote').value.trim() };
-    const addBtn = document.getElementById('addBatBtn'); addBtn.disabled = true; addBtn.textContent = '...';
+    const release=workUI.start(addForm,document.getElementById('addBatBtn'));if(!release)return;
     try {
       const r = await fetch('/api/batteries', { method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
       if (!r.ok) { const err = await r.json().catch(() => ({})); toast(err.detail || 'Ошибка', 'error'); return; }
-      const item = await r.json(); location.hash = 'bat-' + item.id; location.reload();
-    } catch(err) { toast('Ошибка сети', 'error'); } finally { addBtn.disabled = false; addBtn.textContent = 'Добавить'; }
+      const item = await r.json(); workUI.clean(addForm);release();location.hash = 'bat-' + item.id; location.reload();
+    } catch(err) { toast('Ошибка сети', 'error'); } finally { release(); }
   });
 }
 
@@ -62,7 +62,7 @@ function filter(resetScroll = true) {
   for (const button of akb('akbStats').children) {
     button.setAttribute('aria-pressed', String(button.value === category.value));
   }
-  akb('akbReset').hidden = !(query || category.value || chem.value || stock.value);
+  workUI.filters(akbFields,akb('akbReset'),!!(query || category.value || chem.value || stock.value),akb('akbTotal'));
   akb('noMatch').hidden = count > 0;
   akb('akbTotal').textContent = 'Показано позиций: ' + number(count) + ' · Количество: ' + number(quantity) + ' шт.';
   if (resetScroll) table.parentElement.scrollTop = 0;
@@ -256,7 +256,7 @@ if(!location.hash){
   workUI.apply(akbFields,saved);
   workUI.restore(saved.pos,akbBox);
 }
-workUI.remember(()=>workUI.values(akbFields),akbBox);
+workUI.remember(()=>workUI.values(akbFields),akbBox,d=>({akbCategory:d.akbCategory,akbChem:d.akbChem,akbStock:d.akbStock}));
 filter();
 window.addEventListener('load', revealBattery);
 window.addEventListener('hashchange', revealBattery);

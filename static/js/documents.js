@@ -8,7 +8,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const content = el('mainContent'), status = el('saveState');
   let savedDocs=workUI.read();
   const docFields=['docSearch','fileType','searchColumn'];
-  workUI.remember(()=>schema?{key,...workUI.values(docFields)}:null,content);
+  workUI.remember(()=>schema?{key,folder,sortName:schema.cols?.[sortIndex]?.name,order,...workUI.values(docFields)}:null,content);
   const pref = 'documents.' + permissions.account;
   let key, schema, entries = [], revision = 0, busy = false;
   const quick = ['favorites','recent','trash'];
@@ -63,12 +63,23 @@ document.addEventListener('DOMContentLoaded', () => {
       if (!entry.node.hidden) count++;
     }
     el('docCount').textContent = (schema.type === 'table' ? 'Строк' : 'Файлов') + ': ' + count + ' из ' + entries.length;
+    workUI.filters(docFields,el('docReset'),!!(q||type.value||el('searchColumn').value||folder),el('docCount'));
     el('emptyDoc').hidden = count > 0;
-    el('emptyDoc').textContent = entries.length ? 'Ничего не найдено' :
-      schema.type === 'table' ? 'В таблице пока нет строк' : 'Файлы ещё не загружены';
+    el('emptyDoc').textContent = entries.length ? 'Ничего не найдено. Измените поиск или сбросьте фильтры.' :
+      schema.type === 'table' ? (edit?'В таблице пока нет строк. Нажмите «Добавить строку».':'В таблице пока нет строк') : 'Файлы ещё не загружены';
     if (reset) content.scrollTop = 0;
   }
   search.oninput = type.onchange = () => applyFilter();
+  el('docReset').onclick=()=>{
+    if(!schema)return;
+    const saved={key,...workUI.values(docFields),folder,pos:workUI.position(content)};
+    for(const name of docFields)el(name).value='';
+    folder='';if(schema.type==='scans')folders();applyFilter();
+    toast('Фильтры сброшены','info',()=>{
+      if(saved.key!==key)return;workUI.apply(docFields,saved);folder=saved.folder;if(schema.type==='scans')folders();
+      applyFilter(false);workUI.restore(saved.pos,content);
+    });
+  };
 
   async function load(next, keep = false) {
     if (blocked()) {
@@ -96,6 +107,7 @@ document.addEventListener('DOMContentLoaded', () => {
     el('docGroup').textContent = group + ' / ' + section.selectedOptions[0].textContent;
     section.title = group + ' · ' + section.selectedOptions[0].textContent;
     if (!keep) search.value = type.value = '';
+    el('searchColumn').value='';el('docReset').hidden=true;
     entries = [];
     schema = null;
     status.textContent = el('docCount').textContent = '';
@@ -111,6 +123,7 @@ document.addEventListener('DOMContentLoaded', () => {
       const data = await api(due ? 'deadlines/' + key.slice(4) : key + (table ? '/rows' : '/files'));
       if (token !== revision) return;
       schema = config;
+      if(savedDocs?.key===key&&typeof savedDocs.folder==='string')folder=savedDocs.folder;
       search.disabled = false;
       search.placeholder = table ? 'Поиск по таблице…' : 'Название файла, автор или дата…';
       el('addRow').hidden = el('editSchema').hidden = !table || !edit;
@@ -122,10 +135,12 @@ document.addEventListener('DOMContentLoaded', () => {
       content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="empty-state"></div>');
       if(savedDocs?.key===key){
         workUI.apply(docFields,savedDocs);
+        const i=schema.cols?.findIndex(c=>c.name===savedDocs.sortName);
+        if(i>=0)sortTable(i,savedDocs.order===-1?-1:1);
         workUI.restore(savedDocs.pos,content);
       }
       savedDocs=null;
-      applyFilter();
+      applyFilter(false);
     } catch {
       if (token !== revision) return;
       content.innerHTML = '<div class="empty-state">Не удалось открыть раздел. <button class="btn btn-ghost">Повторить</button></div>';
@@ -515,18 +530,19 @@ document.addEventListener('DOMContentLoaded', () => {
     el('searchColumn').onchange = () => applyFilter();
     pinned = Math.min(schema.cols.length, Number(setting('.pin.' + key,0)));
     for (const button of content.querySelectorAll('.sort-doc')) button.onclick = () => {
-      const i = Number(button.dataset.col);
-      order = sortIndex === i ? -order : 1;
-      sortIndex = i;
-      const name = schema.cols[i].name;
-      entries.sort((a,b) => order * String(a.row.data[name] ?? '').localeCompare(
-        String(b.row.data[name] ?? ''),'ru',{numeric:true}));
-      el('mainTable').tBodies[0].append(...entries.map(e => e.node));
-      for (const other of content.querySelectorAll('.sort-doc')) {
-        other.firstElementChild.textContent = button !== other ? '↕' : order > 0 ? '↑' : '↓';
-      }
-      content.scrollTop = 0;
+      const i=Number(button.dataset.col);sortTable(i,sortIndex===i?-order:1);content.scrollTop=0;
     };
+  }
+  function sortTable(i,direction) {
+    order=direction;sortIndex=i;
+    const name=schema.cols[i].name;
+    entries.sort((a,b)=>order*String(a.row.data[name]??'').localeCompare(String(b.row.data[name]??''),'ru',{numeric:true}));
+    el('mainTable').tBodies[0].append(...entries.map(e=>e.node));
+    for(const button of content.querySelectorAll('.sort-doc')){
+      const active=Number(button.dataset.col)===i;
+      button.firstElementChild.textContent=!active?'↕':order>0?'↑':'↓';
+      button.parentElement.setAttribute('aria-sort',!active?'none':order>0?'ascending':'descending');
+    }
   }
   function selectCell(cell) {
     activeCell?.classList.remove('current-cell');

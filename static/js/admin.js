@@ -178,25 +178,29 @@
       applyKioskMode(form);
     };
     form.prepend(preset);
+    workUI.track(form);
     form.onsubmit=async e=>{
       e.preventDefault();
       const submit=$('[type=submit]',form);
-      if(submit.disabled)return;
-      submit.disabled=true;
+      const release=workUI.start(form,submit);if(!release)return;
       try{
         const r=await fetch(form.action,{method:'POST',body:new FormData(form)});
         if(!r.ok)throw Error((await r.json()).detail||'Не удалось создать пользователя');
-        location.reload();
+        workUI.clean(form);release();location.reload();
       }catch(err){toast(err.message,'error');}
-      finally{submit.disabled=false;}
+      finally{release();}
     };
     const query=$('#findUser');
     const saved=workUI.read();
     workUI.apply(['findUser'],saved);
     workUI.remember(()=>workUI.values(['findUser']));
-    query.oninput=()=>document.querySelectorAll('.user-item').forEach(n=>{
-      n.hidden=!$('.user-name',n).textContent.toLowerCase().includes(query.value.toLowerCase().trim());
-    });
+    query.oninput=()=>{
+      let count=0;const rows=[...document.querySelectorAll('.user-item')];
+      rows.forEach(n=>{n.hidden=!$('.user-name',n).textContent.toLowerCase().includes(query.value.toLowerCase().trim());if(!n.hidden)count++;});
+      $('#userFound').textContent='Найдено '+count+' из '+rows.length;
+      workUI.filters(['findUser'],$('#userReset'),!!query.value,$('#userFound'));
+    };
+    $('#userReset').onclick=()=>{const old=query.value;query.value='';query.oninput();toast('Поиск сброшен','info',()=>{query.value=old;query.oninput();});};
     query.oninput();
     workUI.restore(saved.pos);
     for(const u of data.users){

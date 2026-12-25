@@ -236,9 +236,9 @@ PWA_HEAD = install_head() + """
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
 <link rel="stylesheet" href="/static/workspace.css?v=42">
 <link rel="stylesheet" href="/static/mobile.css?v=28">
-<link rel="stylesheet" href="/static/design-system.css?v=42">
-<script src="/static/js/workspace.js?v=37"></script>
-<script src="/static/js/app.js?v=37" defer></script>
+<link rel="stylesheet" href="/static/design-system.css?v=43">
+<script src="/static/js/workspace.js?v=43"></script>
+<script src="/static/js/app.js?v=43" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>

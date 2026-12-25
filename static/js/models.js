@@ -66,7 +66,7 @@ function render() {
   if ($('order').selectedIndex === 1) rows.sort((a,b) => a.title.localeCompare(b.title,'ru',{numeric:true}));
   if ($('order').selectedIndex === 2) rows.sort((a,b) => b.size-a.size);
   $('found').textContent = rows.length + ' из ' + items.length;
-  $('clear').hidden = !query && !selected.length;
+  workUI.filters(['modelSearch',...Object.keys(filters)],$('clear'),!!(query||selected.length||$('order').selectedIndex),$('found'));
   $('more').hidden = rows.length <= limit;
   $('gallery').innerHTML = rows.slice(0, limit).map(m => `
     <button class="model-card" data-id="${m.id}">
@@ -81,7 +81,7 @@ const modelFields=['modelSearch',...Object.keys(filters),'order'];
 let savedModels=location.hash?null:workUI.read();
 if(savedModels?.archive&&rights.has('archive'))archive=true;
 const modelView=()=>({...workUI.values(modelFields),limit,archive});
-workUI.remember(()=>savedModels?null:modelView());
+workUI.remember(()=>savedModels?null:modelView(),null,d=>({order:d.order,format:d.format,archive:d.archive}));
 async function load(reset=false) {
   const token = ++loadId;
   $('newModel').hidden = archive || !rights.has('create');
@@ -110,7 +110,9 @@ async function load(reset=false) {
   } catch (e) {
     items = [];
     render();
-    $('gallery').textContent = e.message;
+    const message=document.createElement('p');message.textContent=e.message;
+    const retry=document.createElement('button');retry.className='btn';retry.textContent='Повторить';retry.onclick=()=>load();
+    $('gallery').replaceChildren(message,retry);
   }
 }
 
@@ -370,7 +372,7 @@ function edit(m) {
   $('plateHelp').textContent=m?'Столы добавятся к текущей версии. Если выбран новый основной файл, столы сохранятся с ним.':'Без основного файла модели первый проект 3MF станет основным.';
   $('changeBox').hidden = true;
   form.querySelector('[role=alert]').textContent = '';
-  editor.showModal();
+  workUI.track(form);editor.showModal();
   editor.scrollTop = 0;
 }
 form.elements.plates.onchange=({target})=>{
@@ -406,20 +408,17 @@ form.onsubmit = async e => {
       for(const file of rest)data.append('plates',file);
     }
   }
-  const save = form.querySelector('[type=submit]');
-  save.disabled = true;
-  save.textContent = 'Сохранение…';
+  const release=workUI.start(form,form.querySelector('[type=submit]'));if(!release)return;
   try {
     const result = await request('',data);
-    editor.close();
+    workUI.clean(form);editor.close();
     if (details.open) $('detailsBody').replaceChildren();
     await load(!editing);
     await openModel(result.id);
   } catch (error) { form.querySelector('[role=alert]').textContent = error.message; }
-  finally { save.disabled = false; save.textContent = 'Сохранить'; }
+  finally { release(); }
 };
-editor.oncancel = e => { if (form.querySelector('[type=submit]').disabled) e.preventDefault(); };
-editor.querySelector('.close').onclick = () => { if (!form.querySelector('[type=submit]').disabled) editor.close(); };
+editor.querySelector('.close').onclick = workUI.protectDialog(editor,form);
 details.querySelector('.close').onclick = () => details.close();
 details.onclose = () => {
   if (details.open) return;
@@ -445,7 +444,7 @@ $('clear').onclick = () => {
   });
   $('modelSearch').value = '';
   for (const k of Object.keys(filters)) $(k).value = '';
-  render();
+  $('order').selectedIndex=0;limit=24;render();
 };
 $('more').onclick = () => { limit += 24; render(); };
 document.querySelector('.library-tools').oninput = () => { savedModels=null; limit = 24; render(); };

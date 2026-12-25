@@ -45,7 +45,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-7l2 2M20 2v5h-5"/></svg> Обновить<small id="stockTime">…</small></button></div>
 <div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}<option value="3D-печать">3D-печать</option></select>
 <label><input id="available" type="checkbox"> В наличии</label>
-<small id="matches" aria-live="polite"></small></div>
+<small id="matches" aria-live="polite"></small><button type="button" id="resetFilters" hidden>Сбросить фильтры</button></div>
 <button id="showAllSections" hidden></button>
 <div id="resultsList">Загружаем остатки…</div>
 </div>
@@ -376,6 +376,7 @@ function matches(all=false){
 function render(){
   const found=matches(),top=list.scrollTop;
   $('matches').textContent='Найдено '+found.length;
+  $('resetFilters').hidden=!(search.value||$('category').value||$('available').checked);
   const hidden=fold(search.value)&&($('category').value||$('available').checked)
     ? matches(true).length-found.length : 0;
   showAll.hidden=!hidden;
@@ -544,6 +545,7 @@ async function loadItems(force=false){
 function filterStock(){
   limit=30;list.scrollTop=0;render();
 }
+$('resetFilters').onclick=()=>{if(busy)return;search.value='';$('category').value='';$('available').checked=false;clearTimeout(searchTimer);filterStock();update();search.focus();};
 showAll.onclick=()=>{
   $('category').value='';$('available').checked=false;
   filterStock();

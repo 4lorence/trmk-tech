@@ -151,6 +151,7 @@ __DRAWER_CSS__
     <div class="sidebar" id="sidebar">
       <div class="sidebar-search">
         <input type="text" id="searchInput" class="input" aria-label="Поиск по базе знаний" placeholder="Поиск по базе знаний…" oninput="debouncedSearch()">
+        <div class="ux-tools"><small id="articleCount" role="status"></small><button class="btn btn-ghost" id="articleReset" hidden>Сбросить</button></div>
       </div>
       <div class="sidebar-list" id="articlesList">
         <div class="skeleton skeleton-row" style="height:40px; margin-bottom:8px; border-radius:4px;"></div>
@@ -214,6 +215,8 @@ let currentArticleId = null;
 let searchTimeout = null;
 let articlesData = [];
 let currentView = 'articles';
+let articleToken=0,listToken=0;
+const mainContent=()=>document.getElementById('mainContent');
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function openLightbox(src) {
@@ -222,8 +225,8 @@ function openLightbox(src) {
 }
 
 // --- ЗАГРУЗКА ВИДЕО (МОДАЛКА) ---
-function openUploadVideoModal() { document.getElementById('uploadVideoModal').classList.add('show'); }
-function closeUploadVideoModal() { document.getElementById('uploadVideoModal').classList.remove('show'); }
+function openUploadVideoModal() {const root=document.getElementById('uploadVideoModal');workUI.track(root);root.classList.add('show');}
+async function closeUploadVideoModal(saved=false) {const root=document.getElementById('uploadVideoModal');if(!saved&&!await workUI.discard(root))return;workUI.clean(root);root.classList.remove('show');if(!saved)for(const id of ['newVideoTitle','newVideoDesc','newVideoFile'])document.getElementById(id).value='';}
 
 async function submitVideoUpload() {
   const title = document.getElementById('newVideoTitle').value.trim();
@@ -238,24 +241,25 @@ async function submitVideoUpload() {
   formData.append('file', fileInput.files[0]);
 
   const btn = document.getElementById('uploadVideoBtn');
-  btn.disabled = true; btn.textContent = 'Сжатие (может занять время)...';
+  const release=workUI.start(document.getElementById('uploadVideoModal'),btn,'Загрузка и обработка…');if(!release)return;
 
   try {
     const r = await fetch('/api/info/videos/upload', { method: 'POST', body: formData });
     if (!r.ok) throw new Error();
     toast('Видео добавлено', 'success');
-    closeUploadVideoModal();
+    closeUploadVideoModal(true);
     document.getElementById('newVideoTitle').value = '';
     document.getElementById('newVideoDesc').value = '';
     document.getElementById('newVideoFile').value = '';
     loadVideos();
   } catch(e) { toast('Ошибка загрузки', 'error'); }
-  finally { btn.disabled = false; btn.textContent = 'Загрузить'; }
+  finally { release(); }
 }
 
 // --- ПЕРЕКЛЮЧЕНИЕ ВКЛАДОК ---
-function switchView(view) {
-  currentView = view;
+async function switchView(view) {
+  if(!await workUI.discard(mainContent()))return;
+  articleToken++;currentArticleId=null;currentView = view;
   document.getElementById('tab-articles').classList.toggle('active', view === 'articles');
   document.getElementById('tab-videos').classList.toggle('active', view === 'videos');
 
@@ -278,6 +282,8 @@ function switchView(view) {
 
 // --- ЗАГРУЗКА ВИДЕО (СЕТКА) ---
 async function loadVideos() {
+  if(currentView!=='videos')return;
+  const token=++articleToken;
   const content = document.getElementById('mainContent');
   const btnUpload = CAN_CREATE ? `<button class="btn btn-primary" onclick="openUploadVideoModal()">＋ Загрузить видео</button>` : '';
   
@@ -294,7 +300,9 @@ async function loadVideos() {
 
   try {
     const r = await fetch('/api/info/videos');
+    if(!r.ok)throw Error();
     const videos = await r.json();
+    if(token!==articleToken||currentView!=='videos')return;
     const grid = document.getElementById('videoGrid');
 
     if (videos.length === 0) {
@@ -323,7 +331,7 @@ async function loadVideos() {
       `;
     });
     grid.innerHTML = html;
-  } catch(e) { toast('Ошибка загрузки видео', 'error'); }
+  } catch(e) { if(token===articleToken){const grid=document.getElementById('videoGrid');grid.textContent='Не удалось загрузить видео. ';const retry=document.createElement('button');retry.className='btn';retry.textContent='Повторить';retry.onclick=loadVideos;grid.append(retry);} }
 }
 
 function openVideoModal(src, title) {
@@ -344,18 +352,24 @@ function closeVideoModal() {
 
 // --- ЗАГРУЗКА СТАТЕЙ ---
 async function loadArticles(q = "") {
+  const token=++listToken;
+  workUI.filters(['searchInput'],document.getElementById('articleReset'),!!q,document.getElementById('articleCount'));
   try {
     const r = await fetch(`/api/info/articles?q=${encodeURIComponent(q)}`);
+    if(!r.ok)throw Error();
     const data = await r.json();
+    if(token!==listToken)return;
     articlesData = data;
     renderSidebar(data);
-  } catch(e) { toast('Ошибка загрузки списка', 'error'); }
+  } catch(e) { if(token===listToken)toast('Не удалось загрузить список. Повторите поиск.', 'error'); }
 }
 
 function renderSidebar(articles) {
   const container = document.getElementById('articlesList');
+  articles=articles.filter(a=>a.category!=='video');
+  document.getElementById('articleCount').textContent='Найдено: '+articles.length;
   if (articles.length === 0) {
-    container.innerHTML = '<div class="empty">Ничего не найдено</div>';
+    container.innerHTML = '<div class="empty">Нет статей. Измените запрос или сбросьте поиск.</div>';
     return;
   }
   
@@ -379,7 +393,7 @@ function renderSidebar(articles) {
       html += `<div class="sidebar-group"><div class="sidebar-title">${groups[key].name}</div>`;
       groups[key].items.forEach(a => {
         const isActive = currentArticleId === a.id ? ' active' : '';
-        html += `<div class="sidebar-link${isActive}" onclick="loadArticle(${a.id})">${esc(a.title)}</div>`;
+        html += `<button class="sidebar-link${isActive}" onclick="loadArticle(${a.id})">${esc(a.title)}</button>`;
       });
       html += `</div>`;
     }
@@ -396,7 +410,8 @@ function debouncedSearch() {
 
 // --- СТАТЬИ ---
 async function loadArticle(id) {
-  currentArticleId = id;
+  if(!await workUI.discard(mainContent()))return;
+  const token=++articleToken;currentArticleId = id;
   document.getElementById('sidebar').classList.remove('show');
   
   const content = document.getElementById('mainContent');
@@ -404,15 +419,17 @@ async function loadArticle(id) {
   
   try {
     const r = await fetch(`/api/info/articles/${id}`);
+    if(!r.ok)throw Error();
     const data = await r.json();
+    if(token!==articleToken)return;
     
     document.querySelectorAll('.sidebar-link').forEach(el => {
         if (el.getAttribute('onclick') === `loadArticle(${id})`) el.classList.add('active');
         else el.classList.remove('active');
     });
     
-    renderArticleView(data);
-  } catch(e) { content.innerHTML = 'Ошибка загрузки статьи'; }
+    renderArticleView(data);workUI.track(content);
+  } catch(e) { if(token===articleToken){content.textContent='Не удалось загрузить статью. ';const retry=document.createElement('button');retry.className='btn';retry.textContent='Повторить';retry.onclick=()=>loadArticle(id);content.append(retry);} }
 }
 
 function renderMarkdown(text) {
@@ -523,18 +540,19 @@ function renderArticleView(article) {
 }
 
 // --- РЕДАКТОР ---
-function openEditor(id) {
-  let article = null;
-  if (id) {
-    article = articlesData.find(a => a.id === id);
-    if (!article) {
-       fetch(`/api/info/articles/${id}`).then(r => r.json()).then(data => {
-           openEditorWithData(data);
-       });
-       return;
+async function openEditor(id) {
+  if(!await workUI.discard(mainContent()))return;
+  const token=++articleToken;
+  // List responses contain metadata, not content. Always load full article.
+  try{
+    let article=null;
+    if(id){
+      const response=await fetch('/api/info/articles/'+id);
+      if(!response.ok)throw Error();
+      article=await response.json();
     }
-  }
-  openEditorWithData(article);
+    if(token===articleToken)openEditorWithData(article);
+  }catch{if(token===articleToken)toast('Не удалось открыть редактор. Статья не изменена.','error');}
 }
 
 function openEditorWithData(article) {
@@ -583,7 +601,7 @@ function openEditorWithData(article) {
       </div>
     </div>
   `;
-  updatePreview();
+  updatePreview();workUI.track(content);
 }
 
 function switchEditorTab(tab) {
@@ -617,7 +635,7 @@ async function saveArticle(id) {
   if (!title) { toast('Введите заголовок', 'error'); return; }
   
   const payload = { title, category, content };
-  
+  const root=mainContent(),release=workUI.start(root,root.querySelector('button[onclick^="saveArticle"]'));if(!release)return;
   try {
     let url = '/api/info/articles';
     let method = 'POST';
@@ -637,9 +655,10 @@ async function saveArticle(id) {
     const res = await r.json();
     
     toast('Сохранено', 'success');
-    await loadArticles();
-    loadArticle(id || res.id);
-  } catch(e) { toast('Ошибка сохранения', 'error'); }
+    workUI.clean(root);root.textContent='Статья сохранена. Открываем…';release();await loadArticles(document.getElementById('searchInput').value.trim());
+    await loadArticle(id || res.id);
+  } catch(e) { toast('Не удалось сохранить статью. Изменения остались в редакторе.', 'error'); }
+  finally{release();}
 }
 
 async function deleteArticle(id) {
@@ -648,7 +667,7 @@ async function deleteArticle(id) {
     const r = await fetch(`/api/info/articles/${id}`, { method: 'DELETE' });
     if (!r.ok) throw new Error();
     toast('Удалено', 'success');
-    currentArticleId = null;
+    workUI.clean(mainContent());currentArticleId = null;
     switchView('articles');
   } catch(e) { toast('Ошибка удаления', 'error'); }
 }
@@ -657,6 +676,7 @@ async function deleteArticle(id) {
 async function submitComment(articleId) {
   const text = document.getElementById('newCommentText').value.trim();
   if (!text) return;
+  const root=mainContent(),release=workUI.start(root,root.querySelector('button[onclick^="submitComment"]'),'Отправка…');if(!release)return;
   
   try {
     const r = await fetch(`/api/info/articles/${articleId}/comments`, {
@@ -666,8 +686,9 @@ async function submitComment(articleId) {
     });
     if (!r.ok) throw new Error();
     toast('Комментарий добавлен', 'success');
-    loadArticle(articleId);
-  } catch(e) { toast('Ошибка', 'error'); }
+    workUI.clean(root);release();await loadArticle(articleId);
+  } catch(e) { toast('Не удалось отправить комментарий. Текст сохранён в поле.', 'error'); }
+  finally{release();}
 }
 
 async function deleteComment(commentId, articleId) {
@@ -683,8 +704,14 @@ async function deleteComment(commentId, articleId) {
 document.addEventListener('DOMContentLoaded', async () => {
   const saved=workUI.read(),box=document.getElementById('sidebar');
   workUI.apply(['searchInput'],saved);
-  workUI.remember(()=>({currentView,...workUI.values(['searchInput'])}),box);
+  document.getElementById('articleReset').onclick=()=>{
+    const old=document.getElementById('searchInput').value;
+    document.getElementById('searchInput').value='';debouncedSearch();
+    toast('Поиск сброшен','info',()=>{document.getElementById('searchInput').value=old;debouncedSearch();});
+  };
+  workUI.remember(()=>({currentView,currentArticleId,...workUI.values(['searchInput'])}),box,d=>({currentView:d.currentView}));
   await switchView(saved.currentView==='videos'?'videos':'articles');
+  if(currentView==='articles'&&Number.isInteger(saved.currentArticleId)&&articlesData.some(a=>a.id===saved.currentArticleId))await loadArticle(saved.currentArticleId);
   workUI.restore(saved.pos,box);
 });
 </script>

@@ -103,3 +103,21 @@ body.kiosk #submitBtn:disabled{opacity:.55}
 @media(prefers-reduced-motion:reduce){
   body:has(#drawer) :is(.btn,.aBtn,.fab,.video-card){transition:none!important;transform:none!important}
 }
+
+/* UX 1.0: the same search/reset pattern, accessible active filters and feedback. */
+.ux-tools{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-block:8px}
+.ux-tools .search{flex:1;min-width:120px}
+.ux-tools [role=status]{color:var(--text-secondary);font-size:var(--text-control)}
+body:has(#drawer) :is(input,select)[data-filter-active]{border-color:var(--accent);box-shadow:0 0 0 1px var(--selected-border)}
+body:has(#drawer) .ux-stock-reset{color:var(--accent)}
+body:has(#drawer) form[data-ux-submitting=true] :is(button[type=submit],input[type=submit]){opacity:.6;cursor:progress;pointer-events:none}
+body.knowledge-page button.sidebar-link{width:100%;text-align:left;background:transparent;border:0;font:inherit;font-size:var(--text-control);overflow-wrap:anywhere}
+body.knowledge-page button.sidebar-link.active{background:var(--accent-glow);color:var(--accent)}
+body.knowledge-page button.sidebar-link:hover{background:var(--surface-1)}
+#toasts .toast.warning{border-left:3px solid var(--warning)}
+#toasts .toast.info{border-left:3px solid var(--accent)}
+#toasts .toast.success{border-left:3px solid var(--success)}
+#toasts .toast.error{border-left:3px solid var(--danger)}
+@media(max-width:760px){.ux-tools .search{flex-basis:100%}.ux-tools [role=status]{margin-left:auto}}
+
+body.tasks-page .task-card[hidden],body:has(#drawer) :is(#userReset,#articleReset,#docReset)[hidden]{display:none}

@@ -52,8 +52,7 @@ function paginate(rows) {
   reg('totalActive').textContent = itemsData.filter(i => i.status === 'active').length;
   reg('totalBought').textContent = itemsData.filter(i => i.status === 'purchased').length;
   reg('totalArchive').textContent = itemsData.filter(i => i.status === 'archived').length;
-  reg('clearFilters').hidden = !(reg('searchField').value || reg('personFilter').value ||
-    priorityFilter.value || activeFilter !== 'all');
+  workUI.filters(registryFields,reg('clearFilters'),!!(reg('searchField').value || reg('personFilter').value || priorityFilter.value || activeFilter !== 'all' || sortDirection),reg('rangeInfo'));
 
   if (sortDirection) rows.sort((a,b) => sortDirection * a.title.localeCompare(b.title, 'ru', {numeric:true}));
   const size = Number(reg('pageSize').value) || rows.length || 1;
@@ -160,12 +159,13 @@ function restoreRegistry(saved){
   currentPage=Math.max(1,Number(saved.currentPage)||1);
   workUI.restore(saved.pos,registryBox);
 }
-workUI.remember(()=>previousRegistry?null:registrySnapshot(),registryBox);
+workUI.remember(()=>previousRegistry?null:registrySnapshot(),registryBox,d=>({activeFilter:d.activeFilter,priority:d.priority,sortDirection:d.sortDirection}));
 reg('clearFilters').onclick = event => {
   const saved={...registrySnapshot(),pos:workUI.position(registryBox)};
   if(event.isTrusted)toast('Фильтры сброшены','info',()=>{restoreRegistry(saved);renderAll();});
   reg('searchField').value = reg('personFilter').value = priorityFilter.value = '';
-  tabs[0].click();
+  setSort(0);tabs[0].click();
+  document.dispatchEvent(new Event('filters-restored'));
 };
 reg('searchField').oninput = reg('personFilter').onchange = priorityFilter.onchange = () => {previousRegistry=null;goToPage();};
 reg('pageSize').onchange = () => { saveView(); goToPage(); };

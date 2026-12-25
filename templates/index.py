@@ -241,7 +241,7 @@ function badgeFor(u) {
 }
 function statusOptions(id, current) {
   if (!CAN_EDIT_ITEMS) return current === 'purchased' ? 'Куплено' : current === 'archived' ? 'Архив' : 'В ожидании';
-  return `<select class="select reg-status ${esc(current)}" aria-label="Статус заявки №${id}" onchange="setStatus(${id}, this.value)">
+  return `<select class="select reg-status ${esc(current)}" ${statusPending.has(id)?'disabled':''} aria-label="Статус заявки №${id}" onchange="setStatus(${id}, this.value)">
     <option value="active" ${current==='active'?'selected':''}>В ожидании</option>
     <option value="purchased" ${current==='purchased'?'selected':''}>Куплено</option>
     <option value="archived" ${current==='archived'?'selected':''}>Архив</option>
@@ -314,9 +314,15 @@ async function refreshCustomers(){
 function openAddModal() {
   document.getElementById('addModal').classList.add('show');
   refreshCustomers();
+  workUI.track(document.getElementById('addForm'));
   setTimeout(()=>document.getElementById('userSelect').focus(),60);
 }
-function closeAddModal() { document.getElementById('addModal').classList.remove('show'); }
+async function closeAddModal(saved=false) {
+  const form=document.getElementById('addForm');
+  if(!saved&&!await workUI.discard(form))return;
+  workUI.clean(form); if(!saved)form.reset();
+  document.getElementById('addModal').classList.remove('show');
+}
 
 function openEditModal(id) {
   const it = itemsData.find(i => i.id === id); if (!it) return;
@@ -326,15 +332,20 @@ function openEditModal(id) {
   document.getElementById('editUrgency').value = it.urgency || 'Средняя';
   document.getElementById('editComment').value = it.comment || '';
   document.getElementById('editUrl').value = it.url || '';
+  workUI.track(document.getElementById('editForm'));
   document.getElementById('editModal').classList.add('show');
 }
-function closeEditModal() { document.getElementById('editModal').classList.remove('show'); }
+async function closeEditModal(saved=false) {
+  const form=document.getElementById('editForm');
+  if(!saved&&!await workUI.discard(form))return;
+  workUI.clean(form);document.getElementById('editModal').classList.remove('show');
+}
 
 document.getElementById('addForm').addEventListener('submit', async (e) => {
   e.preventDefault(); if (isSubmitting) return;
   const author = document.getElementById('userSelect').value; const title = document.getElementById('itemTitle').value.trim(); const qty = document.getElementById('itemQuantity').value.trim();
   if (!author || !title || !qty) { toast('Заполните поля', 'error'); return; }
-  isSubmitting = true; const btn = document.getElementById('submitBtn'); btn.disabled = true; btn.textContent = '...';
+  const release=workUI.start(e.currentTarget,document.getElementById('submitBtn'),'Отправка…'); if(!release)return; isSubmitting=true;
   try {
     const r = await fetch('/api/items', {
       method: 'POST',
@@ -351,8 +362,8 @@ document.getElementById('addForm').addEventListener('submit', async (e) => {
     }
     if (!r.ok) throw new Error();
     document.getElementById('itemTitle').value = ''; document.getElementById('itemQuantity').value = ''; document.getElementById('itemComment').value = ''; document.getElementById('itemUrl').value = '';
-    toast('Заявка добавлена', 'success'); closeAddModal(); await loadItems();
-  } catch(err) { toast('Ошибка', 'error'); } finally { isSubmitting = false; btn.disabled = false; btn.textContent = 'Отправить'; }
+    toast('Заявка добавлена', 'success'); closeAddModal(true); await loadItems();
+  } catch(err) { toast('Ошибка', 'error'); } finally { isSubmitting=false;release(); }
 });
 
 document.getElementById('editForm').addEventListener('submit', async (e) => {
@@ -365,15 +376,19 @@ document.getElementById('editForm').addEventListener('submit', async (e) => {
     comment: document.getElementById('editComment').value.trim(),
     url: document.getElementById('editUrl').value.trim()
   };
-  const btn = document.getElementById('editSubmitBtn'); btn.disabled = true; btn.textContent = '...';
+  const release=workUI.start(e.currentTarget,document.getElementById('editSubmitBtn'));if(!release)return;
   try {
     const r = await fetch(`/api/items/${id}`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
     if (!r.ok) throw new Error();
-    toast('Сохранено', 'success'); closeEditModal(); await loadItems();
-  } catch(err) { toast('Ошибка', 'error'); } finally { btn.disabled = false; btn.textContent = 'Сохранить'; }
+    toast('Сохранено', 'success'); closeEditModal(true); await loadItems();
+  } catch(err) { toast('Ошибка', 'error'); } finally { release(); }
 });
 
+const statusPending=new Set();
+function lockStatus(id,locked){document.querySelectorAll('[data-id="'+id+'"] .reg-status').forEach(s=>s.disabled=locked);}
 async function setStatus(id, newStatus) {
+  if(statusPending.has(id))return;
+  statusPending.add(id);lockStatus(id,true);
   try {
     const r = await fetch(`/api/items/${id}/status`, {
       method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:newStatus})
@@ -390,7 +405,7 @@ async function setStatus(id, newStatus) {
     renderAll();
     toast('Не удалось сохранить статус', 'error');
     loadItems();
-  }
+  } finally {statusPending.delete(id);lockStatus(id,false);}
 }
 async function deleteItem(id) {
   const item = itemsData.find(row => row.id === id);
@@ -489,5 +504,5 @@ function renderAll() {
   });
 }
 </script>
-<script src="/static/js/registry.js?v=38"></script>
+<script src="/static/js/registry.js?v=43"></script>
 </body></html>"""
