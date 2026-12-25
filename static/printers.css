@@ -76,3 +76,22 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
 .farm-camera-button{min-height:40px}
 
 .farm-preview{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#151b24;color:white;border-radius:10px;cursor:pointer}
+
+.farm-card-head{display:flex;align-items:center;justify-content:space-between;gap:6px;min-width:0}
+.farm-card-head .farm-status{flex-shrink:0;font-size:11px;max-width:58%;text-align:right}
+.farm-preview-wrap{position:relative;display:block;width:100%;padding:0;border:0;background:transparent;cursor:pointer;min-width:0}
+.farm-preview-label{position:absolute;top:6px;left:6px;background:#151b24;color:white;padding:3px 6px;border-radius:5px;font-size:10px}
+.farm-preview-wrap[data-live=on] .farm-preview-label{font-size:0}
+.farm-preview-wrap[data-live=on] .farm-preview-label:after{content:"● LIVE";font-size:10px}
+.farm-timing{display:grid;gap:3px}
+.farm[data-view=compact] #gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,210px),1fr));gap:10px}
+.farm[data-view=compact] .farm-card{padding:10px;gap:6px}
+.farm[data-view=compact] .farm-card-title{font-size:15px}
+.farm[data-view=compact] .farm-telemetry{border:0;padding:0;gap:5px}
+.farm[data-view=compact] .farm-timing{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;font-size:11px;gap:3px}
+.farm[data-view=compact] .farm-temps{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:auto}
+.farm[data-view=compact] .farm-temps span{display:flex;justify-content:center;align-items:center;flex-wrap:wrap;gap:4px;padding:4px}
+.farm[data-view=compact] .farm-temps b{font-size:12px}
+.farm[data-view=compact] .farm-progress-head small{font-size:11px}
+@media(max-width:760px){.farm[data-view=compact] #gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}.farm[data-view=compact] .farm-card{padding:8px}.farm[data-view=compact] .farm-card-head{flex-wrap:wrap}.farm[data-view=compact] .farm-card-head .farm-status{max-width:100%;padding:3px 5px}.farm[data-view=compact] .farm-card-title{font-size:13px}}
+@media(max-width:340px){.farm[data-view=compact] #gallery{grid-template-columns:1fr}}
