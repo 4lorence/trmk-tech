@@ -94,6 +94,10 @@ def printer_usage(request: Request, days: int = 7, printer_id: int = 0,
         FROM farm_printer_usage u LEFT JOIN farm_printers p ON p.id=u.printer_id
         WHERE u.hour>=? AND (?=0 OR u.printer_id=?)
         GROUP BY u.printer_id,p.name,u.state ORDER BY p.name,u.state
+    """,(cutoff,printer_id,printer_id))], "activity": [dict(row) for row in db.execute("""
+        SELECT (hour / 86400) * 86400 AS day, SUM(seconds) AS seconds
+        FROM farm_printer_usage WHERE hour>=? AND (?=0 OR printer_id=?) AND state='printing'
+        GROUP BY day ORDER BY day
     """,(cutoff,printer_id,printer_id))]}
 
 
