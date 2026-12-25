@@ -19,7 +19,7 @@ PAGE = """<!doctype html>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
 <script defer src="/static/js/printers.js?v=22"></script>
-<link rel="stylesheet" href="/static/printers.css?v=9">
+<link rel="stylesheet" href="/static/printers.css?v=10">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
