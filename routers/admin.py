@@ -157,6 +157,33 @@ def rollback_audit(log_id: int, request: Request, db: sqlite3.Connection = Depen
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@router.get("/api/admin/warehouse-analytics")
+def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", db=Depends(get_db)):
+    _require_admin(request, db)
+    if days not in (0, 1, 7, 30, 90, 365):
+        raise HTTPException(422, "Некорректный период")
+    # created_at is SQLite UTC; issued_at may use a localized display format.
+    where = """operation='out' AND month_label='Киоск (планшет)'
+        AND (?=0 OR datetime(created_at)>=datetime('now', ?))
+        AND (?='' OR user_name=?)"""
+    params = (days, f"-{days} days", recipient, recipient)
+    source = " FROM tech_warehouse_moves WHERE " + where
+    # Keep historical movements, including inventory-archived rows.
+    def rows(sql):
+        return [dict(row) for row in db.execute(sql, params)]
+    return {
+        "days": days,
+        "recipient": recipient,
+        "summary": rows("SELECT COUNT(DISTINCT user_name) AS recipients, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, SUM(CASE WHEN issue_id IS NULL THEN 1 ELSE 0 END) AS ungrouped" + source)[0],
+        "recipients": rows("SELECT user_name AS recipient, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, MAX(created_at) AS last_issue" + source + " GROUP BY user_name ORDER BY issues DESC,user_name"),
+        "units": rows("SELECT unit,SUM(qty) AS quantity" + source + " GROUP BY unit ORDER BY unit"),
+        "recipient_units": rows("SELECT user_name AS recipient,unit,SUM(qty) AS quantity" + source + " GROUP BY user_name,unit ORDER BY user_name,unit"),
+        "items": rows("SELECT name,category,unit,SUM(qty) AS quantity,COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues" + source + " GROUP BY name,category,unit ORDER BY issues DESC,name LIMIT 100"),
+        "daily": rows("SELECT substr(created_at,1,10) AS day,COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues" + source + " GROUP BY day ORDER BY day"),
+        "categories": rows("SELECT category,unit,SUM(qty) AS quantity" + source + " GROUP BY category,unit ORDER BY category,unit"),
+    }
+
+
 @router.get("/api/admin/overview")
 def overview(request: Request, db=Depends(get_db)):
     actor = _require_admin(request, db)
