@@ -30,12 +30,13 @@
   const previews = new Map();
   function stopVideo(v) {
     v.pause(); v.removeAttribute('src'); v.load();
+    const p=previews.get(v); if(p) p.lastProgress=Date.now();
   }
   function syncVideo(v) {
     const p = previews.get(v);
     if (!p) return;
     if (!document.hidden && p.visible && !cameraDialog.open) {
-      if (!v.hasAttribute('src')) v.src = p.url;
+      if (!v.hasAttribute('src') && Date.now() >= (p.retryAt || 0)) { p.lastProgress=Date.now(); v.src = p.url; }
     } else if (v.hasAttribute('src')) stopVideo(v);
   }
   const observer = new IntersectionObserver(entries => {
@@ -44,6 +45,18 @@
       if (p) { p.visible = e.isIntersecting; syncVideo(e.target); }
     }
   });
+  function retryPreview(v) {
+    const p=previews.get(v);
+    if (!p || !v.hasAttribute('src')) return;
+    p.retryAt=Date.now()+10000;
+    stopVideo(v);
+  }
+  setInterval(()=>{
+    for(const [v,p] of previews) {
+      if(v.hasAttribute('src') && Date.now()-p.lastProgress>25000) retryPreview(v);
+      syncVideo(v);
+    }
+  },5000);
   function syncPreviews() { for (const v of previews.keys()) syncVideo(v); }
   document.addEventListener('visibilitychange',syncPreviews);
   window.addEventListener('pagehide',()=>{for(const v of previews.keys())stopVideo(v);});
@@ -124,6 +137,7 @@
     liveVideo.hidden = false;
     liveVideo.src = '/api/printers/'+cameraId+'/camera/video';
   };
+  liveVideo.addEventListener('ended',()=>{if(liveMode){clearCamera();$('cameraRefresh').disabled=false;$('cameraStatus').textContent='Эфир завершён. Запустите снова.';}});
   liveVideo.addEventListener('error',()=>{if(liveMode){clearCamera();$('cameraRefresh').disabled=false;$('cameraStatus').textContent='Видео недоступно. Попробуйте снова.';}});
   $('cameraImage').addEventListener('error', () => {
     if (liveMode) { clearCamera(); $('cameraRefresh').disabled = false; $('cameraStatus').textContent = 'Эфир недоступен. Попробуйте снова или обновите кадр.'; }
@@ -161,8 +175,14 @@
             v.className='farm-preview-video';
             v.muted=true; v.autoplay=true; v.playsInline=true;
             v.style.cssText='width:100%;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:10px';
-            previews.set(v,{visible:false,url:'/api/printers/'+p.id+'/camera/video?preview=true'});
-            v.addEventListener('error',()=>{const state=previews.get(v);if(state && v.hasAttribute('src')){stopVideo(v);setTimeout(()=>syncVideo(v),10000);}});
+            previews.set(v,{visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/video?preview=true'});
+            v.addEventListener('error',()=>retryPreview(v));
+            v.addEventListener('ended',()=>retryPreview(v));
+            v.addEventListener('timeupdate',()=>{const p=previews.get(v);if(p)p.lastProgress=Date.now();});
+            v.tabIndex=0; v.setAttribute('role','button'); v.setAttribute('aria-label','Открыть камеру '+p.name);
+            v.style.cursor='pointer';
+            v.onclick=()=>camera.click();
+            v.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();camera.click();}};
             body.insertBefore(v,telemetry);
             observer.observe(v);
           }
@@ -175,7 +195,7 @@
             $('cameraAuto').checked = false;
             $('cameraLive').click();
           };
-          body.append(camera);
+          if (!p.camera_preview) body.append(camera);
         }
         if (manage) {
           const actions = node('div','','actions farm-detail');
