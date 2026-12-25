@@ -209,6 +209,11 @@ async def monitor():
                         retry_at.pop(key, None)
                         failures.pop(key, None)
                 # Persist observed jobs outside MQTT callbacks and the state lock.
+                try:
+                    from printer_usage import observe_usage
+                    await asyncio.to_thread(observe_usage, {key: snapshot(key) for key in wanted})
+                except Exception:
+                    log.warning("Printer utilization update failed")
                 from printer_history import observe
                 for key in wanted:
                     try:
