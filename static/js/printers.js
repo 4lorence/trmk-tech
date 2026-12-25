@@ -14,6 +14,21 @@
   $('compactView').onclick=()=>setView('compact');
   $('detailView').onclick=()=>setView('detail');
   setView(savedView);
+  function setAms(show) {
+    document.body.dataset.ams = show?'show':'hide';
+    $('toggleAms').setAttribute('aria-pressed',String(show));
+    $('toggleAms').textContent=show?'Скрыть AMS':'Показать AMS';
+    try{localStorage.setItem('farm-ams',show?'show':'hide');}catch(_){}
+  }
+  let showAms=true;
+  try{showAms=localStorage.getItem('farm-ams')!=='hide';}catch(_){}
+  setAms(showAms);
+  $('toggleAms').onclick=()=>setAms(document.body.dataset.ams!=='show');
+  $('farmFull').onclick=async()=>{
+    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('main.wrap').requestFullscreen();}
+    catch(_){$('printerError').textContent='Полноэкранный режим недоступен';}
+  };
+  document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
   let cards = new Map(), polling = false;
   async function api(path = '', options = {}) {
     const controller = new AbortController();
@@ -332,6 +347,7 @@
       const uid=Number(unit.id);
       const head=node('small','AMS '+(Number.isInteger(uid)?uid+1:'')+' · '+(unit.temp && Number.isFinite(Number(unit.temp))?unit.temp+' °C':'—')+' · влажность: '+(unit.humidity_raw?unit.humidity_raw+' (датчик)':'—'));
       panel.append(head);
+      if(Array.isArray(unit.tray))panel.append(node('small','Занято: '+unit.tray.filter(t=>t.tray_type).length+' из '+unit.tray.length,'farm-detail'));
       const slots=node('div','','farm-ams-slots');
       slots.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px';
       for(const tray of (Array.isArray(unit.tray)?unit.tray:[])) {
@@ -345,7 +361,7 @@
         spool.style.cssText='width:24px;height:24px;border-radius:50%;border:1px solid #888;display:grid;place-items:center;background:'+(filled?color:'transparent');
         const hub=node('span','');hub.style.cssText='width:7px;height:7px;border-radius:50%;background:#888';if(filled)spool.append(hub);
         const remain=Number(tray.remain);
-        tile.append(node('small','A'+(tid+1)),spool,node('small',filled?tray.tray_type:'Пусто'),node('small',filled&&remain>0&&remain<=100?remain+'%':'—'));
+        tile.append(node('small','A'+(tid+1)),spool,node('small',filled?tray.tray_type:'Пусто'),node('small',filled&&remain>0&&remain<=100?remain+'%':'Остаток: —',filled&&remain>0&&remain<=100?'':'farm-detail'));
         if(active&&filled)tile.title='Выбранная катушка';
         slots.append(tile);
       }
@@ -358,7 +374,7 @@
     const live = s.status === 'connected';
     const label = live ? (jobs[s.gcode_state] || 'В сети') : (states[s.status] || 'Нет данных');
     const badge = node('strong',label,'farm-status');
-    badge.dataset.status = live && s.gcode_state === 'RUNNING' ? 'printing' : s.status;
+    badge.dataset.status = live ? ({RUNNING:'printing',FINISH:'finished',FAILED:'failed',PAUSE:'paused',IDLE:'idle'}[s.gcode_state] || s.status) : s.status;
     const header = el.parentElement.querySelector('.farm-card-head');
     header.lastElementChild.replaceWith(badge);
     if (live) {
@@ -367,7 +383,7 @@
         const file = typeof s.gcode_file === 'string' ? s.gcode_file.split(/[\\/]/).pop() : '';
         const task = s.subtask_name || '';
         el.append(node('p','Файл: '+(file || 'Не передан принтером'),'farm-detail'));
-        if (task && task !== file) el.append(node('small','Задание: '+task,'farm-detail'));
+        if (task && task !== file) el.append(node('small','Задание: '+task,'farm-detail farm-task-name'));
       }
       const percent = number(s.mc_percent);
       if (percent !== null) {
