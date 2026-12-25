@@ -30,7 +30,7 @@ def clean_report(fields, allowed):
     clean = {}
     for key in allowed:
         value = fields.get(key)
-        if key in ("gcode_state", "subtask_name"):
+        if key in ("gcode_state", "subtask_name", "gcode_file", "task_id", "subtask_id", "project_id"):
             if isinstance(value, str):
                 clean[key] = value[:200]
         elif type(value) is int and abs(value) <= 2**53:
@@ -113,10 +113,15 @@ class Connection:
         allowed = ("gcode_state", "mc_percent", "mc_remaining_time",
                    "nozzle_temper", "bed_temper", "chamber_temper",
                    "nozzle_target_temper", "bed_target_temper",
-                   "subtask_name", "print_error", "layer_num", "total_layer_num")
+                   "subtask_name", "gcode_file", "task_id", "subtask_id", "project_id", "print_error", "layer_num", "total_layer_num")
         clean = clean_report(fields, allowed)
         if clean:
-            _state(self.id, status="connected", last_seen=time.time(), **clean)
+            with _lock:
+                state = _states.setdefault(self.id, {})
+                if any(k in clean and clean[k] != state.get(k) for k in ("task_id", "subtask_id", "project_id")):
+                    for k in ("gcode_file", "subtask_name"):
+                        state.pop(k, None)
+                state.update(status="connected", last_seen=time.time(), **clean)
 
     def close(self):
         try:

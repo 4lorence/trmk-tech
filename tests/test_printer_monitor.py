@@ -21,3 +21,10 @@ class PrinterTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FileTelemetryTests(unittest.TestCase):
+    def test_file_fields(self):
+        from printer_service import clean_report
+        self.assertEqual(clean_report({"gcode_file": "plate_1.gcode", "subtask_name": "Plate 1", "task_id": "123"}, ("gcode_file", "subtask_name", "task_id")), {"gcode_file": "plate_1.gcode", "subtask_name": "Plate 1", "task_id": "123"})
+        self.assertEqual(clean_report({"gcode_file": 123}, ("gcode_file",)), {})

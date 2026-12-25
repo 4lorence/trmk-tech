@@ -147,7 +147,13 @@
     badge.dataset.status = live && s.gcode_state === 'RUNNING' ? 'printing' : s.status;
     el.append(badge);
     if (live) {
-      if (s.subtask_name) el.append(node('p',String(s.subtask_name).slice(0,200)));
+      const active = ['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state);
+      if (active) {
+        const file = typeof s.gcode_file === 'string' ? s.gcode_file.split(/[\\/]/).pop() : '';
+        const task = s.subtask_name || '';
+        el.append(node('p','Файл: '+(file || 'Не передан принтером')));
+        if (task && task !== file) el.append(node('small','Задание: '+task));
+      }
       const percent = number(s.mc_percent);
       if (percent !== null) {
         const progress = document.createElement('progress');
@@ -158,7 +164,13 @@
         el.append(head,progress);
       }
       const remaining=number(s.mc_remaining_time);
-      if (remaining !== null && remaining >= 0) el.append(node('p','Осталось: '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин'));
+      if (active && remaining !== null && remaining >= 0) {
+        el.append(node('p','Осталось: '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин'));
+        if (s.gcode_state === 'RUNNING' && number(s.last_seen)!==null && remaining < 525600) {
+          const end = new Date((s.last_seen + remaining*60)*1000);
+          el.append(node('small','Окончание ≈ '+end.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));
+        }
+      }
       const temps=node('div','','farm-temps');
       for (const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол'],['chamber_temper','Камера']]) {
         const v=number(s[key]);
