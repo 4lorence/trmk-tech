@@ -35,6 +35,7 @@ from routers.tech_warehouse import router as tech_warehouse_router
 from routers.kiosk import router as kiosk_router
 from routers.documents import router as documents_router
 from routers.models import router as models_router
+from routers.printers import router as printers_router
 from routers.tasks import router as tasks_router
 from routers.info import router as info_router # <-- НОВЫЙ РОУТЕР
 
@@ -174,6 +175,7 @@ SECTION_PATHS = {
     "/api/export/akb": "menu.akb",
     "/api/documents": "menu.documents",
     "/api/models": "menu.models",
+    "/api/printers": "menu.printers",
     "/api/info": "menu.info",
     "/api/tasks": "menu.tasks",
     "/static/uploads/documents": "menu.documents",
@@ -248,6 +250,7 @@ app.include_router(tech_warehouse_router)
 app.include_router(kiosk_router)
 app.include_router(documents_router)
 app.include_router(models_router)
+app.include_router(printers_router)
 app.include_router(tasks_router)
 app.include_router(info_router) # <-- НОВЫЙ РОУТЕР
 

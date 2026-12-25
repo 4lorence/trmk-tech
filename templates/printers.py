@@ -1,11 +1,13 @@
 """Начальная страница мониторинга принтеров."""
+from security import user_can
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 
 
 def render_printers(user):
     return inject_pwa(PAGE.replace("__THEME__", THEME_INIT_SCRIPT)
                       .replace("__CSS__", DRAWER_CSS)
-                      .replace("__MENU__", build_drawer(user, "printers")))
+                      .replace("__MENU__", build_drawer(user, "printers"))
+                      .replace("__MANAGE__", "1" if user_can(user, "printers.manage") else "0"))
 
 
 PAGE = """<!doctype html>
@@ -15,11 +17,14 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-</head><body class="models">
+<script defer src="/static/js/printers.js?v=1"></script>
+</head><body class="models" data-manage="__MANAGE__">
 __MENU__
 <main class="wrap">
-<header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1></header>
+<header class="header"><button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button></header>
 <section id="gallery" aria-label="Принтеры">
-<div class="empty-models"><h2>Принтеры пока не добавлены</h2><p>Подключение и мониторинг будут доступны после установки модуля связи с принтерами.</p></div>
+<div class="empty-models">Загрузка…</div>
 </section>
+<p id="printerError" role="alert"></p>
+<dialog id="printerEditor"><form id="printerForm" style="padding:20px;display:grid;gap:12px"><h2>Настройки принтера</h2><label>Название <input name="name" required maxlength="100"></label><label>Модель <input name="model" required maxlength="60" value="H2S"></label><label>IPv4-адрес <input name="host" required placeholder="192.168.1.10"></label><label>Серийный номер <input name="serial" required maxlength="64"></label><label><input name="enabled" type="checkbox" checked> Мониторинг включён</label><p id="editorError" role="alert"></p><div class="actions"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn" id="cancelPrinter">Отмена</button></div></form></dialog>
 </main></body></html>"""

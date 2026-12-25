@@ -1,0 +1,81 @@
+"""Управление настройками принтеров."""
+import ipaddress
+import re
+import sqlite3
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel
+from database import get_db
+from security import require_perm, record_change
+
+router = APIRouter(prefix="/api/printers")
+
+
+class PrinterInput(BaseModel):
+    name: str
+    model: str = "H2S"
+    host: str
+    serial: str
+    enabled: bool = True
+
+
+def values(data):
+    name, model, serial = data.name.strip(), data.model.strip(), data.serial.strip().upper()
+    try:
+        addr = ipaddress.IPv4Address(data.host.strip())
+        if not any(addr in ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")):
+            raise ValueError()
+    except ValueError:
+        raise HTTPException(422, "Укажите локальный IPv4-адрес")
+    if not 1 <= len(name) <= 100 or not 1 <= len(model) <= 60 or not re.fullmatch(r"[A-Z0-9-]{1,64}", serial):
+        raise HTTPException(422, "Проверьте название, модель и серийный номер")
+    return name, model, str(addr), serial, int(data.enabled)
+
+
+def manage(request, db):
+    require_perm(request, db, "menu.printers")
+    require_perm(request, db, "printers.manage")
+
+
+@router.get("")
+def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "menu.printers")
+    return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
+
+
+@router.post("")
+def add_printer(data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    manage(request, db)
+    try:
+        cur = db.execute("INSERT INTO farm_printers(name,model,host,serial,enabled) VALUES(?,?,?,?,?)", values(data))
+        record_change(db, request, "printers", "Добавление принтера", "create")
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "IP-адрес или серийный номер уже зарегистрирован")
+    return {"id": cur.lastrowid}
+
+
+@router.put("/{printer_id}")
+def edit_printer(printer_id: int, data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    manage(request, db)
+    try:
+        cur = db.execute("UPDATE farm_printers SET name=?,model=?,host=?,serial=?,enabled=? WHERE id=?", (*values(data), printer_id))
+        if not cur.rowcount:
+            raise HTTPException(404, "Принтер не найден")
+        record_change(db, request, "printers", "Изменение принтера")
+        db.commit()
+    except sqlite3.IntegrityError:
+        db.rollback()
+        raise HTTPException(409, "IP-адрес или серийный номер уже зарегистрирован")
+    return {"id": printer_id}
+
+
+@router.delete("/{printer_id}")
+def delete_printer(printer_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    manage(request, db)
+    cur = db.execute("DELETE FROM farm_printers WHERE id=?", (printer_id,))
+    if not cur.rowcount:
+        raise HTTPException(404, "Принтер не найден")
+    record_change(db, request, "printers", "Удаление принтера", "delete")
+    db.commit()
+    return {"ok": True}
