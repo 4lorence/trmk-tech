@@ -3,32 +3,66 @@
   const manage = document.body.dataset.manage === '1';
   const form = $('printerForm'), editor = $('printerEditor');
   let current = null;
-  function setView(view) {
-    document.body.dataset.view = view;
-    $('compactView').setAttribute('aria-pressed',String(view==='compact'));
-    $('detailView').setAttribute('aria-pressed',String(view==='detail'));
-    try { localStorage.setItem('farm-view',view); } catch (_) {}
+  const canCamera = document.body.dataset.camera === '1';
+  const views = {compact:'compactView', detail:'detailView', cameras:'camerasView', tv:'tvView', problems:'problemsView'};
+  const prefKey='farm-view-v2.'+document.getElementById('drawer')?.dataset.account;
+  let prefs={};
+  try {
+    prefs=JSON.parse(localStorage.getItem(prefKey)||'{}')||{};
+    if(typeof prefs!=='object'||Array.isArray(prefs))prefs={};
+    prefs.view ??= localStorage.getItem('farm-view')||'detail';
+    prefs.ams ??= localStorage.getItem('farm-ams')!=='hide';
+  }catch(_){}
+  if(!Object.hasOwn(views,prefs.view)||(prefs.view==='cameras'&&!canCamera))prefs.view='detail';
+  const sorts=['name','problem','remaining','progress','idle','manual'];
+  if(!sorts.includes(prefs.sort))prefs.sort='name';
+  prefs.order=Array.isArray(prefs.order)?prefs.order.filter(id=>typeof id==='string'):[];
+  prefs.auto=prefs.auto===true;
+  prefs.limit=[0,1,2,4].includes(prefs.limit)?prefs.limit:2;
+  function savePrefs(){try{localStorage.setItem(prefKey,JSON.stringify(prefs));}catch(_){}}
+  function setView(view){
+    if(!Object.hasOwn(views,view)||(view==='cameras'&&!canCamera))return;
+    prefs.view=view;
+    document.body.dataset.view=view;
+    for(const [key,id] of Object.entries(views))$(id).setAttribute('aria-pressed',String(key===view));
+    $('toggleAms').hidden=['tv','cameras'].includes(view);
+    savePrefs();
+    applyView();
   }
-  let savedView='detail';
-  try { if(localStorage.getItem('farm-view')==='compact') savedView='compact'; } catch (_) {}
-  $('compactView').onclick=()=>setView('compact');
-  $('detailView').onclick=()=>setView('detail');
-  setView(savedView);
-  function setAms(show) {
-    document.body.dataset.ams = show?'show':'hide';
+  function setAms(show){
+    prefs.ams=show;
+    document.body.dataset.ams=show?'show':'hide';
     $('toggleAms').setAttribute('aria-pressed',String(show));
     $('toggleAms').textContent=show?'Скрыть AMS':'Показать AMS';
-    try{localStorage.setItem('farm-ams',show?'show':'hide');}catch(_){}
+    savePrefs();
   }
-  let showAms=true;
-  try{showAms=localStorage.getItem('farm-ams')!=='hide';}catch(_){}
-  setAms(showAms);
-  $('toggleAms').onclick=()=>setAms(document.body.dataset.ams!=='show');
+  $('camerasView').hidden=!canCamera;
+  $('previewOption').hidden=!canCamera;
+  for(const [key,id] of Object.entries(views))$(id).onclick=()=>setView(key);
+  $('toggleAms').onclick=()=>setAms(!prefs.ams);
+  $('farmSort').value=prefs.sort;
+  $('farmAutoSort').checked=prefs.auto;
+  $('farmAutoSort').disabled=prefs.sort==='manual';
+  $('farmPreviewLimit').value=String(prefs.limit);
+  $('farmSort').onchange=()=>{
+    if($('farmSort').value==='manual'&&prefs.sort!=='manual'&&!prefs.order.length)prefs.order=orderedIds();
+    prefs.sort=$('farmSort').value;
+    $('farmAutoSort').disabled=prefs.sort==='manual';
+    savePrefs();arrange();applyView();
+  };
+  $('farmAutoSort').onchange=()=>{prefs.auto=$('farmAutoSort').checked;savePrefs();if(prefs.auto)arrange();};
+  $('farmReorder').onclick=()=>{arrange();applyView();$('farmOptions').open=false;};
+  $('farmReload').onclick=()=>{$('farmOptions').open=false;load();};
+  $('farmPreviewLimit').onchange=()=>{prefs.limit=Number($('farmPreviewLimit').value);savePrefs();syncPreviews();};
+  document.addEventListener('click',e=>{if(!$('farmOptions').contains(e.target))$('farmOptions').open=false;});
   $('farmFull').onclick=async()=>{
-    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.querySelector('main.wrap').requestFullscreen();}
+    try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen();}
     catch(_){$('printerError').textContent='Полноэкранный режим недоступен';}
   };
-  document.addEventListener('fullscreenchange',()=>{$('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';});
+  document.addEventListener('fullscreenchange',()=>{
+    document.body.classList.toggle('farm-fullscreen',Boolean(document.fullscreenElement));
+    $('farmFull').textContent=document.fullscreenElement?'Выйти из полного экрана':'На весь экран';
+  });
   let historyOffset=0, historyRequest=0, historyPrinter=0;
   const historyLimit=20;
   let historyController;
@@ -189,7 +223,71 @@
   for(const id of ['historySearch','historyStatus','historySort'])$(id).onchange=()=>{historyOffset=0;loadHistory();};
   $('historyPrev').onclick=()=>{historyOffset=Math.max(0,historyOffset-historyLimit);loadHistory();};
   $('historyNext').onclick=()=>{historyOffset+=historyLimit;loadHistory();};
-  let cards = new Map(), polling = false;
+  let cards=new Map(), readings=new Map(), polling=false, loading=false, initialOrder=true, feedOK=false;
+  let lastSuccess=0, dragged=null, pollGeneration=0;
+  const collator=new Intl.Collator('ru',{numeric:true,sensitivity:'base'});
+  const states = {disabled:'Мониторинг отключён',not_configured:'Нет Access Code',connecting:'Подключение',connected:'В сети',waiting:'Ожидание данных',offline:'Не в сети',connection_error:'Ошибка подключения',configuration_error:'Ошибка настройки',unknown:'Нет данных'};
+  const jobs = {RUNNING:'Печатает',PAUSE:'Пауза',FINISH:'Завершено',FAILED:'Ошибка печати',IDLE:'Свободен',PREPARE:'Подготовка',SLICING:'Подготовка'};
+  function stateOf(s){
+    if(s.status!=='connected')return s.status||'unknown';
+    if(s.gcode_state==='FAILED'||hasError(s))return 'failed';
+    return {RUNNING:'printing',FINISH:'finished',PAUSE:'paused',IDLE:'idle',PREPARE:'preparing',SLICING:'preparing'}[s.gcode_state]||'connected';
+  }
+  function hasError(s){const v=s.print_error;return v!==undefined&&v!==null&&String(v).trim()!==''&&Number(v)!==0;}
+  const problemStates=new Set(['failed','paused','offline','connection_error','configuration_error','waiting','not_configured','unknown']);
+  function orderedIds(){return [...$('gallery').querySelectorAll('[data-printer-id]')].map(e=>e.dataset.printerId);}
+  function arrange(){
+    const ids=orderedIds(),index=new Map(prefs.order.map((id,i)=>[id,i]));
+    const metric=(id,field)=>{const s=readings.get(id)||{};const v=number(s[field]);return ['printing','paused','preparing'].includes(stateOf(s))&&v!==null&&v>=0?v:null;};
+    const sorted=ids.slice().sort((a,b)=>{
+      const x=stateOf(readings.get(a)||{}),y=stateOf(readings.get(b)||{});
+      let cmp=0;
+      if(prefs.sort==='manual')cmp=(index.get(a)??Infinity)-(index.get(b)??Infinity);
+      if(prefs.sort==='problem')cmp=Number(problemStates.has(y))-Number(problemStates.has(x));
+      if(prefs.sort==='idle')cmp=Number(['idle','finished'].includes(y))-Number(['idle','finished'].includes(x));
+      if(prefs.sort==='remaining')cmp=(metric(a,'mc_remaining_time')??Infinity)-(metric(b,'mc_remaining_time')??Infinity);
+      if(prefs.sort==='progress')cmp=(metric(b,'mc_percent')??-1)-(metric(a,'mc_percent')??-1);
+      return cmp||collator.compare(cards.get(a).parentElement.dataset.name,cards.get(b).parentElement.dataset.name)||Number(a)-Number(b);
+    });
+    if(sorted.some((id,i)=>id!==ids[i])){
+      // Move only cards that changed position; never rebuild video nodes.
+      const gallery=$('gallery');
+      for(let i=0;i<sorted.length;i++){
+        const card=cards.get(sorted[i]).parentElement;
+        if(gallery.children[i]!==card)gallery.insertBefore(card,gallery.children[i]||null);
+      }
+    }
+    if(prefs.sort==='manual'){prefs.order=sorted;savePrefs();}
+    updateOrderButtons();
+  }
+  function moveCard(from,to){
+    if(prefs.sort!=='manual'||!cards.has(from)||!cards.has(to)||from===to)return;
+    const ids=orderedIds(),target=ids.indexOf(to);
+    ids.splice(ids.indexOf(from),1);ids.splice(target,0,from);
+    prefs.order=ids;savePrefs();arrange();applyView();
+  }
+  function updateOrderButtons(){
+    const visible=orderedIds().filter(id=>!cards.get(id).parentElement.hidden);
+    visible.forEach((id,i)=>{
+      const card=cards.get(id).parentElement;
+      card.querySelector('.farm-up').disabled=i===0;
+      card.querySelector('.farm-down').disabled=i===visible.length-1;
+    });
+  }
+  function applyView(){
+    let shown=0;
+    for(const [id,el] of cards){
+      const card=el.parentElement;
+      card.hidden=prefs.view==='problems'&&!problemStates.has(stateOf(readings.get(id)||{}));
+      card.querySelector('.farm-order').hidden=prefs.sort!=='manual';
+      card.querySelector('.farm-grip').draggable=prefs.sort==='manual';
+      if(!card.hidden)shown++;
+    }
+    const empty=$('farmEmpty');
+    if(empty){empty.hidden=shown>0;empty.textContent=cards.size?'Нет принтеров, требующих внимания':'Принтеры пока не добавлены';}
+    $('farmShown').textContent='Показано '+shown+' из '+cards.size;
+    updateOrderButtons();syncPreviews();
+  }
   async function api(path = '', options = {}, controller = new AbortController()) {
     const timer = setTimeout(()=>controller.abort(),path==='/discover'?25000:15000);
     try {
@@ -250,32 +348,43 @@
     };
     ws.onerror=fail;ws.onclose=fail;
   }
-  function syncVideo(v) {
-    const p = previews.get(v);
-    if (!p) return;
-    if (!document.hidden && p.visible && !document.querySelector('dialog[open]')) {
-      if (!v.hasAttribute('src') && Date.now() >= (p.retryAt || 0)) { p.lastProgress=Date.now(); startVideo(v,p.url); }
-    } else if (v.hasAttribute('src')) stopVideo(v);
+  function eligible(v,p){
+    return feedOK&&!document.hidden&&p.visible&&!v.closest('[hidden]')&&
+      ['detail','cameras','problems'].includes(prefs.view)&&
+      !document.querySelector('dialog[open]')&&
+      !['disabled','not_configured','offline','connection_error','configuration_error','unknown'].includes(stateOf(readings.get(p.id)||{}));
   }
-  const observer = new IntersectionObserver(entries => {
-    for (const e of entries) {
-      const p = previews.get(e.target);
-      if (p) { p.visible = e.isIntersecting; syncVideo(e.target); }
+  function syncPreviews(){
+    const now=Date.now();
+    const eligibleVideos=[...document.querySelectorAll('#gallery video')].filter(v=>{
+      const p=previews.get(v);return p&&eligible(v,p)&&now>=(p.retryAt||0);
+    });
+    const wanted=new Set(eligibleVideos.slice(0,prefs.limit));
+    for(const [v,p] of previews){
+      if(!wanted.has(v)&&v.hasAttribute('src'))stopVideo(v);
+      p.label.textContent=wanted.has(v)?'Подключение…':eligible(v,p)?'В ожидании видеопотока':'Предпросмотр приостановлен';
+      if(wanted.has(v)&&v.hasAttribute('src'))p.label.textContent=v.readyState>=2?'Прямой эфир':'Подключение…';
+      if(p.retryAt>now&&eligible(v,p))p.label.textContent=p.retryAt===Infinity?'Видео не поддерживается':'Повтор подключения';
     }
+    for(const v of wanted)if(!v.hasAttribute('src')){
+      const p=previews.get(v);p.lastProgress=now;startVideo(v,p.url);
+    }
+    $('farmPreviewInfo').hidden=!canCamera||!['detail','cameras','problems'].includes(prefs.view);
+    $('farmPreviewInfo').textContent='Камеры: '+wanted.size+' / '+prefs.limit;
+  }
+  const observer=new IntersectionObserver(entries=>{
+    for(const e of entries){const p=previews.get(e.target);if(p)p.visible=e.isIntersecting;}
+    syncPreviews();
   });
-  function retryPreview(v) {
+  function retryPreview(v){
     const p=previews.get(v);
-    if (!p || !v.hasAttribute('src')) return;
-    p.retryAt=Date.now()+10000+Math.random()*3000;
-    stopVideo(v);
+    if(!p||!v.hasAttribute('src'))return;
+    p.retryAt=Date.now()+10000+Math.random()*3000;stopVideo(v);syncPreviews();
   }
   setInterval(()=>{
-    for(const [v,p] of previews) {
-      if(v.hasAttribute('src') && Date.now()-p.lastProgress>25000) retryPreview(v);
-      syncVideo(v);
-    }
+    for(const [v,p] of previews)if(v.hasAttribute('src')&&Date.now()-p.lastProgress>25000)retryPreview(v);
+    syncPreviews();
   },5000);
-  function syncPreviews() { for (const v of previews.keys()) syncVideo(v); }
   for(const dialog of document.querySelectorAll('dialog')){
     new MutationObserver(syncPreviews).observe(dialog,{attributes:true,attributeFilter:['open']});
   }
@@ -367,10 +476,11 @@
     try { if (document.fullscreenElement) await document.exitFullscreen(); else await (liveMode ? liveVideo : $('cameraImage')).requestFullscreen(); }
     catch (_) { $('cameraStatus').textContent = 'Полноэкранный режим недоступен в этом браузере'; }
   };
-  document.addEventListener('visibilitychange', () => { if (document.hidden && liveMode) { clearCamera(); $('cameraRefresh').disabled = false; } });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && cameraDialog.open) { clearCamera(); $('cameraRefresh').disabled = false; $('cameraStatus').textContent='Камера приостановлена'; } });
   $('cameraAuto').onchange = () => { stopCameraTimer(); if ($('cameraAuto').checked && cameraDialog.open && !document.hidden && !$('cameraRefresh').disabled) cameraFrame(); };
   document.addEventListener('visibilitychange', () => { stopCameraTimer(); if (!document.hidden && cameraDialog.open && $('cameraAuto').checked && !$('cameraRefresh').disabled) cameraFrame(); });
   async function load() {
+    if(loading)return;loading=true; ++pollGeneration;polling=false;
     try {
       const items = await api();
       $('printerError').textContent = '';
@@ -378,15 +488,19 @@
       for (const v of previews.keys()) { observer.unobserve(v); stopVideo(v); }
       previews.clear();
       gallery.replaceChildren();
-      cards = new Map();
-      if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
+      cards=new Map();readings=new Map();initialOrder=true;
+      feedOK=false;
+
       for (const p of items) {
         const card = node('article','','farm-card');
+        card.dataset.printerId=String(p.id);
+        card.dataset.name=p.name;
         card.tabIndex=0;
+        card.setAttribute('aria-label','История печати · '+p.name);
         card.style.cursor='pointer';
         card.title='История печати · '+p.name;
         card.addEventListener('click',e=>{
-          if(e.target.closest('button,video,a,input,select,textarea,[role="button"]'))return;
+          if(e.target.closest('button,video,a,input,select,textarea,.farm-grip,[role="button"]'))return;
           if(window.getSelection()?.toString())return;
           openHistory(p.id,p.name);
         });
@@ -394,12 +508,28 @@
           if(e.target===card&&(e.key==='Enter'||e.key===' ')){e.preventDefault();openHistory(p.id,p.name);}
         });
         const body = card;
+        const id=String(p.id);
+        const order=node('div','','farm-order');order.hidden=true;
+        const grip=node('span','⠿','farm-grip');grip.title='Перетащить карточку';
+        grip.setAttribute('aria-hidden','true');
+        grip.ondragstart=e=>{dragged=id;e.dataTransfer.setData('text/plain',id);e.dataTransfer.effectAllowed='move';};
+        grip.ondragend=()=>{dragged=null;};
+        card.ondragover=e=>{if(dragged&&prefs.sort==='manual')e.preventDefault();};
+        card.ondrop=e=>{if(dragged){e.preventDefault();moveCard(dragged,id);dragged=null;}};
+        for(const [direction,cls,label] of [[-1,'farm-up','Выше'],[1,'farm-down','Ниже']]){
+          const button=node('button',label,'btn '+cls);
+          button.setAttribute('aria-label',p.name+' · '+label);
+          button.onclick=()=>{const ids=orderedIds().filter(x=>!cards.get(x).parentElement.hidden);moveCard(id,ids[ids.indexOf(id)+direction]);};
+          order.append(button);
+        }
+        order.prepend(grip);body.append(order);
         const header = node('div','','farm-card-head');
         header.append(node('strong',p.name,'farm-card-title'),node('strong','Ожидание','farm-status'));
         body.append(header,node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta farm-detail'),node('small',p.serial,'farm-detail'),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
         const telemetry = node('div','','farm-telemetry');
         body.lastChild.remove();
         body.append(telemetry);
+        body.append(node('small','Ожидает данных','farm-last-seen'));
         cards.set(String(p.id), telemetry);
         if (document.body.dataset.camera === '1' && p.enabled && p.has_access_code) {
           if (p.camera_preview) {
@@ -407,7 +537,9 @@
             v.className='farm-preview-video';
             v.muted=true; v.autoplay=true; v.playsInline=true;
             v.style.cssText='width:100%;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:10px';
-            previews.set(v,{visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/ws?preview=true'});
+            const frame=node('div','','farm-camera-frame'), label=node('small','Предпросмотр приостановлен','farm-camera-label');
+            frame.append(v,label);
+            previews.set(v,{id,label,visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/ws?preview=true'});
             v.addEventListener('error',()=>retryPreview(v));
             v.addEventListener('ended',()=>retryPreview(v));
             v.addEventListener('timeupdate',()=>{const p=previews.get(v);if(p)p.lastProgress=Date.now();});
@@ -415,7 +547,7 @@
             v.style.cursor='pointer';
             v.onclick=()=>camera.click();
             v.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();camera.click();}};
-            body.insertBefore(v,telemetry);
+            body.insertBefore(frame,telemetry);
             observer.observe(v);
           }
           const camera = node('button','Открыть камеру','btn farm-camera-button');
@@ -427,7 +559,7 @@
             $('cameraAuto').checked = false;
             $('cameraLive').click();
           };
-          if (!p.camera_preview) body.append(camera);
+          body.append(camera);
         }
         if (manage) {
           const actions = node('div','','actions farm-detail');
@@ -445,8 +577,10 @@
         }
         gallery.append(card);
       }
+      const empty=node('div','','empty-models');empty.id='farmEmpty';gallery.append(empty);
+      arrange();applyView();
       await refresh();
-    } catch(e) { $('printerError').textContent=e.message; }
+    } catch(e) { $('printerError').textContent=e.message; if(!cards.size)$('gallery').replaceChildren(node('p','Не удалось загрузить список. Повторите через «Вид и порядок».','empty-models')); } finally {loading=false;}
   }
   const discover = $('discoverPrinters');
   discover.hidden = !manage;
@@ -508,8 +642,6 @@
     } catch(e) { $('editorError').textContent=e.message; }
     finally { submit.disabled=false; }
   };
-  const states = {disabled:'Мониторинг отключён',not_configured:'Нет Access Code',connecting:'Подключение',connected:'В сети',waiting:'Ожидание телеметрии',offline:'Не в сети',connection_error:'Ошибка подключения',configuration_error:'Ошибка настройки'};
-  const jobs = {RUNNING:'Печатает',PAUSE:'Пауза',FINISH:'Завершено',FAILED:'Ошибка печати',IDLE:'Ожидание',PREPARE:'Подготовка',SLICING:'Подготовка'};
   function number(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
   function drawAms(el, data) {
     const panel=node('div','','farm-ams');
@@ -542,76 +674,108 @@
     }
     el.append(panel);
   }
-  function drawStatus(el,s) {
-    el.replaceChildren();
-    const live = s.status === 'connected';
-    const label = live ? (jobs[s.gcode_state] || 'В сети') : (states[s.status] || 'Нет данных');
-    const badge = node('strong',label,'farm-status');
-    badge.dataset.status = live ? ({RUNNING:'printing',FINISH:'finished',FAILED:'failed',PAUSE:'paused',IDLE:'idle'}[s.gcode_state] || s.status) : s.status;
-    const header = el.parentElement.querySelector('.farm-card-head');
-    header.lastElementChild.replaceWith(badge);
-    if (live) {
-      const active = ['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state);
-      if (active) {
-        const file = typeof s.gcode_file === 'string' ? s.gcode_file.split(/[\\/]/).pop() : '';
-        const task = s.subtask_name || '';
-        el.append(node('p','Файл: '+(file || 'Не передан принтером'),'farm-detail'));
-        if (task && task !== file) el.append(node('small','Задание: '+task,'farm-detail farm-task-name'));
-      }
-      const percent = number(s.mc_percent);
-      if (percent !== null) {
-        const progress = document.createElement('progress');
-        progress.max=100; progress.value=Math.max(0,Math.min(100,percent));
-        progress.setAttribute('aria-label','Прогресс печати');
-        const head=node('div','','farm-progress-head');
-        head.append(node('small','Прогресс печати'),node('strong',progress.value+'%'));
-        el.append(head,progress);
-      }
-      const remaining=number(s.mc_remaining_time);
-      if (active && remaining !== null && remaining >= 0) {
-        const timing=node('div','','farm-timing');
-        timing.append(node('p','Осталось: '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин'));
-        el.append(timing);
-        if (s.gcode_state === 'RUNNING' && number(s.last_seen)!==null && remaining < 525600) {
-          const end = new Date((s.last_seen + remaining*60)*1000);
-          timing.append(node('small','Окончание ≈ '+end.toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})));
-        }
-      }
-      const temps=node('div','','farm-temps');
-      for (const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол'],['chamber_temper','Камера']]) {
-        const v=number(s[key]);
-        const tile=node('span','',key==='chamber_temper'?'farm-detail':'');
-        tile.append(node('small',label),node('b',v===null?'—':Math.round(v)+' °C'));
-        temps.append(tile);
-      }
-      el.append(temps);
-      drawAms(el,s.ams);
-      if (number(s.layer_num)!==null && number(s.total_layer_num)!==null) el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num,'farm-detail'));
-      if (s.print_error && s.print_error !== '0' && s.print_error !== 0) el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
+  function ageText(stamp){
+    if(number(stamp)===null)return 'Нет ответа принтера';
+    const sec=Math.max(0,Math.floor(Date.now()/1000-stamp));
+    return 'Ответ: '+(sec<60?sec+' с назад':sec<3600?Math.floor(sec/60)+' мин назад':sec<86400?Math.floor(sec/3600)+' ч назад':'более суток назад');
+  }
+  function drawStatus(el,s){
+    const card=el.parentElement,state=stateOf(s),live=s.status==='connected';
+    const badge=card.querySelector('.farm-status');
+    const statusText=state==='failed'?'Ошибка печати':live?(jobs[s.gcode_state]||'В сети'):(states[state]||'Нет данных');
+    if(badge.textContent!==statusText)badge.textContent=statusText;
+    badge.dataset.status=state;card.dataset.status=state;
+    const seen=card.querySelector('.farm-last-seen');
+    const age=ageText(s.last_seen);if(seen.textContent!==age)seen.textContent=age;
+    seen.title=number(s.last_seen)!==null?new Date(s.last_seen*1000).toLocaleString('ru-RU'):'';
+    const {last_seen,connected_at,...fields}=s;
+    const fingerprint=JSON.stringify(fields);
+    const endText=()=> 'Окончание ≈ '+new Date((Number(s.last_seen)+Number(s.mc_remaining_time)*60)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
+    if(el.dataset.fingerprint===fingerprint){
+      const end=el.querySelector('.farm-end');
+      if(end&&number(s.last_seen)!==null&&end.textContent!==endText())end.textContent=endText();
+      return;
     }
-    if (number(s.last_seen)!==null) el.append(node('small','Последний ответ: '+new Date(s.last_seen*1000).toLocaleString('ru-RU'),'farm-last-seen farm-detail'));
-  }
-  async function refresh() {
-    if (polling) return;
-    polling=true;
-    try {
-      const data=await api('/status');
-      let online=0,printing=0,offline=0;
-      for (const [id,el] of cards) {
-        const s=data[id]||{};
-        drawStatus(el,s);
-        if (s.status==='connected') {online++;if(s.gcode_state==='RUNNING')printing++;}
-        if (['offline','connection_error','configuration_error','waiting'].includes(s.status)) offline++;
+    el.dataset.fingerprint=fingerprint;el.replaceChildren();
+    if(!live){
+      el.append(node('p',state==='disabled'?'Мониторинг отключён в настройках':state==='not_configured'?'Требуется код доступа':'Телеметрия недоступна','farm-unavailable'));
+      return;
+    }
+    const active=['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state), showJob=active||['FINISH','FAILED'].includes(s.gcode_state);
+    const file=typeof s.gcode_file==='string'?s.gcode_file.split(/[\\/]/).pop():'';
+    const task=s.subtask_name||file;
+    if(showJob){
+      const title=node('p',task||'Название задания не передано','farm-task-name');title.title=task;el.append(title);
+      if(file&&file!==task)el.append(node('small',file,'farm-detail farm-task-name'));
+      const percent=number(s.mc_percent);
+      if(percent!==null){
+        const progress=document.createElement('progress');progress.max=100;progress.value=Math.max(0,Math.min(100,percent));progress.setAttribute('aria-label','Прогресс печати');
+        const head=node('div','','farm-progress-head');head.append(node('small','Готовность'),node('strong',Math.round(progress.value)+'%'));el.append(head,progress);
       }
-      $('farmSummary').replaceChildren(...[['Всего',cards.size],['В сети',online],['Печатают',printing],['Нет связи / данных',offline]].map(([label,n])=> {
-        const el=node('div','','farm-stat');el.append(node('small',label),node('strong',n));return el;
-      }));
-    } catch(e) {
-      $('farmSummary').textContent='Не удалось обновить телеметрию';
-      for(const el of cards.values()) drawStatus(el,{status:'unknown'});
-    } finally {polling=false;}
+    }else el.append(node('p',state==='idle'?'Готов к работе':'Нет активного задания','farm-task-name'));
+    const remaining=number(s.mc_remaining_time);
+    if(active&&remaining!==null&&remaining>=0){
+      const timing=node('div','','farm-timing');
+      timing.append(node('p',Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин','farm-eta'));
+      if(s.gcode_state==='RUNNING'&&number(s.last_seen)!==null&&remaining<525600){
+        timing.append(node('small',endText(),'farm-detail farm-end'));
+      }else timing.append(node('small','Оставшееся время'));
+      el.append(timing);
+    }
+    const temps=node('div','','farm-temps');
+    for(const [key,label] of [['nozzle_temper','Сопло'],['bed_temper','Стол'],['chamber_temper','Камера']]){
+      const v=number(s[key]),tile=node('span','',key==='chamber_temper'?'farm-detail':'');
+      tile.append(node('small',label),node('b',v===null?'—':Math.round(v)+' °C'));temps.append(tile);
+    }
+    el.append(temps);
+    if(active&&number(s.layer_num)!==null&&number(s.total_layer_num)!==null)el.append(node('small','Слой '+s.layer_num+' / '+s.total_layer_num,'farm-detail'));
+    const ams=s.ams, selected=Number(ams?.tray_now);
+    if(Number.isInteger(selected)&&selected>=0&&selected<254&&Array.isArray(ams?.ams)){
+      const tray=ams.ams.flatMap(unit=>(unit.tray||[]).filter(t=>Number(unit.id)*4+Number(t.id)===selected))[0];
+      if(tray?.tray_type){
+        const material=node('div','','farm-material'),swatch=node('span','','farm-swatch');
+        if(/^[0-9a-f]{8}$/i.test(tray.tray_color||''))swatch.style.background='#'+tray.tray_color.slice(0,6);
+        material.append(swatch,node('small',tray.tray_type+' · AMS'));el.append(material);
+      }
+    }
+    drawAms(el,s.ams);
+    if(hasError(s))el.append(node('p','Код ошибки: '+s.print_error,'farm-error'));
   }
+  function summary(){
+    const states=[...readings.values()].map(stateOf);
+    const counts=[['Всего',cards.size,'all'],['В сети',[...readings.values()].filter(s=>s.status==='connected').length,'connected'],['Печатают',states.filter(x=>x==='printing').length,'printing'],['Свободны',states.filter(x=>['idle','finished'].includes(x)).length,'idle'],['Требуют внимания',states.filter(x=>problemStates.has(x)).length,'problem']];
+    const key=JSON.stringify(counts);
+    if($('farmSummary').dataset.counts!==key){
+      $('farmSummary').dataset.counts=key;
+      $('farmSummary').replaceChildren(...counts.map(([label,n,kind])=>{
+        const el=node('div','','farm-stat');el.dataset.kind=kind;el.append(node('small',label),node('strong',n));return el;
+      }));
+    }
+    const feed=$('farmConnection');
+    feed.dataset.ok=String(feedOK);
+    feed.textContent=feedOK?'Данные обновлены · '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'Нет связи с сервером'+(lastSuccess?' · последний ответ '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'');
+  }
+  async function refresh(){
+    if(polling)return;
+    const token=++pollGeneration;polling=true;
+    try{
+      const data=await api('/status');
+      if(token!==pollGeneration)return;
+      feedOK=true;lastSuccess=Date.now();
+      for(const [id,el] of cards){const s=data[id]||{status:'unknown'};readings.set(id,s);drawStatus(el,s);}
+      if(initialOrder||prefs.auto&&prefs.sort!=='manual'&&!dragged&&!document.querySelector('dialog[open]')&&!$('gallery').contains(document.activeElement)){arrange();initialOrder=false;}
+    }catch(e){
+      if(token!==pollGeneration)return;
+      feedOK=false;
+      for(const [id,el] of cards){const s={status:'unknown',last_seen:readings.get(id)?.last_seen};readings.set(id,s);drawStatus(el,s);}
+    }finally{
+      if(token===pollGeneration){summary();applyView();polling=false;}
+    }
+  }
+  setAms(prefs.ams!==false);
+  setView(prefs.view);
   load();
-  setInterval(()=>{if(!document.hidden) refresh();},5000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)refresh();});
+  setInterval(()=>{if(!document.hidden&&!loading)refresh();},5000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!loading)refresh();});
+  window.addEventListener('online',()=>{if(!loading)refresh();});
 })();
