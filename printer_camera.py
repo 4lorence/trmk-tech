@@ -42,10 +42,13 @@ def capture(host, ciphertext):
         _SLOT.release()
 
 
-async def stream(host, ciphertext):
+_PREVIEW_SLOTS = threading.BoundedSemaphore(8)
+
+async def stream(host, ciphertext, preview=False):
     import asyncio
     from printer_secrets import decrypt
-    if not _SLOT.acquire(blocking=False):
+    slot = _PREVIEW_SLOTS if preview else _SLOT
+    if not slot.acquire(blocking=False):
         return
     proc = None
     try:
@@ -58,7 +61,7 @@ async def stream(host, ciphertext):
         url = f"rtsps://bblp:{quote(code, safe='')}@{addr}:322/streaming/live/1"
         proc = await asyncio.create_subprocess_exec(
             "ffmpeg","-nostdin","-hide_banner","-loglevel","error",
-            "-rtsp_transport","tcp","-i",url,"-an","-vf","fps=5,scale=640:-2",
+            "-rtsp_transport","tcp","-i",url,"-an","-vf","fps=5,scale=320:-2" if preview else "fps=5,scale=640:-2",
             "-threads","1","-c:v","mjpeg","-q:v","6","-f","mpjpeg","-boundary_tag","frame","pipe:1",
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         deadline = asyncio.get_running_loop().time() + 300
@@ -79,4 +82,4 @@ async def stream(host, ciphertext):
                         pass
                 await asyncio.shield(proc.communicate())
         finally:
-            _SLOT.release()
+            slot.release()

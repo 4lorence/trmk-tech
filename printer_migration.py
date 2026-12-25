@@ -14,3 +14,6 @@ def migrate_printers(c):
     )""")
     if not any(r[1] == "access_cipher" for r in c.execute("PRAGMA table_info(farm_printers)")):
         c.execute("ALTER TABLE farm_printers ADD COLUMN access_cipher TEXT NOT NULL DEFAULT ''")
+
+    if not any(r[1] == "camera_preview" for r in c.execute("PRAGMA table_info(farm_printers)")):
+        c.execute("ALTER TABLE farm_printers ADD COLUMN camera_preview INTEGER NOT NULL DEFAULT 1 CHECK(camera_preview IN (0,1))")

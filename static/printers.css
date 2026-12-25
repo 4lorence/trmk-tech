@@ -74,3 +74,5 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
 .farm-camera-panel{display:grid;gap:12px;padding:16px}
 .farm-camera-panel img{width:100%;height:auto;max-height:65dvh;object-fit:contain;border-radius:10px;background:#151b24}
 .farm-camera-button{min-height:40px}
+
+.farm-preview{display:block;width:100%;aspect-ratio:16/9;object-fit:contain;background:#151b24;color:white;border-radius:10px;cursor:pointer}

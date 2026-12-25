@@ -32,6 +32,7 @@
     form.reset();
     $('editorError').textContent = '';
     if (p) for (const k of ['name','model','host','serial']) form.elements[k].value = p[k];
+    form.elements.camera_preview.checked = p ? !!p.camera_preview : true;
     form.elements.enabled.checked = p ? !!p.enabled : true;
     $('accessHint').textContent = p && p.has_access_code ? 'Код сохранён. Оставьте поле пустым, чтобы не менять его.' : 'Код можно указать позже.';
     editor.showModal();
@@ -107,11 +108,31 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && liveMode) { clearCamera(); $('cameraRefresh').disabled = false; } });
   $('cameraAuto').onchange = () => { stopCameraTimer(); if ($('cameraAuto').checked && cameraDialog.open && !document.hidden && !$('cameraRefresh').disabled) cameraFrame(); };
   document.addEventListener('visibilitychange', () => { stopCameraTimer(); if (!document.hidden && cameraDialog.open && $('cameraAuto').checked && !$('cameraRefresh').disabled) cameraFrame(); });
+  const previews = new Map();
+  function stopPreview(img) {
+    clearTimeout(img.retry);
+    img.removeAttribute('src');
+  }
+  function startPreview(img) {
+    if (!img.isConnected || document.hidden || cameraDialog.open || img.hasAttribute('src')) return;
+    img.src = '/api/printers/'+img.dataset.id+'/camera/live?preview=true&t='+Date.now();
+    img.retry = setTimeout(()=>{stopPreview(img);startPreview(img);}, 305000);
+  }
+  function syncPreviews() {
+    for (const img of previews.values()) {
+      if (document.hidden || cameraDialog.open) stopPreview(img);
+      else startPreview(img);
+    }
+  }
+  document.addEventListener('visibilitychange',syncPreviews);
+  cameraDialog.addEventListener('close',syncPreviews);
   async function load() {
     try {
       const items = await api();
       $('printerError').textContent = '';
       const gallery = $('gallery');
+      for (const img of previews.values()) stopPreview(img);
+      previews.clear();
       gallery.replaceChildren();
       cards = new Map();
       if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
@@ -125,10 +146,24 @@
         cards.set(String(p.id), telemetry);
         if (document.body.dataset.camera === '1' && p.enabled && p.has_access_code) {
           const camera = node('button','Открыть камеру','btn farm-camera-button');
+          if (p.camera_preview) {
+            const img = document.createElement('img');
+            img.className = 'farm-preview';
+            img.alt = 'Камера · '+p.name;
+            img.dataset.id = p.id;
+            img.addEventListener('error',()=>{
+              stopPreview(img);
+              if (img.isConnected && !document.hidden && !cameraDialog.open) img.retry=setTimeout(()=>startPreview(img),15000);
+            });
+            img.onclick = () => camera.click();
+            previews.set(p.id,img);
+            body.insertBefore(img,telemetry);
+          }
           camera.onclick = () => {
             cameraId = p.id;
             $('cameraTitle').textContent = 'Камера · '+p.name;
             cameraDialog.showModal();
+            syncPreviews();
             cameraFrame();
           };
           body.append(camera);
@@ -149,6 +184,7 @@
         }
         gallery.append(card);
       }
+      syncPreviews();
       await refresh();
     } catch(e) { $('printerError').textContent=e.message; }
   }
@@ -195,6 +231,7 @@
     submit.disabled=true;
     const data = Object.fromEntries(new FormData(form));
     data.enabled=form.elements.enabled.checked;
+    data.camera_preview=form.elements.camera_preview.checked;
     try {
       await api(current?'/'+current.id:'',{method:current?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
       editor.close();

@@ -17,6 +17,7 @@ class PrinterInput(BaseModel):
     serial: str
     enabled: bool = True
     access_code: str = ""
+    camera_preview: bool = True
 
 
 def values(data):
@@ -53,7 +54,7 @@ def manage(request, db):
 @router.get("")
 def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
-    return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,created_at,access_cipher != '' AS has_access_code FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
+    return [dict(row) for row in db.execute("SELECT id,name,model,host,serial,enabled,camera_preview,created_at,access_cipher != '' AS has_access_code FROM farm_printers ORDER BY name COLLATE NOCASE,id")]
 
 
 @router.get("/status")
@@ -94,7 +95,7 @@ def discover(request: Request, db: sqlite3.Connection = Depends(get_db)):
 def add_printer(data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
     manage(request, db)
     try:
-        cur = db.execute("INSERT INTO farm_printers(name,model,host,serial,enabled,access_cipher) VALUES(?,?,?,?,?,?)", (*values(data), encrypted_code(data)))
+        cur = db.execute("INSERT INTO farm_printers(name,model,host,serial,enabled,access_cipher,camera_preview) VALUES(?,?,?,?,?,?,?)", (*values(data), encrypted_code(data), int(data.camera_preview)))
         record_change(db, request, "printers", "Добавление принтера", "create")
         db.commit()
     except sqlite3.IntegrityError:
@@ -107,7 +108,7 @@ def add_printer(data: PrinterInput, request: Request, db: sqlite3.Connection = D
 def edit_printer(printer_id: int, data: PrinterInput, request: Request, db: sqlite3.Connection = Depends(get_db)):
     manage(request, db)
     try:
-        cur = db.execute("UPDATE farm_printers SET name=?,model=?,host=?,serial=?,enabled=? WHERE id=?", (*values(data), printer_id))
+        cur = db.execute("UPDATE farm_printers SET name=?,model=?,host=?,serial=?,enabled=?,camera_preview=? WHERE id=?", (*values(data), int(data.camera_preview), printer_id))
         if not cur.rowcount:
             raise HTTPException(404, "Принтер не найден")
         if data.access_code.strip():
@@ -137,7 +138,7 @@ def camera(printer_id: int, request: Request, db: sqlite3.Connection = Depends(g
     require_perm(request, db, "printers.camera")
     from fastapi.responses import Response
     from printer_camera import capture, CameraError
-    row = db.execute("SELECT host,access_cipher,enabled FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+    row = db.execute("SELECT host,access_cipher,enabled,camera_preview FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Принтер не найден")
     if not row["enabled"] or not row["access_cipher"]:
@@ -150,14 +151,16 @@ def camera(printer_id: int, request: Request, db: sqlite3.Connection = Depends(g
 
 
 @router.get("/{printer_id}/camera/live")
-def camera_live(printer_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+def camera_live(printer_id: int, request: Request, preview: bool = False, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
     require_perm(request, db, "printers.camera")
     from fastapi.responses import StreamingResponse
     from printer_camera import stream
-    row = db.execute("SELECT host,access_cipher,enabled FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
+    row = db.execute("SELECT host,access_cipher,enabled,camera_preview FROM farm_printers WHERE id=?", (printer_id,)).fetchone()
     if not row:
         raise HTTPException(404, "Принтер не найден")
     if not row["enabled"] or not row["access_cipher"]:
         raise HTTPException(409, "Камера не настроена")
-    return StreamingResponse(stream(row["host"], row["access_cipher"]), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control":"no-store","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"})
+    if preview and not row["camera_preview"]:
+        raise HTTPException(409, "Миниатюра отключена")
+    return StreamingResponse(stream(row["host"], row["access_cipher"], preview=preview), media_type="multipart/x-mixed-replace; boundary=frame", headers={"Cache-Control":"no-store","X-Accel-Buffering":"no","X-Content-Type-Options":"nosniff"})
