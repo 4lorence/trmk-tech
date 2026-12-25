@@ -40,9 +40,9 @@
       cards = new Map();
       if (!items.length) gallery.append(node('div','Принтеры пока не добавлены','empty-models'));
       for (const p of items) {
-        const card = node('article','','model-card');
-        const body = node('div','','caption');
-        body.append(node('strong',p.name),node('p',p.model+' · '+p.host),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
+        const card = node('article','','farm-card');
+        const body = card;
+        body.append(node('strong',p.name,'farm-card-title'),node('p',p.model+' · '+p.host,'farm-card-meta'),node('small',p.serial),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
         const telemetry = node('div','','farm-telemetry');
         body.lastChild.remove();
         body.append(telemetry);
@@ -61,7 +61,7 @@
           };
           actions.append(edit,del); body.append(actions);
         }
-        card.append(body); gallery.append(card);
+        gallery.append(card);
       }
       await refresh();
     } catch(e) { $('printerError').textContent=e.message; }

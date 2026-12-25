@@ -1,13 +1,36 @@
-.farm-summary{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:10px}
-.farm-stat{display:grid;gap:4px;padding:14px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-0)}
-.farm-stat strong{font-size:26px}
-.farm-telemetry{display:grid;gap:8px;min-width:0}
+.farm .wrap{min-width:0;align-content:start}
+.farm .header{display:flex;align-items:center;flex-wrap:wrap;gap:12px}
+.farm .header h1{flex:1;min-width:0}
+.farm-toolbar{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.farm-toolbar .btn{min-height:42px}
+.farm-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.farm-stat{display:flex;flex-direction:column;justify-content:space-between;gap:6px;min-width:0;padding:16px;border:1px solid var(--border-color);border-radius:14px;background:var(--surface-0)}
+.farm-stat strong{font-size:28px;font-variant-numeric:tabular-nums;line-height:1.2}
+.farm-stat small{overflow-wrap:anywhere}
+.farm #gallery{grid-template-columns:repeat(auto-fill,minmax(min(100%,290px),1fr));gap:14px;align-items:stretch}
+.farm-card{display:flex;flex-direction:column;min-width:0;padding:16px;gap:12px;background:var(--surface-0);border:1px solid var(--border-color);border-radius:15px;box-shadow:var(--shadow-sm);overflow-wrap:anywhere}
+.farm-card-title{font-size:17px;line-height:1.3}
+.farm-card-meta{color:var(--text-secondary)}
+.farm-card .actions{margin-top:auto;padding-top:12px;border-top:1px solid var(--border-color)}
+.farm-card .actions .btn{flex:1;min-height:40px}
+.farm-telemetry{display:grid;gap:9px;min-width:0;padding-top:12px;border-top:1px solid var(--border-color)}
 .farm-telemetry progress{width:100%;height:10px;accent-color:var(--accent)}
-.farm-status{font-size:13px!important;color:var(--text-secondary)}
+.farm-status{justify-self:start;max-width:100%;padding:5px 9px;border-radius:8px;background:var(--surface-1);font-size:13px;color:var(--text-secondary)}
 .farm-status[data-status=connected],.farm-status[data-status=printing]{color:#16834b}
-.farm-status[data-status=offline],.farm-status[data-status=connection_error],.farm-error{color:#dc4545}
-.farm-temps{display:flex;flex-wrap:wrap;gap:6px}
-.farm-temps span{padding:5px 8px;background:var(--surface-1);border-radius:6px;font-size:12px}
-#printerEditor{width:min(480px,95vw);max-height:90dvh;overflow:auto}
-#printerForm label{display:grid;gap:5px}
-#printerForm input:not([type=checkbox]){width:100%;padding:8px}
+.farm-status[data-status=offline],.farm-status[data-status=connection_error],.farm-status[data-status=configuration_error],.farm-error{color:var(--danger)}
+.farm-temps{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.farm-temps span{padding:7px;background:var(--surface-1);border-radius:8px;font-size:12px}
+.farm #discoveryResults:empty{display:none}
+.farm #discoveryResults{display:grid;gap:10px;padding:16px;border:1px solid var(--border-color);border-radius:14px;background:var(--surface-0);overflow-wrap:anywhere}
+.farm #discoveryResults .actions{justify-content:space-between;border-top:1px solid var(--border-color);padding-top:10px}
+.farm #discoveryResults .actions p{flex:1;min-width:0}
+.farm #printerEditor{box-sizing:border-box;width:min(480px,calc(100% - 24px));max-height:90dvh;overflow:auto}
+body.farm:has(#printerEditor[open]){overflow:hidden}
+#printerForm{padding:20px;display:grid;gap:14px}
+#printerForm label{display:grid;gap:6px;font-weight:600}
+#printerForm input:not([type=checkbox]){box-sizing:border-box;width:100%;min-height:44px;padding:10px;font-size:16px;border:1px solid var(--border-color);border-radius:9px;background:var(--surface-1);color:var(--text-primary)}
+#printerForm .farm-check{display:flex;align-items:center;gap:9px}
+#printerForm .farm-check input{width:18px;height:18px;accent-color:var(--accent)}
+#printerForm small{font-weight:400}
+#printerForm .actions .btn{flex:1;min-height:44px}
+@media(max-width:760px){.farm-summary{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.farm .header h1{font-size:20px}.farm-toolbar{width:100%;margin:0}.farm-toolbar .btn{flex:1}.farm #gallery{grid-template-columns:1fr;gap:10px}.farm-stat{padding:12px}.farm-card{padding:14px}}
