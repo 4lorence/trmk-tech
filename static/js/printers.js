@@ -28,15 +28,58 @@
     return response.json();
   }
   const previews = new Map();
+  const players = new Map();
   function stopVideo(v) {
-    v.pause(); v.removeAttribute('src'); v.load();
-    const p=previews.get(v); if(p) p.lastProgress=Date.now();
+    const p=players.get(v);
+    players.delete(v);
+    if(p){p.ws.close();URL.revokeObjectURL(p.url);}
+    v.pause();v.removeAttribute('src');v.load();
+    const state=previews.get(v);if(state)state.lastProgress=Date.now();
+  }
+  function startVideo(v,path) {
+    stopVideo(v);
+    if(!window.MediaSource){v.dispatchEvent(new Event('error'));return;}
+    const ms=new MediaSource(), url=URL.createObjectURL(ms);
+    const ws=new WebSocket((location.protocol==='https:'?'wss://':'ws://')+location.host+path);
+    ws.binaryType='arraybuffer';
+    const p={ws,url,queue:[],bytes:0,sb:null};
+    players.set(v,p);v.src=url;
+    const active=()=>players.get(v)===p;
+    const fail=()=>{if(active())v.dispatchEvent(new Event('error'));};
+    function pump(){
+      if(!active()||!p.sb||p.sb.updating)return;
+      try{
+        const b=p.sb.buffered;
+        if(b.length){
+          const end=b.end(b.length-1);
+          if(end-v.currentTime>4)v.currentTime=Math.max(b.start(b.length-1),end-0.8);
+          if(v.currentTime-b.start(0)>12){p.sb.remove(b.start(0),v.currentTime-5);return;}
+        }
+        if(p.queue.length){const data=p.queue.shift();p.bytes-=data.byteLength;p.sb.appendBuffer(data);}
+      }catch(_){fail();}
+    }
+    function setup(){
+      if(!active()||ms.readyState!=='open'||!p.mime||p.sb)return;
+      try{p.sb=ms.addSourceBuffer(p.mime);p.sb.addEventListener('updateend',pump);p.sb.addEventListener('error',fail);pump();v.play().catch(()=>{});}catch(_){fail();}
+    }
+    ms.addEventListener('sourceopen',setup);
+    ws.onmessage=e=>{
+      if(!active())return;
+      if(typeof e.data==='string'){
+        try{const m=JSON.parse(e.data);if(m.type==='mse'){p.mime=m.value.startsWith('video/')?m.value:'video/mp4; codecs="'+m.value+'"';setup();}else if(m.type==='error')fail();}catch(_){fail();}
+      }else{
+        p.bytes+=e.data.byteLength;
+        if(p.bytes>8*1024*1024){fail();return;}
+        p.queue.push(e.data);pump();
+      }
+    };
+    ws.onerror=fail;ws.onclose=fail;
   }
   function syncVideo(v) {
     const p = previews.get(v);
     if (!p) return;
     if (!document.hidden && p.visible && !cameraDialog.open) {
-      if (!v.hasAttribute('src') && Date.now() >= (p.retryAt || 0)) { p.lastProgress=Date.now(); v.src = p.url; }
+      if (!v.hasAttribute('src') && Date.now() >= (p.retryAt || 0)) { p.lastProgress=Date.now(); startVideo(v,p.url); }
     } else if (v.hasAttribute('src')) stopVideo(v);
   }
   const observer = new IntersectionObserver(entries => {
@@ -135,7 +178,7 @@
     $('cameraRefresh').disabled = true;
     $('cameraStatus').textContent = 'Прямой эфир · H.264';
     liveVideo.hidden = false;
-    liveVideo.src = '/api/printers/'+cameraId+'/camera/video';
+    startVideo(liveVideo,'/api/printers/'+cameraId+'/camera/ws');
   };
   liveVideo.addEventListener('ended',()=>{if(liveMode){clearCamera();$('cameraRefresh').disabled=false;$('cameraStatus').textContent='Эфир завершён. Запустите снова.';}});
   liveVideo.addEventListener('error',()=>{if(liveMode){clearCamera();$('cameraRefresh').disabled=false;$('cameraStatus').textContent='Видео недоступно. Попробуйте снова.';}});
@@ -175,7 +218,7 @@
             v.className='farm-preview-video';
             v.muted=true; v.autoplay=true; v.playsInline=true;
             v.style.cssText='width:100%;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:10px';
-            previews.set(v,{visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/video?preview=true'});
+            previews.set(v,{visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/ws?preview=true'});
             v.addEventListener('error',()=>retryPreview(v));
             v.addEventListener('ended',()=>retryPreview(v));
             v.addEventListener('timeupdate',()=>{const p=previews.get(v);if(p)p.lastProgress=Date.now();});
