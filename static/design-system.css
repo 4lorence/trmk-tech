@@ -1,0 +1,105 @@
+/* TRMK Design System 1.0 — shared primitives.
+   Modules own layout, sizes of dense table cells and special work modes. */
+body:has(#drawer){background:var(--bg-base);color:var(--text-primary)}
+body:has(#drawer) :is(.glass:not(.header),.task-card,.result-group,.article-content,.video-card,.file-card,.model-card,.aPanel,.stock-panel){
+  border-color:var(--border-color);border-radius:var(--radius-md);
+}
+body:has(#drawer) .glass:not(.header){background:var(--surface-0);backdrop-filter:none;box-shadow:var(--shadow-sm)}
+body:has(#drawer) :is(.btn,.aBtn){
+  font-family:var(--font-sans);border-radius:var(--radius-sm);letter-spacing:normal;
+}
+body:has(#drawer) :is(.btn,.aBtn):not(.btn-primary,.primary,.btn-danger,.danger,.analytics-active,[aria-pressed=true]){
+  color:var(--text-primary);background:var(--surface-0);border-color:var(--border-focus);box-shadow:none;
+}
+body:has(#drawer) :is(.btn,.aBtn):not(.btn-primary,.primary,.btn-danger,.danger,.analytics-active,[aria-pressed=true]):hover:not(:disabled){
+  background:var(--surface-1);border-color:var(--accent);filter:none;transform:none;
+}
+body:has(#drawer) :is(.btn-primary,.aBtn.primary,.fab){
+  background:var(--primary);color:var(--primary-ink);border-color:transparent;box-shadow:var(--shadow-sm);
+}
+body:has(#drawer) :is(.btn-primary,.aBtn.primary,.fab):hover:not(:disabled){
+  background:var(--primary-hover);color:var(--primary-ink);filter:none;transform:none;
+}
+body:has(#drawer) :is(.btn-danger,.aBtn.danger){background:var(--danger-glow);color:var(--danger);border-color:color-mix(in srgb,var(--danger) 40%,transparent)}
+body:has(#drawer) :is(.btn-danger,.aBtn.danger):hover:not(:disabled){background:color-mix(in srgb,var(--danger) 20%,var(--surface-0));filter:none;transform:none}
+body:has(#drawer) :is(.btn,.aBtn,.fab):disabled{opacity:.55;cursor:not-allowed;box-shadow:none;filter:none;transform:none}
+body:has(#drawer) .fab{border-radius:var(--radius-md)}
+body:has(#drawer) :is(.input,.search,select.select,.search-input,.editor-textarea){
+  background-color:var(--surface-0);color:var(--text-primary);border-color:var(--border-focus);
+  border-radius:var(--radius-sm);box-shadow:none;
+}
+body:has(#drawer) :is(.input,.search,select.select,.search-input,.editor-textarea):focus{
+  border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-glow);
+}
+body:has(#drawer) select.select:not(.reg-status){
+  appearance:auto;background-image:none;padding-right:10px;
+}
+body:has(#drawer) :is(.input,.search,.search-input,.editor-textarea)::placeholder{color:var(--text-muted);opacity:1}
+body:has(#drawer) :is(.tabs,.view-tabs,.filter-tabs,.stock-tabs,.editor-tabs,.farm-view-switch){
+  border-radius:var(--radius-md);
+}
+body:has(#drawer) :is(.tab,.tab-btn,.view-tab,.editor-tab,.filter-btn,.filter-chip,.sidebar-link).active,
+body:has(#drawer) :is(.btn,.aBtn)[aria-pressed=true]:not(.btn-primary),
+body:has(#drawer) .aBtn.analytics-active {
+  background:var(--accent-glow);color:var(--accent);
+  border-radius:var(--radius-sm);box-shadow:inset 0 0 0 1px var(--selected-border);
+}
+body:has(#drawer) :is(.tab,.tab-btn,.view-tab,.editor-tab,.filter-btn,.filter-chip){
+  font-weight:550;letter-spacing:normal;
+}
+body:has(#drawer) :is(.status-badge,.chip) {
+  font-weight:600;letter-spacing:normal;border-radius:var(--radius-full);
+}
+body.tasks-page .status-todo{--badge-tone:var(--danger)}
+body.tasks-page .status-progress{--badge-tone:var(--warning)}
+body.tasks-page .status-done{--badge-tone:var(--success)}
+body.tasks-page .status-badge{color:var(--badge-tone);background:color-mix(in srgb,var(--badge-tone) 10%,var(--surface-0));border-color:color-mix(in srgb,var(--badge-tone) 30%,transparent)}
+body.tasks-page button.status-badge[aria-pressed=true]{box-shadow:inset 0 0 0 1px var(--badge-tone)}
+body.tasks-page button.status-badge[aria-pressed=false]{background:var(--surface-0)}
+body:has(#drawer) :is(.row-del,.doc-delete,.farm-delete,.comment-delete){color:var(--danger)}
+body:has(#drawer) :is(.row-del,.doc-delete,.comment-delete):hover{background:var(--danger-glow)}
+body:has(#drawer) :is(.modal,dialog:not(#stockCard,#requestInfo)){
+  color:var(--text-primary);border-color:var(--border-color);background:var(--surface-0);backdrop-filter:none;
+}
+body:has(#drawer) :is(.modal h3,dialog h2){font-weight:650;letter-spacing:-.02em}
+body:has(#drawer) :is(.modal-field label,.modal-row-2 label){color:var(--text-secondary)}
+body:has(#drawer) :is(button,a,input,select,textarea,summary):focus-visible{
+  outline:2px solid var(--accent);outline-offset:2px;
+}
+body:has(#drawer) :is(.empty-state,.empty-models,.no-results){color:var(--text-secondary);line-height:1.5}
+body:has(#drawer) .search-bar{align-items:center}
+body.search-page .wrap{max-width:1040px}
+body.search-page .search-bar .search-input{min-width:0;flex:1}
+body.search-page .search-bar button{flex:none}
+body.search-page .result-group{background:var(--surface-0);border-color:var(--border-color)}
+body.search-page .result-item:hover{background:var(--surface-1)}
+body.search-page .result-item{min-width:0;gap:12px}
+body.search-page .result-item>div:first-child{min-width:0;overflow-wrap:anywhere}
+body.knowledge-page .wrap,body.tasks-page .wrap{max-width:none}
+body.knowledge-page .md-content{max-width:96ch;overflow-wrap:anywhere}
+body.knowledge-page .md-content img{height:auto}
+body.knowledge-page .sidebar-link{min-height:var(--control)}
+body.dashboard-page .welcome{background:var(--surface-0);border-radius:var(--radius-md)}
+body.dashboard-page .overview .find-all,body.dashboard-page .overview .drop summary{border-radius:var(--radius-sm)}
+body.dashboard-page .overview .profile summary{border-radius:50%}
+body.dashboard-page .overview .popup{border-radius:var(--radius-lg)}
+/* Touch terminal: the same visual language, larger deliberate touch targets.
+   Its pinned issue bar and two-column checkout layout are owned by kiosk.py. */
+body.kiosk{--amber:var(--warning);--green:var(--success);--red:var(--danger)}
+body.kiosk :is(button,input:not([type=checkbox]),select,header a){border-radius:var(--radius-sm);font-family:var(--font-sans)}
+body.kiosk section{border-radius:var(--radius-md)}
+body.kiosk :is(#searchInput,#findUser,#category){background:var(--surface-0);border-color:var(--border-focus)}
+body.kiosk :is(#activity,#upgrade){color:var(--warning);background:var(--warning-glow);border-color:color-mix(in srgb,var(--warning) 35%,transparent);border-left-color:var(--warning)}
+body.kiosk #offline{color:var(--danger);background:var(--danger-glow)}
+body.kiosk .user-chip[aria-pressed=true]{color:var(--accent);background:var(--accent-glow);border-color:var(--accent)}
+body.kiosk #submitBtn{background:var(--primary);color:var(--primary-ink);border-color:transparent}
+body.kiosk #submitBtn:enabled:hover{background:var(--primary-hover)}
+body.kiosk #submitBtn:disabled{opacity:.55}
+@media(max-width:760px){
+  body:has(#drawer) :is(.tab-btn,.view-tab,.filter-btn,.filter-chip,.editor-tab){min-height:var(--control)}
+  body.search-page .search-bar button{padding-inline:10px;min-height:var(--touch)}
+  body.search-page .result-item{padding-inline:12px}
+}
+@media(prefers-reduced-motion:reduce){
+  body:has(#drawer) :is(.btn,.aBtn,.fab,.video-card){transition:none!important;transform:none!important}
+}

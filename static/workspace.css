@@ -1,26 +1,4 @@
-/* Общие цвета и размеры для рабочих страниц */
-html:root {
-  color-scheme:dark;
-  --bg-base:#0c1118;--surface-0:#161e2a;--surface-1:#202c3c;--surface-2:#2b3a50;
-  --text-primary:#f1f5f9;--text-secondary:#c1cede;--text-muted:#aabdd4;
-  --border-color:#344459;--border-focus:#5c7391;--accent:#9abaff;--accent-glow:#6b95ff24;
-  --danger:#ff98a6;--warning:#ffcd70;--success:#5ce6c5;--shadow-sm:0 3px 10px #02081218;
-  --primary:#315edb;--primary-hover:#254dbb;--brand:#43d9b8;
-  --radius-sm:10px;--radius-md:14px;--radius-lg:18px;
-  --control:40px;--control-compact:32px;--touch:44px;
-  --text-label:12px;--text-control:13px;--text-body:14px;
-  --selected-border:color-mix(in srgb,var(--accent) 38%,transparent);
-  --rail:234px;--gap:clamp(16px,2.4vw,36px);
-  --font-sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
-}
-html:root[data-theme=light] {
-  color-scheme:light;
-  --selected-border:#b3c9f8;
-  --bg-base:#f5f7fa;--surface-0:#fff;--surface-1:#f6f8fc;--surface-2:#e8eef6;
-  --text-primary:#172033;--text-secondary:#52637a;--text-muted:#596b84;
-  --border-color:#e5eaf1;--border-focus:#bac9dc;--accent:#315edb;--accent-glow:#e9f0ff;
-  --danger:#b01e3b;--warning:#8b4b00;--success:#07684f;--shadow-sm:0 3px 10px #1a365308;
-}
+/* Общий каркас рабочих страниц. Токены определены в design-tokens.css. */
 *{box-sizing:border-box}
 body:has(#drawer){padding:24px var(--gap) 100px;margin:0}
 body .wrap{width:100%;margin:auto;min-width:0}

@@ -237,7 +237,7 @@ def render_tech_warehouse_page(
     </div>""" if allow_import else ""
 
     fab_and_modal = f"""
-    <button class="fab" onclick="openAddModal()" title="Добавить позицию">+</button>
+    <button class="fab" onclick="openAddModal()" title="Добавить позицию" aria-label="Добавить позицию">+</button>
 
     <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
       <div class="modal">

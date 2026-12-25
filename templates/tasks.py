@@ -90,9 +90,9 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 __DRAWER_CSS__
 </style>
 </head>
-<body>
+<body class="tasks-page">
 <div class="toasts" id="toasts"></div>
-<div class="wrap">
+<div class="wrap" role="main">
   <div class="glass header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
     <div class="logo">✅</div>
@@ -123,7 +123,7 @@ __DRAWER_CSS__
   </div>
 </div>
 
-<button class="fab" onclick="openTaskModal()" title="Новая задача">+</button>
+<button class="fab" onclick="openTaskModal()" title="Новая задача" aria-label="Новая задача">+</button>
 
 <div id="taskModal" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
   <div class="modal">
@@ -250,9 +250,9 @@ function renderTask(t) {
   if (isMyTask) {
     statusHtml = `
       <div style="display:flex;justify-content:flex-start;gap:8px;flex-wrap:wrap;margin-top:4px">
-        <button class="status-badge status-todo" onclick="setStatus(${t.id}, 'todo')" style="${t.status!=='todo'?'opacity:0.4':''}">К выполнению</button>
-        <button class="status-badge status-progress" onclick="setStatus(${t.id}, 'progress')" style="${t.status!=='progress'?'opacity:0.4':''}">В работе</button>
-        <button class="status-badge status-done" onclick="setStatus(${t.id}, 'done')" style="${t.status!=='done'?'opacity:0.4':''}">Выполнено</button>
+        <button class="status-badge status-todo" onclick="setStatus(${t.id}, 'todo')" aria-pressed="${t.status==='todo'}">К выполнению</button>
+        <button class="status-badge status-progress" onclick="setStatus(${t.id}, 'progress')" aria-pressed="${t.status==='progress'}">В работе</button>
+        <button class="status-badge status-done" onclick="setStatus(${t.id}, 'done')" aria-pressed="${t.status==='done'}">Выполнено</button>
       </div>
     `;
   } else {

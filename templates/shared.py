@@ -1,4 +1,5 @@
-"""Бургер-меню, темы, общие CSS-переменные (Linear-style)."""
+"""Общая оболочка TRMK: навигация, темы и базовые компоненты."""
+from pathlib import Path
 from utils import _esc
 from security import user_can
 
@@ -8,6 +9,7 @@ ICONS = {
     "link": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M10 14l4-4m-7 1-2 2a4 4 0 0 0 6 6l3-3m-4-8 3-3a4 4 0 0 1 6 6l-2 2"/></svg>',
     "video": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h12v14H3zM15 10l6-4v12l-6-4"/></svg>',
     "key": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 4a5 5 0 1 1-1 8L5 20H2v-4l8-8a5 5 0 0 1 4-4M6 13l3 3m7-9h.1"/></svg>',
+    "printer": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 17h10M12 7v5m-3 0h6m-4 3h2"/></svg>',
     "models": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"><path d="M12 2 3 7v10l9 5 9-5V7L12 2ZM3 7l9 5 9-5M12 12v10M8 16l-2-1v-3M16 16l2-1v-3"/></svg>',
     "unit": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 21V8l9-5 9 5v13H3ZM7 21V11h10v10M7 14h10M7 17h10"/></svg>',
     "stats": '<svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 20V10m8 10V4m8 16v-7"/></svg>',
@@ -32,55 +34,9 @@ ICONS = {
     "theme": '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/><circle cx="12" cy="12" r="4"/></svg>',
 }
 
-DRAWER_CSS = r"""
-:root {
-  --bg-base: #08080a; 
-  --surface-0: #111113;
-  --surface-1: #18181b;
-  --surface-2: #27272a;
-  --border-color: rgba(255,255,255,0.08);
-  --border-focus: rgba(255,255,255,0.18);
-  --text-primary: #ffffff;
-  --text-secondary: #a1a1aa;
-  --text-muted: #52525b;
-  --accent: #6366f1;
-  --accent-hover: #4f46e5;
-  --accent-glow: rgba(99, 102, 241, 0.3);
-  --danger: #ef4444;
-  --danger-glow: rgba(239, 68, 68, 0.2);
-  --warning: #f59e0b;
-  --success: #10b981;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-full: 9999px;
-  --font-sans: 'Inter', system-ui, -apple-system, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-  --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --transition: 0.2s cubic-bezier(0.16, 1, 0.3, 1);
-  --shadow-sm: 0 1px 2px rgba(0,0,0,0.3);
-  --shadow-md: 0 4px 12px -2px rgba(0,0,0,0.4);
-  --shadow-lg: 0 12px 32px -8px rgba(0,0,0,0.6);
-}
-
-[data-theme="light"] {
-  --bg-base: #f8f9fa;
-  --surface-0: #ffffff;
-  --surface-1: #f4f4f5;
-  --surface-2: #e4e4e7;
-  --border-color: rgba(0,0,0,0.08);
-  --border-focus: rgba(0,0,0,0.15);
-  --text-primary: #09090b;
-  --text-secondary: #52525b;
-  --text-muted: #a1a1aa;
-  --accent: #4f46e5;
-  --accent-hover: #4338ca;
-  --accent-glow: rgba(79, 70, 229, 0.15);
-  --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
-  --shadow-md: 0 4px 12px -2px rgba(0,0,0,0.08);
-  --shadow-lg: 0 12px 32px -8px rgba(0,0,0,0.12);
-}
-
+# Inline tokens are available immediately, also for the isolated kiosk and login.
+DESIGN_TOKENS = (Path(__file__).resolve().parents[1] / "static" / "design-tokens.css").read_text(encoding="utf-8")
+DRAWER_CSS = DESIGN_TOKENS + r"""
 html { background: var(--bg-base); scroll-behavior: smooth; }
 body { font-family: var(--font-sans); color: var(--text-primary); background-color: var(--bg-base); transition: background-color 0.3s var(--ease), color 0.3s var(--ease); padding-bottom: 70px; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 @media(min-width: 761px) { body { padding-bottom: 20px; } }
@@ -148,7 +104,7 @@ body.drawer-open .drawer-overlay { opacity: 1; pointer-events: auto; }
 
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: var(--radius-sm); font-size: 13px; font-weight: 500; font-family: inherit; cursor: pointer; text-decoration: none; border: 1px solid transparent; transition: var(--transition); white-space: nowrap; outline: none; }
 .btn:active { transform: scale(0.97); }
-.btn-primary { background: linear-gradient(135deg, var(--accent), #8b5cf6); color: #ffffff; border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 12px -2px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.2); }
+.btn-primary { background: var(--primary); color: var(--primary-ink); border: 1px solid rgba(255,255,255,0.1); box-shadow: 0 4px 12px -2px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.2); }
 .btn-primary:hover { filter: brightness(1.1); box-shadow: 0 6px 16px -2px var(--accent-glow), inset 0 1px 0 rgba(255,255,255,0.2); transform: translateY(-1px); }
 .btn-ghost { background: var(--surface-1); color: var(--text-primary); border-color: var(--border-color); }
 .btn-ghost:hover { background: var(--surface-2); border-color: var(--border-focus); }
@@ -171,9 +127,9 @@ body.drawer-open .drawer-overlay { opacity: 1; pointer-events: auto; }
   border-color: color-mix(in srgb, currentColor 24%, transparent);
 }
 
-input[type="checkbox"] { appearance: none; width: 18px; height: 18px; border: 1.5px solid var(--text-muted); border-radius: 4px; cursor: pointer; position: relative; transition: var(--transition); background: var(--surface-0); flex-shrink: 0; margin: 0; }
-input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); box-shadow: 0 0 8px var(--accent-glow); }
-input[type="checkbox"]:checked::after { content: ''; position: absolute; left: 5px; top: 1px; width: 5px; height: 10px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+input[type="checkbox"] { appearance: auto; accent-color: var(--primary); width: 18px; height: 18px; border: 1.5px solid var(--text-muted); border-radius: 4px; cursor: pointer; position: relative; transition: var(--transition); background: var(--surface-0); flex-shrink: 0; margin: 0; }
+input[type="checkbox"]:checked { accent-color: var(--primary); }
+
 
 .fab { position: fixed; bottom: calc(80px + env(safe-area-inset-bottom, 0px)); right: 20px; width: 56px; height: 56px; border-radius: 20px; background: var(--text-primary); color: var(--bg-base); display: flex; align-items: center; justify-content: center; font-size: 24px; box-shadow: var(--shadow-lg), inset 0 1px 0 rgba(255,255,255,0.2); cursor: pointer; z-index: 50; transition: all 0.3s cubic-bezier(0.34, 1.56, 0.64, 1); border: none; outline: none; }
 @media(min-width: 761px) { .fab { bottom: 24px; right: 24px; } }
@@ -278,8 +234,9 @@ INSTALL_SCRIPT = """
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
-<link rel="stylesheet" href="/static/workspace.css?v=38">
+<link rel="stylesheet" href="/static/workspace.css?v=42">
 <link rel="stylesheet" href="/static/mobile.css?v=28">
+<link rel="stylesheet" href="/static/design-system.css?v=42">
 <script src="/static/js/workspace.js?v=37"></script>
 <script src="/static/js/app.js?v=37" defer></script>
 <script>
@@ -303,7 +260,15 @@ SEARCH_MODAL_HTML = """
 """
 
 def inject_pwa(html: str) -> str:
-    html = html.replace('onclick="toggleDrawer()">☰', 'aria-label="Меню" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()">' + ICONS["menu"])
+    # Avoid duplicate aria-label on templates that already name the burger.
+    import re
+    def menu_button(match):
+        tag = match.group(1)
+        for key, value in (("aria-label", "Меню"), ("aria-controls", "drawer"), ("aria-expanded", "false")):
+            if key + "=" not in tag:
+                tag += f' {key}="{value}"'
+        return tag + ">" + ICONS["menu"]
+    html = re.sub(r'(<button[^>]*onclick="toggleDrawer\(\)"[^>]*)>☰', menu_button, html)
     html = html.replace("</head>", PWA_HEAD + "</head>")
     html = html.replace("</body>", SEARCH_MODAL_HTML + "</body>")
     return html
@@ -320,37 +285,37 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     if is_auth:
         links += '<div class="drawer-group">Основное</div>'
         if user_can(current_user, "menu.dashboard"):
-            links += f'<a href="/" class="drawer-link {"active" if active_page == "dashboard" else ""}"><span class="drawer-icon">{ICONS["home"]}</span><span>Главная</span></a>'
-        links += f'<button class="drawer-link" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
+            links += f'<a href="/" class="drawer-link {"active" if active_page == "dashboard" else ""}" aria-label="Главная" title="Главная"><span class="drawer-icon">{ICONS["home"]}</span><span>Главная</span></a>'
+        links += f'<button class="drawer-link {"active" if active_page == "search" else ""}" aria-label="Поиск по сайту" title="Поиск по сайту" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
         links += '<div class="drawer-group">Учёт</div>'
     
     if not is_auth:
         links += '<div class="drawer-group">Реестр</div>'
 
     if user_can(current_user, "menu.registry"):
-        links += f'<a href="/registry" class="drawer-link {"active" if active_page == "registry" else ""}"><span class="drawer-icon">{ICONS["registry"]}</span><span>Закупки</span></a>'
+        links += f'<a href="/registry" class="drawer-link {"active" if active_page == "registry" else ""}" aria-label="Закупки" title="Закупки"><span class="drawer-icon">{ICONS["registry"]}</span><span>Закупки</span></a>'
 
     if is_auth:
         if user_can(current_user, "menu.warehouse"):
-            links += f'<a href="/uchet/warehouse" class="drawer-link {"active" if active_page == "warehouse" else ""}"><span class="drawer-icon">{ICONS["unit"]}</span><span>Склад</span></a>'
+            links += f'<a href="/uchet/warehouse" class="drawer-link {"active" if active_page == "warehouse" else ""}" aria-label="Склад" title="Склад"><span class="drawer-icon">{ICONS["unit"]}</span><span>Склад</span></a>'
         if user_can(current_user, "menu.tech_warehouse"):
-            links += f'<a href="/uchet/tech-warehouse" class="drawer-link {"active" if active_page == "tech_warehouse" else ""}"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад ТЭЧ</span></a>'
+            links += f'<a href="/uchet/tech-warehouse" class="drawer-link {"active" if active_page == "tech_warehouse" else ""}" aria-label="Склад ТЭЧ" title="Склад ТЭЧ"><span class="drawer-icon">{ICONS["warehouse"]}</span><span>Склад ТЭЧ</span></a>'
         if user_can(current_user, "menu.akb"):
-            links += f'<a href="/uchet/akb" class="drawer-link {"active" if active_page == "akb" else ""}"><span class="drawer-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
+            links += f'<a href="/uchet/akb" class="drawer-link {"active" if active_page == "akb" else ""}" aria-label="АКБ" title="АКБ"><span class="drawer-icon">{ICONS["akb"]}</span><span>АКБ</span></a>'
         if user_can(current_user, "menu.documents"):
-            links += f'<a href="/documents" class="drawer-link {"active" if active_page == "documents" else ""}"><span class="drawer-icon">{ICONS["documents"]}</span><span>Документы</span></a>'
+            links += f'<a href="/documents" class="drawer-link {"active" if active_page == "documents" else ""}" aria-label="Документы" title="Документы"><span class="drawer-icon">{ICONS["documents"]}</span><span>Документы</span></a>'
         if user_can(current_user, "menu.models"):
-            links += f'<a href="/models" class="drawer-link {"active" if active_page == "models" else ""}"><span class="drawer-icon">{ICONS["models"]}</span><span>3D-модели</span></a>'
+            links += f'<a href="/models" class="drawer-link {"active" if active_page == "models" else ""}" aria-label="3D-модели" title="3D-модели"><span class="drawer-icon">{ICONS["models"]}</span><span>3D-модели</span></a>'
         if user_can(current_user, "menu.printers"):
-            links += f'<a href="/printers" class="drawer-link {"active" if active_page == "printers" else ""}"><span class="drawer-icon">{ICONS["models"]}</span><span>Ферма 3D-печати</span></a>'
+            links += f'<a href="/printers" class="drawer-link {"active" if active_page == "printers" else ""}" aria-label="Ферма 3D-печати" title="Ферма 3D-печати"><span class="drawer-icon">{ICONS["printer"]}</span><span>Ферма 3D-печати</span></a>'
         if user_can(current_user, "menu.tasks"):
-            links += f'<a href="/tasks" class="drawer-link {"active" if active_page == "tasks" else ""}"><span class="drawer-icon">{ICONS["tasks"]}</span><span>Задачи</span></a>'
+            links += f'<a href="/tasks" class="drawer-link {"active" if active_page == "tasks" else ""}" aria-label="Задачи" title="Задачи"><span class="drawer-icon">{ICONS["tasks"]}</span><span>Задачи</span></a>'
         if user_can(current_user, "menu.info"):
-            links += f'<a href="/info" class="drawer-link {"active" if active_page == "info" else ""}"><span class="drawer-icon">{ICONS["info"]}</span><span>База знаний</span></a>'
+            links += f'<a href="/info" class="drawer-link {"active" if active_page == "info" else ""}" aria-label="База знаний" title="База знаний"><span class="drawer-icon">{ICONS["info"]}</span><span>База знаний</span></a>'
 
     if is_admin:
         links += '<div class="drawer-group">Администрирование</div>'
-        links += f'<a href="/admin" class="drawer-link {"active" if active_page == "admin" else ""}"><span class="drawer-icon">{ICONS["admin"]}</span><span>Админ-панель</span></a>'
+        links += f'<a href="/admin" class="drawer-link {"active" if active_page == "admin" else ""}" aria-label="Админ-панель" title="Админ-панель"><span class="drawer-icon">{ICONS["admin"]}</span><span>Админ-панель</span></a>'
 
     links += '<div class="drawer-divider"></div>'
     links += f"""<button class="drawer-theme-btn" id="installApp" hidden title="Установить TRMK TECH">
@@ -403,4 +368,6 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         active = "active" if section == active_page else ""
         bottom += f'<a href="{href}" class="bottom-nav-item {active}"><span class="bottom-nav-icon">{ICONS[icon]}</span>{label}</a>'
     more = "active" if active_page not in [r[0] for r in allowed[:4]] else ""
+    draw = draw.replace('class="drawer-link active"', 'class="drawer-link active" aria-current="page"')
+    bottom = bottom.replace('class="bottom-nav-item active"', 'class="bottom-nav-item active" aria-current="page"')
     return draw + f'<nav class="bottom-nav" aria-label="Быстрый доступ">{bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё</button></nav>'

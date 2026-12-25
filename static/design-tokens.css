@@ -1,0 +1,34 @@
+/* Единые визуальные параметры. */
+html:root {
+  color-scheme:dark;
+  --bg-base:#0c1118; --surface-0:#161e2a; --surface-1:#202c3c; --surface-2:#2b3a50;
+  --text-primary:#f1f5f9; --text-secondary:#c1cede; --text-muted:#aabdd4;
+  --border-color:#344459; --border-focus:#5c7391;
+  --accent:#9abaff; --accent-hover:#b4ccff; --accent-glow:#6b95ff24;
+  --primary:#315edb; --primary-hover:#254dbb; --primary-ink:#fff;
+  --brand:#43d9b8; --danger:#ff98a6; --warning:#ffcd70; --success:#5ce6c5;
+  --danger-glow:color-mix(in srgb,var(--danger) 12%,transparent);
+  --warning-glow:color-mix(in srgb,var(--warning) 12%,transparent);
+  --success-glow:color-mix(in srgb,var(--success) 12%,transparent);
+  --selected-border:color-mix(in srgb,var(--accent) 38%,transparent);
+  --shadow-sm:0 3px 10px #02081218; --shadow-md:0 4px 12px #02081228;
+  --shadow-lg:0 16px 48px #02081250;
+  --radius-sm:10px; --radius-md:14px; --radius-lg:18px; --radius-full:9999px;
+  --control:40px; --control-compact:32px; --touch:44px;
+  --text-label:12px; --text-control:13px; --text-body:14px;
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px;
+  --rail:234px; --gap:clamp(16px,2.4vw,36px);
+  --font-sans:Inter,-apple-system,BlinkMacSystemFont,"Segoe UI",Arial,sans-serif;
+  --font-mono:"JetBrains Mono",ui-monospace,monospace;
+  --ease:cubic-bezier(.16,1,.3,1); --transition:.16s var(--ease);
+}
+html:root[data-theme=light] {
+  color-scheme:light;
+  --bg-base:#f5f7fa; --surface-0:#fff; --surface-1:#f6f8fc; --surface-2:#e8eef6;
+  --text-primary:#172033; --text-secondary:#52637a; --text-muted:#596b84;
+  --border-color:#e5eaf1; --border-focus:#bac9dc;
+  --accent:#315edb; --accent-hover:#254dbb; --accent-glow:#e9f0ff; --selected-border:#b3c9f8;
+  --danger:#b01e3b; --warning:#8b4b00; --success:#07684f;
+  --shadow-sm:0 3px 10px #1a365308; --shadow-md:0 4px 12px #1a365310;
+  --shadow-lg:0 16px 48px #1a365320;
+}
