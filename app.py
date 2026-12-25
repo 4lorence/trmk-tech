@@ -74,12 +74,15 @@ error_logger = logging.getLogger("app.error")
 
 @asynccontextmanager
 async def lifespan(app):
+    from printer_service import monitor
     worker = asyncio.create_task(scheduler())
+    printers = asyncio.create_task(monitor())
     try:
         yield
     finally:
         worker.cancel()
-        await asyncio.gather(worker, return_exceptions=True)
+        printers.cancel()
+        await asyncio.gather(worker, printers, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, title="Реестр закупок")
