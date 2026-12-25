@@ -336,7 +336,7 @@ __DRAWER_CSS__
       </div>
 
       <div class="audit-search">
-        <input type="text" id="auditSearch" class="input" placeholder="Поиск по истории (пользователь, детали)…">
+        <input type="text" id="auditSearch" class="input" aria-label="Поиск по истории" placeholder="Поиск по истории (пользователь, детали)…">
       </div>
       <table class="audit-table">
         <thead><tr>
@@ -351,7 +351,7 @@ __DRAWER_CSS__
   <div id="tab-visits" class="tab-content __CONTENT_VISITS__">
     <div class="panel" style="padding:0;overflow:hidden">
       <div class="audit-search">
-        <input type="text" id="visitSearch" class="input" placeholder="Поиск по посещениям…">
+        <input type="text" id="visitSearch" class="input" aria-label="Поиск по посещениям" placeholder="Поиск по посещениям…">
       </div>
       <table class="audit-table">
         <thead><tr>

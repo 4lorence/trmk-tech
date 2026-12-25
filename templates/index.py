@@ -138,7 +138,7 @@ __DRAWER_CSS__
   <div id="requestBody"></div>
 </dialog>
 
-<button class="fab" onclick="openAddModal()" title="Новая заявка">+</button>
+<button class="fab" onclick="openAddModal()" title="Новая заявка" aria-label="Новая заявка">+</button>
 
 <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
   <div class="modal">

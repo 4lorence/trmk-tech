@@ -126,9 +126,9 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 __DRAWER_CSS__
 </style>
 </head>
-<body>
+<body class="knowledge-page">
 <div class="toasts" id="toasts"></div>
-<div class="wrap">
+<div class="wrap" role="main">
   <div class="glass header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
     <div class="logo">📚</div>
@@ -150,7 +150,7 @@ __DRAWER_CSS__
     <!-- Сайдбар -->
     <div class="sidebar" id="sidebar">
       <div class="sidebar-search">
-        <input type="text" id="searchInput" class="input" placeholder="Поиск по базе..." oninput="debouncedSearch()">
+        <input type="text" id="searchInput" class="input" aria-label="Поиск по базе знаний" placeholder="Поиск по базе знаний…" oninput="debouncedSearch()">
       </div>
       <div class="sidebar-list" id="articlesList">
         <div class="skeleton skeleton-row" style="height:40px; margin-bottom:8px; border-radius:4px;"></div>
@@ -571,7 +571,7 @@ function openEditorWithData(article) {
       <div>
         <div class="editor-tabs">
           <button class="editor-tab active" onclick="switchEditorTab('write')">Написать</button>
-          <button class="editor-tab" onclick="switchEditorTab('preview')">👁 Предпросмотр</button>
+          <button class="editor-tab" onclick="switchEditorTab('preview')">Предпросмотр</button>
         </div>
         <textarea id="editContent" class="editor-textarea" placeholder="Текст статьи (поддерживается Markdown)..." oninput="updatePreview()">${article ? esc(article.content) : ''}</textarea>
         <div id="previewArea" class="md-content" style="display:none; min-height:300px; border:1px solid var(--border-color); padding:12px; border-radius:4px;"></div>

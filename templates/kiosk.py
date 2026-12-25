@@ -3,13 +3,15 @@ from hashlib import sha256
 from pathlib import Path
 
 from inventory import CATEGORIES
-from templates.shared import MARK, ICONS, install_head
+from templates.shared import MARK, ICONS, install_head, DESIGN_TOKENS
 from utils import _esc
 
 
 # Основные стили встроены, чтобы терминалу не требовался доступ к файлам основного сайта.
 WORKSPACE_CSS = (Path(__file__).resolve().parents[1] / "static" / "workspace.css").read_text(encoding="utf-8")
 
+
+DESIGN_SYSTEM_CSS = (Path(__file__).resolve().parents[1] / "static" / "design-system.css").read_text(encoding="utf-8")
 
 def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, terminal_id: int = 0) -> str:
     users = "".join(
@@ -22,7 +24,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
-<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}</style></head>
+<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}</style></head>
 <body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
@@ -716,4 +718,4 @@ setInterval(refresh,15000);
 update();refresh();
 """
 
-KIOSK_VERSION = sha256(JS.encode()).hexdigest()[:16]
+KIOSK_VERSION = sha256((JS + CSS + WORKSPACE_CSS + DESIGN_TOKENS + DESIGN_SYSTEM_CSS).encode()).hexdigest()[:16]

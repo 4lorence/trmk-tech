@@ -50,11 +50,11 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
         jumps = "<p>Для доступа к разделам обратитесь к администратору.</p>"
     return f"""<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Обзор · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
+<title>Главная · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
 <style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css?v=12"></head>
-<body><main class="wrap overview">
+<body class="dashboard-page"><main class="wrap overview">
 <header class="header"><button class="burger" onclick="toggleDrawer()">☰</button>
-<h1>Обзор</h1>
+<h1>Главная</h1>
 <button class="find-all" aria-label="Поиск по сайту" onclick="openSearch()">{ICONS['search']}<span>Поиск по сайту</span><kbd>Ctrl K</kbd></button>
 <details class="drop"><summary aria-label="Уведомления, групп {len(alerts)}">{ICONS['bell']}{badge}</summary>
 <div class="popup">{notifications}</div></details>
