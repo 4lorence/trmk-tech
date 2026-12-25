@@ -50,7 +50,7 @@
       const make=(tag,text)=>{const e=document.createElement(tag);e.textContent=text;return e;};
       panel.append(make('h3','Загрузка за зарегистрированное время'));
       if(!groups.size){panel.append(make('p','Пока нет данных'));return;}
-      const fmt=s=>Math.floor(s/3600)+' ч '+Math.floor(s%3600/60)+' мин '+Math.floor(s%60)+' с';
+      const fmt=s=>[Math.floor(s/3600)?Math.floor(s/3600)+' ч':'',Math.floor(s%3600/60)?Math.floor(s%3600/60)+' мин':'',Math.floor(s%60)+' с'].filter(Boolean).join(' ');
       for(const g of groups.values()){
         const total=g.values.reduce((a,b)=>a+b,0);
         const row=make('div','');row.className='farm-usage-row';
@@ -62,22 +62,24 @@
           const ring=make('div','');ring.className='farm-usage-ring';
           let start=0;const stops=g.values.map((v,i)=>{const end=start+100*v/total;const stop=colors[i]+' '+start+'% '+end+'%';start=end;return stop;});
           ring.style.background='conic-gradient('+stops.join(',')+')';
-          const center=make('strong',Math.round(g.values[0]*100/total)+'%');ring.append(center);row.prepend(ring);row.classList.add('individual');
+          const center=make('strong',Math.round(g.values[0]*100/total)+'%');ring.append(center);row.prepend(ring);bar.remove();row.classList.add('individual');
         }
       }
       const totals=[0,0,0,0];for(const g of groups.values())g.values.forEach((v,i)=>totals[i]+=v);
       const all=totals.reduce((a,b)=>a+b,0);
       panel.append(make('p','Наработка: '+fmt(totals[0])+' · Доступность телеметрии: '+(all?Math.round((all-totals[3])*100/all)+'%':'—')));
       panel.append(make('h3','Активность по дням (UTC)'));
-      const activity=data.activity||[];
+      const recorded=new Map((data.activity||[]).map(a=>[a.day,a]));
+      const today=Math.floor(Date.now()/86400000)*86400;
+      const activity=Array.from({length:Number($('historyDays').value)},(_,i)=>{const day=today-i*86400;return recorded.get(day)||{day,seconds:null};}).reverse();
       const max=86400*(historyPrinter?1:groups.size);
       panel.append(make('small','Шкала: 0–'+max/3600+' машино-ч в сутки'));
       for(const a of activity){
         const row=make('div','');row.className='farm-activity-row';
-        row.append(make('small',new Date(a.day*1000).toISOString().slice(0,10)));
+        row.append(make('small',new Date(a.day*1000).toLocaleDateString('ru-RU',{timeZone:'UTC'})));
         const bar=make('div','');bar.className='farm-activity-track';
         const fill=make('div','');fill.style.width=Math.min(100,100*a.seconds/max)+'%';bar.append(fill);
-        row.append(bar,make('small',fmt(a.seconds)));panel.append(row);
+        row.append(bar,make('small',a.seconds==null?'Нет записи печати':fmt(a.seconds)));panel.append(row);
       }
       if(!activity.length)panel.append(make('small','Нет зарегистрированной печати'));
       panel.append(make('small','Проценты рассчитаны по записанным интервалам, включая отсутствие телеметрии. Остановки сервера не учтены.'));
