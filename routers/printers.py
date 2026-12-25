@@ -229,12 +229,15 @@ async def camera_ws(printer_id: int, websocket: WebSocket):
     """Authenticated, fixed-source MSE relay; no client-controlled upstream commands."""
     import asyncio
     import json
+    import logging
+    from contextlib import closing
+    log = logging.getLogger("uvicorn.error")
     from urllib.parse import quote, urlsplit
     from config import DB_NAME
     from printer_secrets import decrypt
 
     def authorize():
-        with sqlite3.connect(DB_NAME) as db:
+        with closing(sqlite3.connect(DB_NAME)) as db:
             db.row_factory = sqlite3.Row
             require_perm(websocket, db, "menu.printers")
             require_perm(websocket, db, "printers.camera")
@@ -248,15 +251,19 @@ async def camera_ws(printer_id: int, websocket: WebSocket):
                 return json.load(f).get("streams", {}).get(f"printer_{printer_id}") == expected
 
     origin = websocket.headers.get("origin", "")
-    if not origin or urlsplit(origin).netloc.lower() != websocket.headers.get("host", "").lower():
+    allowed_origin = origin == "https://trmk.tech" or (urlsplit(origin).scheme in ("http", "https") and urlsplit(origin).netloc.lower() == websocket.headers.get("host", "").lower())
+    if not origin or not allowed_origin:
+        log.warning("Camera WS %s: origin rejected", printer_id)
         await websocket.close(code=1008)
         return
     try:
         if not await asyncio.to_thread(authorize):
+            log.warning("Camera WS %s: configuration or preview rejected", printer_id)
             await websocket.close(code=1008)
             return
         from websockets.asyncio.client import connect
-    except Exception:
+    except Exception as exc:
+        log.warning("Camera WS %s: authorization failed (%s)", printer_id, type(exc).__name__)
         await websocket.close(code=1008)
         return
     await websocket.accept()
@@ -282,8 +289,8 @@ async def camera_ws(printer_id: int, websocket: WebSocket):
                 for task in tasks:
                     task.cancel()
                 await asyncio.gather(*tasks, return_exceptions=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        log.warning("Camera WS %s: relay failed (%s)", printer_id, type(exc).__name__)
     finally:
         try:
             await websocket.close()
