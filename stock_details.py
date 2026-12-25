@@ -40,10 +40,44 @@ def level(balance, minimum):
 
 
 LEVELS = {"all": "Все остатки", "order": "К закупке", "empty": "Нет в наличии",
-          "critical": "Критический", "low": "Заканчивается", "available": "В наличии"}
+          "depleted": "Мало (включая критический)", "critical": "Критический", "low": "Заканчивается", "available": "В наличии"}
 COLUMNS = {"name": "Наименование", "category": "Раздел", "total_in": "Приход",
            "total_out": "Расход", "balance": "Остаток", "unit": "Ед.",
            "minimum": "Минимум", "location": "Хранение"}
+
+
+def stock_selection(rows, state):
+    """Сводка относится ко всему результату поиска, до фильтра и пагинации."""
+    counts = dict(all=len(rows), available=0, depleted=0, empty=0)
+    selected = []
+    for row in rows:
+        status = row["level"] = level(row["balance"], row["minimum"])
+        group = "depleted" if status in ("low", "critical") else status
+        counts[group] += 1
+        if state in ("all", group, status) or (
+            state == "order" and row["minimum"] and row["balance"] <= row["minimum"]
+        ):
+            selected.append(row)
+    return counts, selected
+
+
+def load_attachments(db, store, rows):
+    """Загружаем заметки и фото только для строк текущей страницы."""
+    # И для режима «Все» остаёмся ниже лимита переменных SQLite.
+    for offset in range(0, len(rows), 200):
+        batch = rows[offset:offset+200]
+        params = [(r["name"], r["category"], r["unit"]) for r in batch]
+        values = ",".join(["(?,?,?)"] * len(batch))
+        result = db.execute(f"""
+            WITH page(name,category,unit) AS (VALUES {values})
+            SELECT page.*, n.note, p.filename FROM page
+            LEFT JOIN {store.notes} n USING(name,category,unit)
+            LEFT JOIN {store.photos} p USING(name,category,unit)
+        """, [part for identity in params for part in identity])
+        data = {(r["name"], r["category"], r["unit"]): r for r in result}
+        for row, identity in zip(batch, params):
+            row["photo"] = data[identity]["filename"] or ""
+            row["note"] = data[identity]["note"] or ""
 
 
 def needs_order(db, store):

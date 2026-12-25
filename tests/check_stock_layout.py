@@ -68,6 +68,9 @@ def run():
             assert "admin" in page.inner_text("#activeCountBanner")
             assert page.locator(".stock-line").count() == 20
             assert page.is_checked("#dense")
+            page.click('[aria-controls="unitTotals"]')
+            assert page.is_visible("#unitTotals")
+            page.keyboard.press("Escape")
             for width in [1859, 1366, 1100, 1024, 820, 761, 390, 320]:
                 page.set_viewport_size(dict(width=width, height=989 if width == 1859 else 768))
                 assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width

@@ -79,26 +79,20 @@ def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/usage")
-def printer_usage(request: Request, days: int = 7, printer_id: int = 0,
+def printer_usage(request: Request, days: int = 7, printer_id: int = 0, include_jobs: bool = False,
                   db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
     import time
     if not 1 <= days <= 365 or printer_id < 0:
         raise HTTPException(422, "Некорректный период")
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_printer_usage'").fetchone():
-        return {"items": []}
-    cutoff = int((time.time()-days*86400)//3600)*3600
-    return {"items": [dict(row) for row in db.execute("""
-        SELECT u.printer_id, COALESCE(p.name,'Принтер #' || u.printer_id) AS printer_name,
-               u.state, SUM(u.seconds) AS seconds
-        FROM farm_printer_usage u LEFT JOIN farm_printers p ON p.id=u.printer_id
-        WHERE u.hour>=? AND (?=0 OR u.printer_id=?)
-        GROUP BY u.printer_id,p.name,u.state ORDER BY p.name,u.state
-    """,(cutoff,printer_id,printer_id))], "activity": [dict(row) for row in db.execute("""
-        SELECT (hour / 86400) * 86400 AS day, SUM(seconds) AS seconds
-        FROM farm_printer_usage WHERE hour>=? AND (?=0 OR printer_id=?) AND state='printing'
-        GROUP BY day ORDER BY day
-    """,(cutoff,printer_id,printer_id))]}
+    from printer_history import usage_report, job_report
+    if not db.in_transaction:
+        db.execute("BEGIN")
+    now = time.time()
+    data = usage_report(db, days, printer_id, now)
+    if include_jobs:
+        data["jobs"] = job_report(db, days, printer_id, now, summary_only=True)
+    return data
 
 
 @router.get("/history")
@@ -108,27 +102,10 @@ def print_history(request: Request, days: int = 7, limit: int = 100, offset: int
     import time
     if not 1 <= days <= 365 or not 1 <= limit <= 500 or offset < 0 or printer_id < 0:
         raise HTTPException(422, "Некорректный период или размер страницы")
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_print_history'").fetchone():
-        return {"items": [], "total": 0, "summary": {}}
-    cutoff = time.time() - days * 86400
-    filters = " AND (?=\'\' OR status=?) AND (?=\'\' OR instr(lower(COALESCE(task_name,\'\') || \' \' || COALESCE(filename,\'\')),lower(?))>0)"
-    params = (cutoff,printer_id,printer_id,status,status,q,q)
-    order = {"newest":"h.first_seen DESC,h.id DESC","oldest":"h.first_seen ASC,h.id ASC","progress":"h.progress DESC,h.id DESC","duration":"(COALESCE(h.ended_at,h.last_seen)-h.first_seen) DESC,h.id DESC"}.get(sort,"h.first_seen DESC,h.id DESC")
-    summary = {row["status"]: row["n"] for row in db.execute(
-        "SELECT status,COUNT(*) AS n FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?)" + filters + " GROUP BY status", params)}
-    items = [dict(row) for row in db.execute("""
-        SELECT h.id,h.printer_id,COALESCE(p.name,'Принтер #' || h.printer_id) AS printer_name,
-               h.filename,h.task_name,h.first_seen,h.last_seen,h.ended_at,h.status,h.progress
-        FROM farm_print_history h LEFT JOIN farm_printers p ON p.id=h.printer_id
-        WHERE h.last_seen>=? AND (?=0 OR h.printer_id=?) """ + filters + " ORDER BY " + order + " LIMIT ? OFFSET ?", (*params,limit,offset))]
-    metrics = dict(db.execute("""
-        SELECT COALESCE(SUM(MAX(0, last_seen-MAX(first_seen,?))),0) AS observed_seconds,
-               COUNT(CASE WHEN ended_at IS NOT NULL THEN 1 END) AS ended_count,
-               AVG(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-first_seen) END) AS avg_seconds,
-               MAX(CASE WHEN ended_at IS NOT NULL THEN MAX(0,ended_at-first_seen) END) AS max_seconds
-        FROM farm_print_history WHERE last_seen>=? AND (?=0 OR printer_id=?)
-    """ + filters, (cutoff,*params)).fetchone())
-    return {"items": items, "total": sum(summary.values()), "summary": summary, "metrics": metrics}
+    from printer_history import job_report
+    if not db.in_transaction:
+        db.execute("BEGIN")
+    return job_report(db, days, printer_id, time.time(), limit, offset, q.strip(), status, sort)
 
 
 @router.post("/discover")

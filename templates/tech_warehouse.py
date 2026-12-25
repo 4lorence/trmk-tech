@@ -15,6 +15,25 @@ def _fmt(v) -> str:
         return str(v)
 
 
+def _totals_dialog(groups):
+    if not groups:
+        return ""
+    rows = []
+    for unit, values in sorted(groups.items(), key=lambda pair: str(pair[0]).casefold()):
+        rows.append(f"""<section>
+          <h3>{_esc(unit or "Без единицы")}</h3>
+          <dl><div><dt>Приход</dt><dd>{_fmt(values["total_in"])}</dd></div>
+          <div><dt>Расход</dt><dd>{_fmt(values["total_out"])}</dd></div>
+          <div><dt>Остаток</dt><dd>{_fmt(values["balance"])}</dd></div></dl>
+        </section>""")
+    return f"""<dialog id="unitTotals" aria-labelledby="unitTotalsTitle">
+      <form method="dialog"><h2 id="unitTotalsTitle">Итоги по единицам</h2>
+      <button class="btn btn-ghost" autofocus>Закрыть</button></form>
+      <p>По всем страницам с учётом поиска и фильтров</p>
+      {"".join(rows)}
+    </dialog>"""
+
+
 def _move_detail(label, value, style="color:var(--text-secondary)"):
     css = "" if value else "no-value"
     return (f'<td data-label="{label}" class="{css}" style="font-size:12px;{style}">'
@@ -56,14 +75,11 @@ def _issue_row(group, can_delete, path):
 def render_tech_warehouse_page(
     stock,
     moves,
-    item_names,
     category: str,
     q: str,
     tab: str,
-    total_positions: int,
-    total_in_sum: float,
-    total_out_sum: float,
-    total_balance_sum: float,
+    counts: dict,
+    unit_totals: dict,
     can_edit: bool,
     can_delete: bool,
     status_html: str,
@@ -77,7 +93,6 @@ def render_tech_warehouse_page(
     active_count=None,
     can_count: bool = False,
     can_report: bool = False,
-    suggestions=(),
     page=1, pages=1, size="20", total=0,
 ) -> str:
     from templates.warehouse import photo_html
@@ -99,7 +114,6 @@ def render_tech_warehouse_page(
     first_count = ""
     if store == UNIT and not count_date and not active_count:
         first_count = '<div class="panel">Начальные остатки равны нулю. Проведите первую инвентаризацию, чтобы внести фактическое количество.</div>'
-    datalist_opts = "".join(f'<option value="{_esc(n)}">' for n in item_names)
 
     # Таблица остатков с выпадающей строкой прихода/расхода по стрелочке справа
     stock_rows = ""
@@ -232,7 +246,7 @@ def render_tech_warehouse_page(
           <div class="modal-field">
             <label>Наименование *</label>
             <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
-            <datalist id="tech-items">{datalist_opts}</datalist>
+            <datalist id="tech-items"></datalist>
           </div>
           <div class="modal-row-2">
             <div class="modal-field">
@@ -285,10 +299,11 @@ def render_tech_warehouse_page(
       </div>
     </div>""" if can_create else ""
 
-    def link(label, css="btn btn-ghost", **changes):
+    def link(label, css="btn btn-ghost", *, current=False, **changes):
         args = dict(category=category, tab=tab, q=q, size=size, level=state, sort=sort)
         args.update(changes)
-        return f'<a class="{css}" href="{path}?{_esc(urlencode(args))}">{label}</a>'
+        selected = ' aria-current="true"' if current else ''
+        return f'<a class="{css}"{selected} href="{path}?{_esc(urlencode(args))}">{label}</a>'
 
     if tab == "stock":
         th_action = '<th style="width:90px;"></th>' if can_edit or can_delete else ""
@@ -329,7 +344,21 @@ def render_tech_warehouse_page(
         </table>"""
 
     reset_btn = link("Сброс",q="",category="all",sort="name",level="all") if q or category!="all" or sort!="name" or state!="all" else ""
-    stock_tab = link(f"Остатки ({total_positions})","tab active" if tab=="stock" else "tab",tab="stock")
+    if tab == "stock":
+        metrics = (("all", "Позиций"), ("available", "В норме"),
+                   ("depleted", "Мало"), ("empty", "Нет в наличии"))
+        summary = "".join(
+            link(f"<span>{label} <b>{counts[code]}</b></span>", "stock-metric " + code,
+                 current=state == code, level=code)
+            for code, label in metrics
+        )
+        if unit_totals:
+            summary += """<button type="button" class="btn btn-sm btn-ghost" aria-haspopup="dialog"
+                          aria-controls="unitTotals" onclick="document.getElementById('unitTotals').showModal()">Итоги по единицам</button>"""
+    else:
+        summary = f"<span>Операций <b>{total}</b></span>"
+    stock_tab = link(f"Остатки ({total})" if tab == "stock" else "Остатки",
+                     "tab active" if tab=="stock" else "tab",tab="stock")
     history_tab = link("История движений","tab active" if tab=="moves" else "tab",tab="moves")
     sizes = "".join(f'<option value="{v}" {"selected" if size==v else ""}>{label}</option>'
                     for v,label in [("20","20"),("50","50"),("all","Все")])
@@ -425,6 +454,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
 <link rel="stylesheet" href="/static/stock.css?v=24">
+<link rel="stylesheet" href="/static/stock-summary.css?v=1">
 <script src="/static/js/stock.js?v=37" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
@@ -442,12 +472,8 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
   </div>
   {first_count}
   <details id="stockSummary" open>
-    <summary aria-label="Сводка по складу">
-      <span>Позиций <b>{total_positions}</b></span>
-      <span>Приход <b class="{'neutral' if not total_in_sum else ''}" style="color:var(--success)">{"+" if total_in_sum else ""}{_fmt(total_in_sum)}</b></span>
-      <span>Расход <b class="{'neutral' if not total_out_sum else ''}" style="color:var(--danger)">{"−" if total_out_sum else ""}{_fmt(total_out_sum)}</b></span>
-      <span>Остаток <b>{_fmt(total_balance_sum)}</b></span>
-    </summary>
+    <summary aria-label="Сводка по складу" title="Показать или скрыть сводку"></summary>
+    <div class="stock-metrics">{summary}</div>
   </details>
   {import_box}
   {stamp}
@@ -458,7 +484,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
         <option value="all">Все разделы</option>{options(category)}
       </select>
       <input type="hidden" name="tab" value="{_esc(tab)}">
-      {search_box(q, suggestions)}
+      {search_box(q)}
       <button type="submit" class="btn btn-ghost">Найти</button>
       {reset_btn}
     </form>
@@ -476,6 +502,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
   </footer>
 </div>
 
+{_totals_dialog(unit_totals)}
 {fab_and_modal}
 {drawer_html}
 

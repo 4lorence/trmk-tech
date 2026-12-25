@@ -27,6 +27,8 @@ def measure():
         db.execute("UPDATE users SET password_hash=? WHERE role='admin'", (password,))
         db.execute("""INSERT INTO users(username,password_hash,permissions)
                       VALUES ('Desk',?,'["kiosk"]')""", (password,))
+        db.executemany("INSERT INTO items(title,quantity,urgency,status,created_by,created_at) VALUES(?, '2', 'Средняя', 'active', 'Анна', '20.12.2026 10:00')",
+                       ((f'Заявка {i}',) for i in range(1000)))
         for store in (TECH, UNIT):
             db.executemany(f"INSERT INTO {store.moves}(name,category,qty,invoice) VALUES(?,?,?,?)",
                            ((f'Кабель № {i%1000}',store.categories[i%2],1,f'Накладная № {i}') for i in range(20000)))
@@ -46,6 +48,9 @@ def measure():
         return response
 
     print('1000 наименований, 20 000 движений в каждом складе. Медиана 7 запросов после прогрева.')
+    url='/api/items'
+    response=bench('Закупки, 1000 заявок',admin,url)
+    bench('Закупки, без изменений',admin,url,{'If-None-Match':response.headers.get('etag','"initial"')})
     url='/api/kiosk/items'
     response=bench('Киоск, полный список',kiosk,url)
     bench('Киоск, без изменений',kiosk,url,{'If-None-Match':response.headers.get('etag','"initial"')})

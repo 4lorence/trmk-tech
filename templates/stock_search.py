@@ -1,10 +1,9 @@
 """Подсказки по списку наименований выбранного раздела."""
 
-import json
 from utils import _esc
 
 
-def search_box(q, names):
+def search_box(q):
     return (
         '''
 <style>
@@ -24,13 +23,42 @@ def search_box(q, names):
 <script>
 (()=>{
  const input=document.getElementById('stock-q'),list=document.getElementById('stock-options');
- const fold=s=>s.toLowerCase().replaceAll('ё','е');
- const names="""
-        + json.dumps(names, ensure_ascii=False).replace("<", "\\u003c")
-        + """;
- const index=names.map(name=>[name,fold(name)]);
+ function lookup(){
+   let timer,active;
+   function stop(){clearTimeout(timer);active?.abort();}
+   function load(params,render){
+     stop();
+     const request=active=new AbortController();
+     timer=setTimeout(async()=>{
+       try{
+         const url=input.form.action+'/suggestions?'+new URLSearchParams(params);
+         const response=await fetch(url,{signal:request.signal});
+         if(!response.ok)return;
+         const names=await response.json();
+         if(!request.signal.aborted)render(names);
+       }catch{/* При потере связи доступен обычный поиск по кнопке. */}
+     },150);
+   }
+   return {load,stop};
+ }
+ const search=lookup();
+ document.addEventListener('DOMContentLoaded',()=>{
+   const field=document.getElementById('modalName');
+   if(!field)return;
+   const modal=lookup();
+   function suggest(){
+     field.list.replaceChildren();
+     modal.load({q:field.value.trim()},names=>{
+       field.list.replaceChildren(...names.map(name=>new Option(name,name)));
+     });
+   }
+   field.addEventListener('focus',suggest);
+   field.addEventListener('input',suggest);
+   field.addEventListener('blur',modal.stop);
+ });
  let pos=-1;
  function close(){
+   search.stop();
    list.hidden=true;pos=-1;
    input.setAttribute('aria-expanded','false');
    input.removeAttribute('aria-activedescendant');
@@ -38,15 +66,13 @@ def search_box(q, names):
  function select(name){input.value=name;close();input.form.requestSubmit();}
  function show(){
    close(); list.replaceChildren();
-   const q=fold(input.value.trim());
-   if(!q) return;
-   const first=[],other=[];
-   for(const [name,value] of index){
-     if(value.startsWith(q)) first.push(name);
-     else if(other.length<12 && value.includes(q)) other.push(name);
-     if(first.length===12) break;
-   }
-   for(const name of first.concat(other).slice(0,12)){
+   const q=input.value.trim();
+   if(!q)return;
+   const {tab,category}=input.form.elements;
+   search.load({q,tab:tab.value,category:category.value},render);
+ }
+ function render(names){
+   for(const name of names){
      const option=document.createElement('div');
      option.id='stock-opt-'+list.childElementCount;
      option.setAttribute('role','option');

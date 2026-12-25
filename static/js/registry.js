@@ -195,4 +195,8 @@ window.addEventListener('hashchange', () => {
 });
 restoreView();
 loadItems();
-setInterval(loadItems, 30000);
+const syncRegistry = () => loadItems(true);
+setInterval(syncRegistry, 30000);
+document.addEventListener('visibilitychange', syncRegistry);
+window.addEventListener('online', syncRegistry);
+window.addEventListener('pageshow', event => { if (event.persisted) syncRegistry(); });

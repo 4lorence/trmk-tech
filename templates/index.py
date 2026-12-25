@@ -51,7 +51,7 @@ tbody tr:last-child td{border-bottom:none;}
 }
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/registry.css?v=15">
+<link rel="stylesheet" href="/static/registry.css?v=38">
 </head>
 <body class="registry" data-account="__REGISTRY_USER__">
 <div class="toasts" id="toasts"></div>
@@ -100,6 +100,10 @@ __DRAWER_CSS__
     <button id="focusTable" class="btn btn-ghost" aria-pressed="false" title="Развернуть таблицу" aria-label="Развернуть таблицу">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
     </button>
+  </div>
+  <div class="sync-message" role="status" id="registrySync">
+    <span>Загружаем заявки…</span>
+    <button class="btn btn-ghost btn-sm" hidden onclick="loadItems()">Повторить</button>
   </div>
   <div class="table-wrap">
     <table>
@@ -251,14 +255,44 @@ function renderPersonFilter() {
   names.forEach(n => { html += `<option value="${esc(n)}">${esc(n)} (${counts[n]})</option>`; });
   sel.innerHTML = html; if (current && names.includes(current)) sel.value = current;
 }
-async function loadItems() {
+let registryTag = '', registryRequest = null, registryLoaded = false;
+function registryNotice(error) {
+  const box = document.getElementById('registrySync');
+  box.hidden = !error;
+  box.dataset.state = error ? 'error' : '';
+  box.querySelector('button').hidden = !error;
+  box.querySelector('span').textContent = error
+    ? (registryLoaded ? 'Показаны последние загруженные заявки. Не удалось обновить список.' : 'Не удалось загрузить заявки.')
+    : '';
+}
+async function loadItems(background = false) {
+  if (background && (document.hidden || registryRequest)) return;
+  registryRequest?.abort();
+  const controller = new AbortController();
+  registryRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 15000);
   try {
-    const r = await fetch('/api/items', {cache: 'no-store'}); if (!r.ok) throw new Error(); itemsData = await r.json();
+    const headers = background && registryTag ? {'If-None-Match':registryTag} : {};
+    const r = await fetch('/api/items', {cache:'no-store', headers, signal:controller.signal});
+    if (controller !== registryRequest) return;
+    if (r.status === 304) return registryNotice(false);
+    if (!r.ok) throw new Error();
+    const rows = await r.json();
+    if (controller !== registryRequest) return;
+    itemsData = rows;
+    registryLoaded = true;
+    registryTag = r.headers.get('ETag') || '';
     const ids = new Set(itemsData.map(i => i.id)); for (const id of [...chosenIds]) if (!ids.has(id)) chosenIds.delete(id);
     renderPersonFilter();
     if(previousRegistry){restoreRegistry(previousRegistry);previousRegistry=null;}
     renderAll(); syncTgBar();
-  } catch(e) { toast('Ошибка загрузки', 'error'); }
+    registryNotice(false);
+  } catch(e) {
+    if (controller === registryRequest) registryNotice(true);
+  } finally {
+    clearTimeout(timeout);
+    if (controller === registryRequest) registryRequest = null;
+  }
 }
 
 let customerRequest=0;
@@ -340,7 +374,23 @@ document.getElementById('editForm').addEventListener('submit', async (e) => {
 });
 
 async function setStatus(id, newStatus) {
-  try { const r = await fetch(`/api/items/${id}/status`, {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status: newStatus})}); if (!r.ok) throw new Error(); const item = itemsData.find(i => i.id === id); if (item) item.status = newStatus; renderAll(); } catch(e) { toast('Ошибка', 'error'); loadItems(); }
+  try {
+    const r = await fetch(`/api/items/${id}/status`, {
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:newStatus})
+    });
+    if (!r.ok) throw new Error();
+    // A GET started before the PATCH can contain the previous status.
+    registryRequest?.abort();
+    registryRequest = null;
+    registryTag = '';
+    const item = itemsData.find(i => i.id === id);
+    if (item) item.status = newStatus;
+    renderAll();
+  } catch(e) {
+    renderAll();
+    toast('Не удалось сохранить статус', 'error');
+    loadItems();
+  }
 }
 async function deleteItem(id) {
   const item = itemsData.find(row => row.id === id);
@@ -379,6 +429,7 @@ function exportExcel() {
 }
 
 function renderAll() {
+  if (!registryLoaded) return;
   const q = (document.getElementById('searchField').value || '').toLowerCase().trim(); const person = document.getElementById('personFilter').value;
   const filtered = itemsData.filter(it => {
     if (activeFilter !== 'all' && it.status !== activeFilter) return false;
@@ -391,7 +442,15 @@ function renderAll() {
   tbody.innerHTML = ''; mobile.innerHTML = '';
   document.getElementById('noDataDesktop').style.display = filtered.length === 0 ? 'block' : 'none';
   const visible = paginate(filtered);
-  if (filtered.length === 0) { mobile.innerHTML = `<div class="empty">Заявок нет</div>`; return; }
+  if (!filtered.length) {
+    const message = itemsData.length ? 'По этим условиям заявок нет. Измените поиск или сбросьте фильтры.' : 'Заявок пока нет';
+    document.getElementById('noDataDesktop').textContent = message;
+    const empty = document.createElement('div');
+    empty.className = 'empty';
+    empty.textContent = message;
+    mobile.appendChild(empty);
+    return;
+  }
 
   visible.forEach(it => {
     const isSel = chosenIds.has(it.id);
@@ -430,5 +489,5 @@ function renderAll() {
   });
 }
 </script>
-<script src="/static/js/registry.js?v=37"></script>
+<script src="/static/js/registry.js?v=38"></script>
 </body></html>"""

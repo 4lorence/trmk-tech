@@ -1,0 +1,51 @@
+/* Сводка и переключатель видимости остаются отдельными целями для клавиатуры и касаний. */
+#stockSummary[open] {
+  position:relative;
+  border-block:1px solid var(--border-color)
+}
+#stockSummary[open] > summary {
+  position:absolute; inset:0 0 0 auto; display:flex; justify-content:center;
+  width:38px; padding:0; border:0; border-radius:8px
+}
+#stockSummary[open] > summary::after { margin-inline:0 }
+#stockSummary .stock-metrics {
+  display:flex; flex-wrap:wrap; align-items:center; gap:5px; padding:3px 42px 3px 0; font-size:13px
+}
+#stockSummary .stock-metric {
+  display:flex; align-items:center; justify-content:center; padding:4px 10px;
+  min-height:32px; border-radius:8px; text-decoration:none; color:var(--text-secondary);
+}
+#stockSummary .stock-metric:hover,#stockSummary > summary:hover { background:var(--surface-1) }
+#stockSummary .stock-metric[aria-current] {
+  color:var(--accent); background:var(--accent-glow);
+  box-shadow:inset 0 0 0 1px var(--selected-border)
+}
+#stockSummary .stock-metric.available b {color:var(--success)}
+#stockSummary .stock-metric.depleted b {color:var(--warning)}
+#stockSummary .stock-metric.empty b {color:var(--danger)}
+#stockSummary .stock-metrics span {color:inherit; border:0; padding:0}
+@media (max-width:760px) {
+  #stockSummary .stock-metrics {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:4px}
+  #stockSummary .stock-metric {text-align:center; font-size:12px; min-height:44px; padding:5px 2px}
+  #stockSummary .stock-metrics > span {grid-column:span 2}
+}
+
+#stockSummary [aria-controls=unitTotals] {margin-left:auto; padding:5px 9px}
+#unitTotals {
+  margin:auto; padding:clamp(12px,3vw,20px); width:min(440px,94vw); max-height:85dvh;
+  background:var(--surface-0); color:var(--text-primary); border:1px solid var(--border-color)
+}
+#unitTotals::backdrop {background:#070e1db0}
+#unitTotals form {display:flex; align-items:center; justify-content:space-between; gap:8px; margin:0}
+#unitTotals h2 {font-size:18px; margin:0}
+#unitTotals p,#unitTotals dt {font-size:var(--text-control); color:var(--text-secondary)}
+#unitTotals p {margin:8px 0 14px}
+#unitTotals section {border-top:1px solid var(--border-color); padding-block:12px 4px; overflow-wrap:anywhere}
+#unitTotals h3 {font-size:16px; margin:0}
+#unitTotals dl {display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px; margin:10px 0}
+#unitTotals dd {margin:4px 0 0; font-size:16px; font-weight:650}
+#unitTotals dl div:first-child dd {color:var(--success)}
+#unitTotals dl div:nth-child(2) dd {color:var(--danger)}
+@media(max-width:760px){
+  #stockSummary [aria-controls=unitTotals] {grid-column:span 2; width:100%; min-height:var(--touch)}
+}

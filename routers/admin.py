@@ -18,7 +18,8 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import HTMLResponse, RedirectResponse, PlainTextResponse, FileResponse, StreamingResponse
 
 from database import get_db
-from config import DB_NAME
+from config import DB_NAME, REPORT_TZ
+from warehouse_analytics import WarehouseReport
 from security import get_session_user
 from templates.admin import render_admin_page
 from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
@@ -54,6 +55,7 @@ def admin_page(request: Request, tab: str = "users", page: int=1, query: str="",
         audit_rows, visit_rows = audit_rows[:AUDIT_LIMIT], visit_rows[:VISIT_LIMIT]
         html = render_admin_page([dict(u) for u in users], [dict(r) for r in audit_rows], [dict(v) for v in visit_rows], active_tab=tab)
         html = html.replace("__MORE__", str(int(more)))
+        html = html.replace("__REPORT_ZONE__", str(REPORT_TZ)).replace("__ADMIN_ID__", str(user["id"]))
         html = (
             html.replace("__THEME_INIT__", THEME_INIT_SCRIPT).replace("__THEME_JS__", THEME_JS)
             .replace("__DRAWER_CSS__", DRAWER_CSS).replace("__DRAWER_HTML__", build_drawer(user, "admin")).replace("__DRAWER_JS__", DRAWER_JS)
@@ -158,62 +160,24 @@ def rollback_audit(log_id: int, request: Request, db: sqlite3.Connection = Depen
 
 
 @router.get("/api/admin/warehouse-analytics")
-def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", start_date: str = "", end_date: str = "", db=Depends(get_db)):
+def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", start_date: str = "",
+                        end_date: str = "", include_items: bool = True, db=Depends(get_db)):
     _require_admin(request, db)
-    from datetime import date
-    if start_date or end_date:
-        try:
-            if date.fromisoformat(start_date) > date.fromisoformat(end_date): raise ValueError()
-        except ValueError:
-            raise HTTPException(422, 'Некорректный диапазон дат')
-        days = 0
-    if days not in (0, 1, 7, 30, 90, 365):
-        raise HTTPException(422, "Некорректный период")
-    # created_at is SQLite UTC; issued_at may use a localized display format.
-    where = """operation='out' AND month_label='Киоск (планшет)'
-        AND (?=0 OR datetime(created_at)>=datetime('now', ?))
-        AND (?='' OR user_name=?) AND (?='' OR date(created_at)>=?) AND (?='' OR date(created_at)<=?)"""
-    params = (days, f"-{days} days", recipient, recipient, start_date, start_date, end_date, end_date)
-    source = " FROM tech_warehouse_moves WHERE " + where
-    # Keep historical movements, including inventory-archived rows.
-    def rows(sql):
-        return [dict(row) for row in db.execute(sql, params)]
-    return {
-        "days": days,
-        "recipient": recipient,
-        "unique_items": rows("SELECT COUNT(*) AS n FROM (SELECT name,category,unit"+source+" GROUP BY name,category,unit)")[0]["n"],
-        "summary": rows("SELECT COUNT(DISTINCT user_name) AS recipients, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, SUM(CASE WHEN issue_id IS NULL THEN 1 ELSE 0 END) AS ungrouped" + source)[0],
-        "recipients": rows("SELECT user_name AS recipient, COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues, COUNT(*) AS lines, MAX(created_at) AS last_issue" + source + " GROUP BY user_name ORDER BY issues DESC,user_name"),
-        "units": rows("SELECT unit,SUM(qty) AS quantity" + source + " GROUP BY unit ORDER BY unit"),
-        "recipient_units": rows("SELECT user_name AS recipient,unit,SUM(qty) AS quantity" + source + " GROUP BY user_name,unit ORDER BY user_name,unit"),
-        "items": rows("SELECT name,category,unit,SUM(qty) AS quantity,COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues" + source + " GROUP BY name,category,unit ORDER BY issues DESC,name LIMIT 100"),
-        "daily": rows("SELECT substr(created_at,1,10) AS day,COUNT(DISTINCT COALESCE(issue_id,-id)) AS issues" + source + " GROUP BY day ORDER BY day"),
-        "categories": rows("SELECT category,unit,SUM(qty) AS quantity" + source + " GROUP BY category,unit ORDER BY category,unit"),
-    }
+    return WarehouseReport(db, days, recipient, start_date, end_date).summary(include_items)
+
+
+@router.get("/api/admin/warehouse-items")
+def warehouse_items(request: Request, days: int = 30, recipient: str = "", start_date: str = "",
+                    end_date: str = "", q: str = "", page: int = 1, size: int = 20, db=Depends(get_db)):
+    _require_admin(request, db)
+    return WarehouseReport(db, days, recipient, start_date, end_date).items(q, page, size)
 
 
 @router.get("/api/admin/warehouse-history")
-def warehouse_history(request: Request, days: int = 30, recipient: str = "", page: int = 1, start_date: str = "", end_date: str = "", db=Depends(get_db)):
+def warehouse_history(request: Request, days: int = 30, recipient: str = "", page: int = 1,
+                      start_date: str = "", end_date: str = "", db=Depends(get_db)):
     _require_admin(request, db)
-    from datetime import date
-    if start_date or end_date:
-        try:
-            if date.fromisoformat(start_date) > date.fromisoformat(end_date): raise ValueError()
-        except ValueError:
-            raise HTTPException(422, 'Некорректный диапазон дат')
-        days = 0
-    if days not in (0,1,7,30,90,365) or page < 1 or page > 100000:
-        raise HTTPException(422, "Некорректный период или страница")
-    source = """ FROM tech_warehouse_moves WHERE operation='out' AND month_label='Киоск (планшет)'
-        AND (?=0 OR datetime(created_at)>=datetime('now', ?)) AND (?='' OR user_name=?) AND (?='' OR date(created_at)>=?) AND (?='' OR date(created_at)<=?)"""
-    params = (days, f"-{days} days", recipient, recipient, start_date, start_date, end_date, end_date)
-    groups = db.execute("SELECT COALESCE(issue_id,-id) AS issue, user_name AS recipient, MAX(created_at) AS date, COUNT(*) AS lines"+source+" GROUP BY issue,user_name ORDER BY date DESC,issue DESC LIMIT 21 OFFSET ?",params+((page-1)*20,)).fetchall()
-    result = []
-    for group in groups[:20]:
-        entry = dict(group)
-        entry["items"] = [dict(r) for r in db.execute("SELECT name,category,unit,qty"+source+" AND COALESCE(issue_id,-id)=? AND user_name=? ORDER BY id",params+(entry["issue"],entry["recipient"]))]
-        result.append(entry)
-    return {"items":result,"more":len(groups)>20,"page":page}
+    return WarehouseReport(db, days, recipient, start_date, end_date).history(page)
 
 
 @router.get("/api/admin/overview")
