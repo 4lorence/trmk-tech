@@ -28,7 +28,8 @@ function counters(m) {
   const pack=m.set_size>1?`<span class="pack-info">По ${m.set_size} шт. · ${Math.floor(left/m.set_size)} компл.${left%m.set_size?' + '+(left%m.set_size)+' шт.':''}</span>`:'';
   return `<span class="print-counts" data-counts="${m.id}">
     <span>Изготовлено<b>${m.made} ${unit(m)}</b></span>
-    <span>Выдано<b>${m.issued} ${unit(m)}</b></span>${pack}</span>`;
+    <span>Выдано<b>${m.issued} ${unit(m)}</b></span>
+    <span>Остаток<b>${left} ${unit(m)}</b></span>${pack}</span>`;
 }
 function applyCounts(m){
   for(const item of [current,...items.filter(x=>x.id===m.id)]){

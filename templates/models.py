@@ -16,7 +16,7 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script type="module" src="/static/js/models.js?v=36"></script>
+<script type="module" src="/static/js/models.js?v=37"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
