@@ -272,15 +272,21 @@
   async function analytics(){
     const period=el('select','input');
     for(const [v,t] of [[1,'24 часа'],[7,'7 дней'],[30,'30 дней'],[90,'90 дней'],[365,'Год'],[0,'Всё время']])period.add(new Option(t,v));
-    period.value='30';
-    const recipient=el('select','input');recipient.add(new Option('Все получатели',''));
-    let sortKey='issues', descending=true, cache=null;
+    period.add(new Option('Произвольный период','custom'));
+    let prefs={};try{prefs=JSON.parse(localStorage.getItem('warehouseAnalytics')||'{}')||{};}catch(e){}
+    period.value=prefs.period||'30';if(!period.value)period.value='30';
+    const from=el('input','input'),to=el('input','input');from.type=to.type='date';from.value=prefs.from||new Date(Date.now()-29*86400000).toISOString().slice(0,10);to.value=prefs.to||new Date().toISOString().slice(0,10);
+    const dates=line(from,to);dates.hidden=period.value!=='custom';
+    const query=()=>period.value==='custom'?'days=0&start_date='+encodeURIComponent(from.value)+'&end_date='+encodeURIComponent(to.value):'days='+period.value;
+    const recipient=el('select','input');recipient.add(new Option('Все получатели',''));if(prefs.recipient){recipient.add(new Option(prefs.recipient,prefs.recipient));recipient.value=prefs.recipient;}
+    let sortKey=prefs.sortKey||'issues', descending=prefs.descending!==false, cache=null;
     const dateText=v=>v?new Date(v.replace(' ','T')+'Z').toLocaleString('ru-RU'):'—';
     const output=el('div','aPanel analytics-compact');
-    let view='overview',historyPage=1;
-    const metric=el('select','input');metric.add(new Option('По операциям',''));
+    let view=['overview','people','items','history'].includes(prefs.view)?prefs.view:'overview',historyPage=1;
+    const metric=el('select','input');metric.add(new Option('По операциям',''));if(prefs.metric){metric.add(new Option(prefs.metric,prefs.metric));metric.value=prefs.metric;}
     const nav=line(...[['overview','Обзор'],['people','Получатели'],['items','Имущество'],['history','История']].map(([key,title])=>button(title,()=>{view=key;historyPage=1;return load();})));
-    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. График по UTC, время выдачи местное.'),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),nav,output);
+    nav.classList.add('analytics-nav');
+    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. График по UTC, время выдачи местное.'),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),dates,nav,output);
     const fmt=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
     const quantities=rows=>rows.map(x=>fmt(x.quantity)+' '+(x.unit||'')).join(' · ')||'—';
     function table(headers,rows,keys=null){
@@ -297,7 +303,9 @@
       const token=++seq,who=recipient.value;
       output.replaceChildren(hint('Загрузка…'));
       try{
-        const base='warehouse-analytics?days='+period.value;
+        dates.hidden=period.value!=='custom';if(period.value==='custom'&&(!from.value||!to.value||from.value>to.value))throw Error('Выберите корректный диапазон дат');
+        const base='warehouse-analytics?'+query();
+        try{localStorage.setItem('warehouseAnalytics',JSON.stringify({period:period.value,from:from.value,to:to.value,recipient:who,view,metric:metric.value,sortKey,descending}));}catch(e){}
         const key=base+'|'+who;
         let all,d;if(cache&&cache.key===key){({all,d}=cache);}else{all=await api(base);d=who?await api(base+'&recipient='+encodeURIComponent(who)):all;if(token!==seq)return;cache={key,all,d};}
         if(token!==seq)return;
@@ -322,7 +330,7 @@
           const value=r=>metric.value?Number(d.recipient_units.find(x=>x.recipient===r.recipient&&x.unit===metric.value)?.quantity||0):r.issues;
           const ranked=[...list].sort((a,b)=>value(b)-value(a));
           const switches=el('div','analytics-switches');for(const opt of metric.options){const btn=button(opt.text,()=>{metric.value=opt.value;return load();});btn.classList.toggle('analytics-active',opt.value===metric.value);switches.append(btn);}
-          const comparison=el('section','analytics-comparison');comparison.append(el('h2','','Сравнение получателей'),switches,bars(view==='overview'?ranked.slice(0,5):ranked,r=>r.recipient,value));output.append(comparison);
+          const comparison=el('section','analytics-comparison');comparison.append(el('h2','',view==='overview'?'Сравнение получателей · топ-5':'Сравнение получателей'),switches,bars(view==='overview'?ranked.slice(0,5):ranked,r=>r.recipient,value));output.append(comparison);
           const qty=r=>Number(d.recipient_units.find(x=>x.recipient===r.recipient&&x.unit===(metric.value||d.units[0]?.unit))?.quantity||0);
           list.sort((a,b)=>(descending?-1:1)*(sortKey==='name'?a.recipient.localeCompare(b.recipient,'ru'):sortKey==='quantity'?qty(a)-qty(b):sortKey==='last_issue'?(a.last_issue||'').localeCompare(b.last_issue||''):a[sortKey]-b[sortKey]));
           if(view==='people')output.append(table(['Получатель','Выдач','Строк','Количество','Последняя выдача'],list.map(r=>[Object.assign(button(r.recipient,()=>openPerson(r.recipient)),{className:'analytics-link'}),fmt(r.issues),fmt(r.lines),quantities(d.recipient_units.filter(x=>x.recipient===r.recipient)),dateText(r.last_issue)]),['name','issues','lines','quantity','last_issue']));
@@ -330,17 +338,25 @@
         if(view==='overview'){
           const charts=el('div','analytics-charts'),daily=el('section','aRecord'),cat=el('section','aRecord');
           daily.append(el('h2','','Динамика выдач'));
-          const plot=el('div','analytics-plot'),max=Math.max(1,...d.daily.map(r=>r.issues));
-          const days=[...d.daily];if(days.length){const end=new Date();const start=Number(period.value)?new Date(end.getTime()-Number(period.value)*86400000):new Date(days[0].day+'T00:00:00Z');const map=new Map(days.map(r=>[r.day,r]));days.length=0;for(let t=start.getTime(),n=0;t<=end.getTime()&&n<3660;t+=86400000,n++){const day=new Date(t).toISOString().slice(0,10);days.push(map.get(day)||{day,issues:0});}}
-          for(const r of days){const col=el('div','analytics-column'),bar=el('div','analytics-vertical');bar.style.height=(r.issues/max*110)+'px';col.title=r.day+' · '+r.issues+' выдач';col.append(el('span','',fmt(r.issues)),bar,el('small','',r.day.slice(8)+'.'+r.day.slice(5,7)));plot.append(col);}
+          const plot=el('div','analytics-plot analytics-fit');
+          const end=period.value==='custom'?to.value:new Date().toISOString().slice(0,10);
+          const start=period.value==='custom'?from.value:Number(period.value)?new Date(Date.now()-Number(period.value)*86400000).toISOString().slice(0,10):d.daily[0]?.day||end;
+          const span=(Date.parse(end)-Date.parse(start))/86400000;
+          const monthly=span>90,weekly=!monthly&&span>35;
+          const bucket=day=>monthly?day.slice(0,7):weekly?new Date(Date.parse(start)+Math.floor((Date.parse(day)-Date.parse(start))/604800000)*604800000).toISOString().slice(0,10):day;
+          const map=new Map();for(let t=Date.parse(start),n=0;t<=Date.parse(end)&&n<36600;t+=86400000,n++)map.set(bucket(new Date(t).toISOString().slice(0,10)),0);
+          for(const r of d.daily){const k=bucket(r.day);map.set(k,(map.get(k)||0)+r.issues);}
+          const days=[...map].sort((a,b)=>a[0].localeCompare(b[0])),max=Math.max(1,...days.map(r=>r[1])),step=Math.max(1,Math.ceil(max/4)),top=step*4;
+          const axis=el('div','analytics-axis');for(let i=4;i>=0;i--)axis.append(el('span','',fmt(i*step)));
+          const columns=el('div','analytics-columns');days.forEach(([day,n],i)=>{const col=el('div','analytics-column'),bar=el('div','analytics-vertical');bar.style.height=(n/top*110)+'px';col.title=day+' · '+n+' выдач';col.append(el('span','',n&&days.length<=35?fmt(n):''),bar,el('small','',i%Math.max(1,Math.ceil(days.length/8))===0?monthly?day.slice(5)+'.'+day.slice(2,4):day.slice(8)+'.'+day.slice(5,7):''));columns.append(col);});plot.append(axis,columns);
           daily.append(plot);cat.append(el('h2','','Категории'));
           const colors=['#819fec','#43a58d','#d4aa60','#b58bd5'];
           const units=[...new Set(d.categories.map(r=>r.unit))];
           for(const unit of units){const rows=d.categories.filter(r=>r.unit===unit),total=rows.reduce((a,r)=>a+Number(r.quantity),0);let offset=0;
             const ring=el('div','analytics-ring'),segments=rows.map((r,i)=>{const start=offset;offset+=total?100*r.quantity/total:0;return colors[i%colors.length]+' '+start+'% '+offset+'%';});
             if(total>0)ring.style.background='conic-gradient('+segments.join(',')+')';
-            ring.append(el('b','',fmt(total)+' '+unit));cat.append(ring);
-            rows.forEach((r,i)=>{const dot=el('span','analytics-dot');dot.style.background=colors[i%colors.length];cat.append(line(dot,el('span','',r.category+' · '+quantities([r])+' · '+fmt(total?100*r.quantity/total:0)+'%')));});
+            ring.append(el('b','',fmt(total)+' '+unit));const group=el('div','analytics-category-group'),legend=el('div','analytics-legend');group.append(ring,legend);cat.append(group);
+            rows.forEach((r,i)=>{const dot=el('span','analytics-dot');dot.style.background=colors[i%colors.length];legend.append(line(dot,el('span','',r.category+' · '+quantities([r])+' · '+(total?100*r.quantity/total:0).toLocaleString('ru-RU',{maximumFractionDigits:1})+'%')));});
           }
           charts.append(daily,cat);output.insertBefore(charts,output.querySelector('.analytics-comparison'));
         }
@@ -351,7 +367,7 @@
           search.oninput=limit.onchange=renderItems;output.append(el('h2','','Имущество (до 100 позиций)'),line(search,limit),results);renderItems();
         }
         if(view==='history'){
-          const h=await api('warehouse-history?days='+period.value+'&recipient='+encodeURIComponent(who)+'&page='+historyPage);
+          const h=await api('warehouse-history?'+query()+'&recipient='+encodeURIComponent(who)+'&page='+historyPage);
           if(token!==seq)return;
           for(const r of h.items){const details=el('details','aRecord');details.append(el('summary','',dateText(r.date)+' · '+r.recipient+' · '+r.lines+' строк'),table(['Наименование','Категория','Количество'],r.items.map(x=>[x.name,x.category,fmt(x.qty)+' '+x.unit])));output.append(details);}
           output.append(line(button('Назад',()=>{if(historyPage>1){historyPage--;return load();}}),hint('Страница '+historyPage),button('Далее',()=>{if(h.more){historyPage++;return load();}})));
@@ -363,11 +379,11 @@
       dialog.append(line(el('h2','',name),button('Закрыть ×',()=>dialog.close())),body);
       document.body.append(dialog);dialog.addEventListener('close',()=>dialog.remove(),{once:true});dialog.showModal();
       body.append(hint('Загрузка…'));
-      try{const d=await api('warehouse-analytics?days='+period.value+'&recipient='+encodeURIComponent(name));
+      try{const d=await api('warehouse-analytics?'+query()+'&recipient='+encodeURIComponent(name));
         body.replaceChildren(hint('Выдач: '+fmt(d.summary.issues)+' · Позиций: '+fmt(d.unique_items)+' · Получено: '+quantities(d.units)),table(['Категория','Количество'],d.categories.map(r=>[r.category,quantities([r])])),table(['Наименование','Количество','Выдач'],d.items.map(r=>[r.name,quantities([r]),fmt(r.issues)])),button('История выдач',()=>{dialog.close();recipient.value=name;view='history';historyPage=1;return load();}));
       }catch(e){body.replaceChildren(hint(e.message));}
     }
-    period.onchange=recipient.onchange=()=>{historyPage=1;return load();};
+    period.onchange=recipient.onchange=from.onchange=to.onchange=()=>{historyPage=1;return load();};
     metric.onchange=load;
     await load();
   }

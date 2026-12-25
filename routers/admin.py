@@ -158,15 +158,22 @@ def rollback_audit(log_id: int, request: Request, db: sqlite3.Connection = Depen
 
 
 @router.get("/api/admin/warehouse-analytics")
-def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", db=Depends(get_db)):
+def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", start_date: str = "", end_date: str = "", db=Depends(get_db)):
     _require_admin(request, db)
+    from datetime import date
+    if start_date or end_date:
+        try:
+            if date.fromisoformat(start_date) > date.fromisoformat(end_date): raise ValueError()
+        except ValueError:
+            raise HTTPException(422, 'Некорректный диапазон дат')
+        days = 0
     if days not in (0, 1, 7, 30, 90, 365):
         raise HTTPException(422, "Некорректный период")
     # created_at is SQLite UTC; issued_at may use a localized display format.
     where = """operation='out' AND month_label='Киоск (планшет)'
         AND (?=0 OR datetime(created_at)>=datetime('now', ?))
-        AND (?='' OR user_name=?)"""
-    params = (days, f"-{days} days", recipient, recipient)
+        AND (?='' OR user_name=?) AND (?='' OR date(created_at)>=?) AND (?='' OR date(created_at)<=?)"""
+    params = (days, f"-{days} days", recipient, recipient, start_date, start_date, end_date, end_date)
     source = " FROM tech_warehouse_moves WHERE " + where
     # Keep historical movements, including inventory-archived rows.
     def rows(sql):
@@ -186,13 +193,20 @@ def warehouse_analytics(request: Request, days: int = 30, recipient: str = "", d
 
 
 @router.get("/api/admin/warehouse-history")
-def warehouse_history(request: Request, days: int = 30, recipient: str = "", page: int = 1, db=Depends(get_db)):
+def warehouse_history(request: Request, days: int = 30, recipient: str = "", page: int = 1, start_date: str = "", end_date: str = "", db=Depends(get_db)):
     _require_admin(request, db)
+    from datetime import date
+    if start_date or end_date:
+        try:
+            if date.fromisoformat(start_date) > date.fromisoformat(end_date): raise ValueError()
+        except ValueError:
+            raise HTTPException(422, 'Некорректный диапазон дат')
+        days = 0
     if days not in (0,1,7,30,90,365) or page < 1 or page > 100000:
         raise HTTPException(422, "Некорректный период или страница")
     source = """ FROM tech_warehouse_moves WHERE operation='out' AND month_label='Киоск (планшет)'
-        AND (?=0 OR datetime(created_at)>=datetime('now', ?)) AND (?='' OR user_name=?)"""
-    params = (days, f"-{days} days", recipient, recipient)
+        AND (?=0 OR datetime(created_at)>=datetime('now', ?)) AND (?='' OR user_name=?) AND (?='' OR date(created_at)>=?) AND (?='' OR date(created_at)<=?)"""
+    params = (days, f"-{days} days", recipient, recipient, start_date, start_date, end_date, end_date)
     groups = db.execute("SELECT COALESCE(issue_id,-id) AS issue, user_name AS recipient, MAX(created_at) AS date, COUNT(*) AS lines"+source+" GROUP BY issue,user_name ORDER BY date DESC,issue DESC LIMIT 21 OFFSET ?",params+((page-1)*20,)).fetchall()
     result = []
     for group in groups[:20]:
