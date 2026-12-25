@@ -134,11 +134,11 @@ def render_tech_warehouse_page(
             label="Изменить комментарий" if note else "+ Комментарий"
             note_html += f"""
             <details class="note-editor"><summary>{label}</summary>
-              <form onsubmit="saveStockNote(event,this)">
+              <form data-ux-editor onsubmit="saveStockNote(event,this)">
                 <input type="hidden" name="ref" value="{row['ref']}">
                 <textarea class="input" aria-label="Комментарий к позиции" name="note" maxlength="1000" rows="3">{note}</textarea>
                 <button class="btn btn-primary btn-sm">Сохранить</button>
-                <button type="button" class="btn btn-ghost btn-sm" onclick="this.form.reset();this.closest('details').open=false">Отмена</button>
+                <button type="button" class="btn btn-ghost btn-sm" onclick="workUI.discard(this.form).then(ok=>{{if(ok){{this.form.reset();this.closest('details').open=false}}}})">Отмена</button>
                 <div role="alert"></div>
               </form>
             </details>"""
@@ -173,7 +173,7 @@ def render_tech_warehouse_page(
             stock_rows += f"""
         <tr id="row-menu-{idx}" class="row-menu" style="display:none;background:var(--surface-1);">
           <td colspan="9" style="padding:12px 14px;border-left:2px solid var(--accent);">
-            <form action="{path}/move" method="post" class="inline-edit-form">
+            <form action="{path}/move" method="post" class="inline-edit-form" data-ux-editor>
               <input type="hidden" name="source_ref" value="{row['ref']}">
               <input type="hidden" name="name" value="{r_name}">
               <input type="hidden" name="category" value="{r_cat}">
@@ -193,7 +193,7 @@ def render_tech_warehouse_page(
 
     if not stock_rows:
         colspan = 9 if can_edit or can_delete else 8
-        stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет подходящих позиций.</td></tr>'
+        stock_rows = f'<tr><td colspan="{colspan}" class="empty">Нет подходящих позиций. Измените поиск или сбросьте фильтры.</td></tr>'
 
     # Таблица истории движений
     move_rows = ""
@@ -226,7 +226,7 @@ def render_tech_warehouse_page(
     import_box = f"""
     <div id="import-box" class="panel" hidden>
       <div class="panel-title">Импорт из Excel (.xlsx)</div>
-      <form action="{path}/import" method="post" enctype="multipart/form-data" class="inline-form">
+      <form action="{path}/import" method="post" enctype="multipart/form-data" class="inline-form" data-ux-editor>
         <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
         <label class="check-label">
           <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked){{this.checked=false;workUI.ask(&quot;Архивировать все текущие позиции при импорте?&quot;,&quot;Архивировать&quot;,true).then(ok=>this.checked=ok)}}">
@@ -242,7 +242,7 @@ def render_tech_warehouse_page(
     <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
       <div class="modal">
         <h3>Новая операция ({store.title})</h3>
-        <form action="{path}/move" method="post">
+        <form action="{path}/move" method="post" data-ux-editor>
           <div class="modal-field">
             <label>Наименование *</label>
             <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
@@ -343,7 +343,7 @@ def render_tech_warehouse_page(
           <tbody>{move_rows}</tbody>
         </table>"""
 
-    reset_btn = link("Сброс",q="",category="all",sort="name",level="all") if q or category!="all" or sort!="name" or state!="all" else ""
+    reset_btn = link("Сбросить", "btn btn-ghost ux-stock-reset",q="",category="all",sort="name",level="all") if q or category!="all" or sort!="name" or state!="all" else ""
     if tab == "stock":
         metrics = (("all", "Позиций"), ("available", "В норме"),
                    ("depleted", "Мало"), ("empty", "Нет в наличии"))
@@ -455,7 +455,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css?v=24">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=37" defer></script>
+<script src="/static/js/stock.js?v=43" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
 {inventory_ui}
@@ -496,7 +496,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
     {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
   <div class="table-wrap">{table_html}</div>
   <footer class="stock-footer">
-    <span>{shown}</span>
+    <span role="status">{shown}</span>
     <label>На странице <select class="select" form="stockSearch" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
     <nav aria-label="Страницы">{nav}</nav>
   </footer>
@@ -514,6 +514,7 @@ async function saveStockNote(event,form) {{
   data.set('previous',output.textContent);
   const msg=form.querySelector('[role=alert]');
   msg.textContent='';
+  const release=workUI.start(form,form.querySelector('button.btn-primary'));if(!release)return;
   form.inert=true;
   try {{
     const response=await fetch('{path}/note',{{method:'POST',body:data}});
@@ -521,10 +522,10 @@ async function saveStockNote(event,form) {{
     if(!response.ok)throw Error(result.detail||'Не удалось сохранить комментарий');
     field.defaultValue=field.value=output.textContent=result.note;
     editor.querySelector('summary').textContent=result.note?'Изменить комментарий':'+ Комментарий';
-    editor.open=false;
+    workUI.clean(form);editor.open=false;toast('Комментарий сохранён','success');
     editor.closest('tr').classList.add('changed');
   }} catch(e) {{ msg.textContent=e.message; }}
-  finally {{ form.inert=false; }}
+  finally {{ form.inert=false;release(); }}
 }}
 function toggleBox(id) {{
   document.querySelector(".stock-more")?.removeAttribute("open");
@@ -542,12 +543,14 @@ function toggleRowMenu(btn, idx) {{
 function openAddModal() {{
   const m = document.getElementById('addModal');
   if (m) {{
-    m.classList.add('show');
+    workUI.track(m.querySelector('form'));m.classList.add('show');
     setTimeout(() => document.getElementById('modalName')?.focus(), 60);
   }}
 }}
-function closeAddModal() {{
-  document.getElementById('addModal')?.classList.remove('show');
+async function closeAddModal() {{
+  const m=document.getElementById('addModal');if(!m?.classList.contains('show'))return;
+  const f=m.querySelector('form');if(!await workUI.discard(f))return;
+  f.reset();m.classList.remove('show');
 }}
 document.addEventListener('keydown', e => {{
   if (e.key === 'Escape') closeAddModal();

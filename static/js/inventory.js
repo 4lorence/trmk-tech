@@ -9,7 +9,7 @@
   let draft={}, busy=false, page=1, mode='all', sorted=[], filtered=[], checked, pending, diff;
   let nextKey=null;
   // Only view preferences, never draft quantities or unsaved form values.
-  const viewKey='count-view:'+path;
+  const viewKey='trmk.view.'+document.getElementById('drawer')?.dataset.account+'.count:'+path;
   function rememberView(){
     if(!box.open||busy||draft.readonly||!draft.id)return;
     const view={id:draft.id,version:draft.version,mode,page,query:query.value,
@@ -98,8 +98,8 @@
       });
       const result=await res.json();
       if(!res.ok) throw Error(result.detail||'Не удалось сохранить изменения');
-      if(op==='remove'||op==='cancel')return location.reload();
-      if(op==='finish')return location.assign(path+'?tab=moves');
+      if(op==='remove'||op==='cancel'){busy=false;workUI.clean(form);return location.reload();}
+      if(op==='finish'){busy=false;workUI.clean(form);return location.assign(path+'?tab=moves');}
       if(op==='preview'){
         saved.textContent=before;
         el('Content').inert=false;
@@ -121,7 +121,7 @@
       }
       indexDraft();
       saved.textContent=draft.saved_at?'Сохранено '+draft.saved_at:'Черновик сохранён';
-      form.hidden=true;
+      workUI.clean(form);form.hidden=true;
       el('Content').hidden=false;
       el('Content').inert=false;
       draw(advance||focus);
@@ -160,7 +160,7 @@
     if(section.value!=='all')field('category').value=section.value;
     form.dataset.key=k;
     if(k) for(const [f,v] of Object.entries(draft.items[k])) field(f).value=v;
-    form.hidden=false;
+    form.hidden=false;workUI.track(form);
     el('Hint').textContent=k?'Enter — сохранить и перейти дальше. '+row(k).name:'Введите новую позицию';
     if(k&&pending.has(k)){
       const old=draft.base[k];
@@ -269,7 +269,7 @@
   el('Prev').onclick=()=>{page--;rows.scrollTop=0;draw();};
   el('Next').onclick=()=>{page++;rows.scrollTop=0;draw();};
   el('Add').onclick=()=>edit();
-  el('Discard').onclick=()=>{form.hidden=true;el('Error').textContent='';draw();};
+  el('Discard').onclick=async()=>{if(busy||!await workUI.discard(form))return;form.hidden=true;el('Error').textContent='';draw();};
   el('Show').onclick=()=>send('preview');
   el('Back').onclick=back;
   el('Expand').onclick=()=>{
@@ -280,11 +280,11 @@
   el('Close').onclick=async()=>{
     if(busy)return;
     if(!form.hidden&&!await workUI.ask('Закрыть без сохранения открытой строки? Остальной черновик сохранится.','Закрыть без сохранения',true))return;
-    rememberView();box.close();
+    workUI.clean(form);rememberView();box.close();
   };
   box.oncancel=e=>{e.preventDefault();el('Close').click();};
   window.addEventListener('beforeunload',e=>{
-    if(box.open&&!form.hidden){e.preventDefault();e.returnValue='';}
+    if(busy||box.open&&!form.hidden){e.preventDefault();e.returnValue='';}
   });
   el('Finish').onclick=async()=>{
     const left=sorted.length-checked.size;

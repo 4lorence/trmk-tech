@@ -65,7 +65,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/documents.css?v=19">
-<script src="/static/js/documents.js?v=37" defer></script>
+<script src="/static/js/documents.js?v=43" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
 <div class="toasts" id="toasts"></div>
@@ -91,6 +91,7 @@ __DRAWER_CSS__
       <option value="">Все форматы</option><option value="image">Изображения</option>
       <option value="pdf">PDF</option><option value="word">Word</option><option value="excel">Excel</option>
     </select>
+    <button class="btn btn-ghost" id="docReset" hidden>Сбросить</button>
     <button class="btn btn-ghost" id="docView" hidden>Список</button>
     <button class="btn btn-ghost" id="docFocus" aria-pressed="false" aria-label="Развернуть" title="Развернуть">
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>

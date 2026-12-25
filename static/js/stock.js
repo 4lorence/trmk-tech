@@ -32,6 +32,10 @@
   }
   small.addEventListener('change',adaptStock);
   adaptStock();
+  for(const field of document.querySelectorAll('#stock-q,select[name=category],select[name=level],select[name=sort]')){
+    const def=field.name==='sort'?'name':['category','level'].includes(field.name)?'all':'';
+    field.toggleAttribute('data-filter-active',!!field.value&&field.value!==def);
+  }
   const summaryKey = key + '_collapsed';
   const focusKey = key + '_focus';
   try { summary.open = localStorage.getItem(summaryKey) !== 'true'; } catch {}
@@ -136,29 +140,29 @@
   const fmt = n=>Number(n).toLocaleString('ru-RU',{maximumFractionDigits:2});
   const order=byId('makeOrder'), title=byId('cardName'), error=byId('cardError');
   let current, previous, saving=false, revision=0;
-  function close() {if(!saving) box.close();}
+  async function close() {if(saving||!await workUI.discard(form))return false; box.close();return true;}
   byId('closeCard').onclick=close;
-  box.oncancel=e=>{if(saving)e.preventDefault();};
+  box.oncancel=e=>{e.preventDefault();close();};
   box.onclick=e=>{if(e.target===box && e.clientX<box.getBoundingClientRect().left)close();};
   byId('copyName').onclick=()=>copyText(name(current));
-  function movement(op) {
+  async function movement(op) {
     const menu=byId('row-menu-'+current.dataset.index);
     if(!menu || saving)return;
-    close();
+    if(!await close())return;
     if(menu.style.display!=='table-row') current.querySelector('.row-arrow-btn').click();
     menu.querySelector('[name=operation]').value=op;
     menu.scrollIntoView({block:'center'});
     menu.querySelector('[name=qty]').focus();
   }
-  byId('cardNote').onclick=()=>{
+  byId('cardNote').onclick=async()=>{
     const editor=current.querySelector('.note-editor');
-    close();
+    if(!await close())return;
     editor.open=true;
     editor.querySelector('textarea').focus();
   };
-  byId('cardUpload').onclick=()=>{
+  byId('cardUpload').onclick=async()=>{
     const input=current.querySelector('input[type=file]');
-    close();
+    if(!await close())return;
     input.click();
   };
   byId('cardIn').onclick=()=>movement('in');
@@ -233,7 +237,7 @@
       previous=[data.minimum,data.location];
       minimum.value=data.minimum;place.value=data.location;
       renderHistory(data);purchase(data);
-      body.hidden=false;
+      body.hidden=false;workUI.track(form);
       message.textContent='';
     } catch(e) {if(token===revision)message.textContent=e.message;}
   }
@@ -260,6 +264,7 @@
     try {
       const result=await request(current,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       if (result.name !== previousName) {
+        workUI.clean(form);
         const params=new URLSearchParams(new FormData(byId('stockSearch')));
         if (params.get('q')) params.set('q',result.name);
         params.set('focus_ref',current.dataset.ref);
@@ -281,7 +286,7 @@
       const sort=tools.querySelector('[name=sort]').value.replace(/^-/,'');
       const refreshNeeded=tools.querySelector('[name=level]').value!=='all' ||
         ['minimum','location'].includes(sort) || !!byId('stock-q').value;
-      message.textContent='Изменения сохранены';
+      workUI.track(form);message.textContent='Изменения сохранены';
       if(refreshNeeded) {
         const refresh=document.createElement('a');
         refresh.href=location.href;

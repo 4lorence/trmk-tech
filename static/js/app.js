@@ -17,9 +17,12 @@ function toast(msg, type='info', undo=null) {
     document.body.append(c);
   }
   const t=document.createElement('div'), label=document.createElement('span');
+  type=['info','success','warning','error'].includes(type)?type:'info';
   t.className='toast '+type;
   t.setAttribute('role',type==='error'?'alert':'status');
-  label.textContent=msg;
+  label.textContent=typeof msg==='string'&&msg.trim()?msg:'Не удалось выполнить действие. Проверьте соединение и повторите попытку.';
+  const names={info:'Информация',success:'Успешно',warning:'Внимание',error:'Ошибка'};
+  t.setAttribute('aria-label',names[type]);
   t.append(label);
   const temporary=typeof undo==='function';
   const button=(name,cls,click)=>{
@@ -40,7 +43,7 @@ function toast(msg, type='info', undo=null) {
     let timer;
     function schedule(){
       clearTimeout(timer);
-      timer=setTimeout(()=>{if(!t.matches(':hover,:focus-within'))t.remove();},temporary||type==='error'?8000:3800);
+      timer=setTimeout(()=>{if(!t.matches(':hover,:focus-within'))t.remove();},temporary||type==='error'||type==='warning'?8000:3800);
     }
     t.onmouseleave=t.onfocusout=schedule;
     schedule();
@@ -116,6 +119,7 @@ async function performSearch(val, version) {
     return;
   }
 
+  resultsDiv.innerHTML='<div class="search-hint" role="status">Ищем…</div>';
   try {
     const r = await fetch(`/api/global_search?q=${encodeURIComponent(val)}`);
     if (!r.ok) throw new Error();
@@ -123,7 +127,7 @@ async function performSearch(val, version) {
     if (version !== searchVersion) return;
 
     if (data.length === 0) {
-      resultsDiv.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Ничего не найдено</div>`;
+      resultsDiv.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Ничего не найдено. Попробуйте изменить запрос.</div>`;
       return;
     }
 

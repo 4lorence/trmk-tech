@@ -109,6 +109,13 @@ __DRAWER_CSS__
     </div>
     
     <div id="tab-tasks" class="tab-content active">
+      <div class="ux-tools">
+        <input id="taskSearch" type="search" class="search" placeholder="Поиск задач…" aria-label="Поиск задач">
+        <select id="taskFilter" class="select" aria-label="Статус задачи"><option value="">Все задачи</option><option value="todo">К выполнению</option><option value="progress">В работе</option><option value="done">Выполнено</option></select>
+        <button id="taskReset" class="btn btn-ghost" hidden>Сбросить</button>
+        <span id="taskCount" role="status"></span>
+      </div>
+      <div id="taskEmpty" class="empty-state" hidden></div>
       <div id="taskList" class="task-list">
         <div class="skeleton-card">
           <div class="skeleton skeleton-title" style="width: 40%"></div>
@@ -150,7 +157,7 @@ __DRAWER_CSS__
     </div>
     <div class="modal-btns">
       <button class="btn btn-ghost" onclick="closeTaskModal()">Отмена</button>
-      <button class="btn btn-primary" onclick="submitTask()">Создать</button>
+      <button class="btn btn-primary" id="taskSubmit" onclick="submitTask()">Создать</button>
     </div>
   </div>
 </div>
@@ -181,20 +188,59 @@ function switchTab(tab) {
   return tab==='tasks'?loadTasks():loadStats();
 }
 
+let taskLoad=0;
+const taskFields=['taskSearch','taskFilter'];
+const taskNotes=new Map();
+const taskWrites=new Set();
+function filterTasks(){
+  const q=document.getElementById('taskSearch').value.trim().toLocaleLowerCase('ru').replaceAll('ё','е'),
+    status=document.getElementById('taskFilter').value;
+  const cards=[...document.querySelectorAll('#taskList .task-card')];
+  let count=0;
+  for(const card of cards){
+    card.hidden=!!(status&&card.dataset.status!==status)||!card.dataset.search.toLocaleLowerCase('ru').replaceAll('ё','е').includes(q);
+    if(!card.hidden)count++;
+  }
+  const empty=document.getElementById('taskEmpty');
+  empty.hidden=!!count||!cards.length;
+  empty.textContent='Не найдено. Измените поиск или сбросьте фильтры.';
+  const counter=document.getElementById('taskCount');
+  counter.textContent=cards.length?'Найдено '+count+' из '+cards.length:'';
+  workUI.filters(taskFields,document.getElementById('taskReset'),!!(q||status),counter);
+}
+function retryTasks(container,message,fn){
+  const box=document.createElement('div');box.className='empty-state';
+  box.textContent=message+' ';
+  const button=document.createElement('button');button.className='btn';button.textContent='Повторить';button.onclick=fn;
+  box.append(button);container.replaceChildren(box);
+}
 async function loadTasks() {
   const container = document.getElementById('taskList');
+  const token=++taskLoad;
   try {
     const r = await fetch(`/api/tasks`);
+    if(!r.ok)throw Error();
     const tasks = await r.json();
+    if(token!==taskLoad)return;
+    const drafts=new Map([...container.querySelectorAll('textarea[data-task-note]')].filter(n=>n.value!==n.dataset.saved||taskNotes.has(n.dataset.taskNote)||document.activeElement===n).map(n=>[n.dataset.taskNote,n]));
     
     if (tasks.length === 0) {
-      container.innerHTML = `<div class="empty-state">Задач пока нет</div>`;
+      container.innerHTML = `<div class="empty-state">Задач пока нет. Нажмите «+», чтобы создать задачу.</div>`;
+      filterTasks();
       return;
     }
     
     container.innerHTML = tasks.map(t => renderTask(t)).join('');
+    for(const n of container.querySelectorAll('textarea[data-task-note]')){
+      const old=drafts.get(n.dataset.taskNote);
+      if(old)n.replaceWith(old);else n.dataset.saved=n.value;
+    }
+    filterTasks();
   } catch(e) {
-    container.innerHTML = `<div class="empty-state">Ошибка загрузки</div>`;
+    if(token===taskLoad){
+      if(container.querySelector(".task-card"))toast("Не удалось обновить задачи. Список сохранён.","error");
+      else retryTasks(container,"Не удалось загрузить задачи.",loadTasks);
+    }
   }
 }
 
@@ -232,7 +278,7 @@ function renderTask(t) {
     noteHtml = `
       <div class="note-box">
         <label>Мое примечание (видит руководитель)</label>
-        <textarea onblur="saveNote(${t.id}, this.value)" placeholder="Добавить комментарий...">${esc(t.user_note)}</textarea>
+        <textarea data-task-note="${t.id}" onblur="saveNote(${t.id}, this)" placeholder="Добавить комментарий...">${esc(t.user_note)}</textarea>
       </div>
     `;
   } else {
@@ -260,7 +306,7 @@ function renderTask(t) {
   }
 
   return `
-    <div class="task-card ${isDone ? 'done' : ''} ${assignedToMeClass} ${overdueClass}">
+    <div data-task-id="${t.id}" data-status="${esc(t.status)}" data-search="${esc([t.title,t.description,t.created_by,t.assigned_to].join(" "))}" class="task-card ${isDone ? 'done' : ''} ${assignedToMeClass} ${overdueClass}">
       <div class="task-header">
         <div style="flex:1">
           <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
@@ -291,6 +337,7 @@ async function loadStats() {
 
   try {
     const r = await fetch('/api/tasks/stats');
+    if(!r.ok)throw Error();
     const stats = await r.json();
     
     if (stats.length === 0) {
@@ -324,34 +371,47 @@ async function loadStats() {
     html += `</tbody></table></div>`;
     container.innerHTML = html;
   } catch(e) {
-    container.innerHTML = `<div class="empty-state">Ошибка загрузки</div>`;
+    retryTasks(container,"Не удалось загрузить статистику.",loadStats);
   }
 }
 
 async function setStatus(id, status) {
+  if(taskWrites.has(id))return;
+  taskWrites.add(id);
+  const card=document.querySelector('[data-task-id="'+id+'"]');
+  const buttons=[...card.querySelectorAll('button.status-badge')];
+  buttons.forEach(b=>b.disabled=true);
   try {
     const r = await fetch(`/api/tasks/${id}`, {
       method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({status})
     });
     if (!r.ok) throw new Error();
-    loadTasks();
-  } catch(e) { toast('Ошибка', 'error'); }
+    await loadTasks();
+  } catch(e) { toast('Не удалось изменить статус. Повторите попытку.', 'error'); }
+  finally{taskWrites.delete(id);buttons.forEach(b=>b.disabled=false);}
 }
 
-async function saveNote(id, note) {
-  const existing = document.querySelector(`textarea[onblur*="${id}"]`);
-  if (existing && existing.dataset.saved === note) return;
-  
+async function saveNote(id, field) {
+  const key=String(id);
+  if(!field||field.dataset.saved===field.value||taskNotes.has(key))return;
+  taskNotes.set(key,true);field.setAttribute('aria-busy','true');
   try {
-    const r = await fetch(`/api/tasks/${id}`, {
-      method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({user_note: note})
-    });
-    if (!r.ok) throw new Error();
-    if (existing) existing.dataset.saved = note;
-    toast('Примечание сохранено', 'success');
-  } catch(e) { toast('Ошибка сохранения', 'error'); }
+    // If the user types again during the request, save the latest text next.
+    while(field.dataset.saved!==field.value){
+      const note=field.value;
+      const r=await fetch('/api/tasks/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_note:note})});
+      if(!r.ok)throw Error();
+      field.dataset.saved=note;
+    }
+    toast('Примечание сохранено','success');
+  }catch{toast('Примечание не сохранено. Выделите поле и выйдите из него для повторной попытки.','error');}
+  finally{taskNotes.delete(key);field.removeAttribute('aria-busy');}
 }
-
+window.addEventListener('beforeunload',event=>{
+  if(taskNotes.size||[...document.querySelectorAll('textarea[data-task-note]')].some(f=>f.value!==f.dataset.saved)){
+    event.preventDefault();event.returnValue='';
+  }
+});
 async function deleteTask(id) {
   if (!await workUI.ask('Удалить задачу?','Удалить',true)) return;
   try {
@@ -365,11 +425,13 @@ function openTaskModal() {
   document.getElementById('taskTitle').value = '';
   document.getElementById('taskDesc').value = '';
   document.getElementById('taskDue').value = '';
-  document.getElementById('taskModal').classList.add('show');
+  const modal=document.getElementById('taskModal');workUI.track(modal);modal.classList.add('show');
   setTimeout(() => document.getElementById('taskTitle').focus(), 60);
 }
-function closeTaskModal() {
-  document.getElementById('taskModal').classList.remove('show');
+async function closeTaskModal(saved=false) {
+  const modal=document.getElementById('taskModal');
+  if(!saved&&!await workUI.discard(modal))return;
+  workUI.clean(modal);modal.classList.remove('show');
 }
 
 async function submitTask() {
@@ -386,15 +448,17 @@ async function submitTask() {
     payload.due_date = document.getElementById('taskDue').value;
   }
   
+  const release=workUI.start(document.getElementById('taskModal'),document.getElementById('taskSubmit'),'Создание…');if(!release)return;
   try {
     const r = await fetch('/api/tasks', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
     });
     if (!r.ok) throw new Error();
     toast('Задача создана', 'success');
-    closeTaskModal();
-    switchTab('tasks');
-  } catch(e) { toast('Ошибка', 'error'); }
+    closeTaskModal(true);
+    await switchTab('tasks');
+  } catch(e) { toast('Не удалось создать задачу. Проверьте соединение и повторите.', 'error'); }
+  finally{release();}
 }
 
 document.addEventListener('keydown', e => {
@@ -403,7 +467,14 @@ document.addEventListener('keydown', e => {
 
 document.addEventListener('DOMContentLoaded', async () => {
   const saved=workUI.read();
-  workUI.remember(()=>({stats:document.getElementById('tab-stats').classList.contains('active')}));
+  workUI.apply(taskFields,saved);
+  document.getElementById('taskSearch').oninput=document.getElementById('taskFilter').onchange=filterTasks;
+  document.getElementById('taskReset').onclick=()=>{
+    const previous=workUI.values(taskFields);
+    document.getElementById('taskSearch').value=document.getElementById('taskFilter').value='';
+    filterTasks();toast('Фильтры сброшены','info',()=>{workUI.apply(taskFields,previous);filterTasks();});
+  };
+  workUI.remember(()=>({stats:document.getElementById('tab-stats').classList.contains('active'),...workUI.values(taskFields)}),null,d=>({stats:d.stats,taskFilter:d.taskFilter}));
   await switchTab(CAN_ASSIGN&&saved.stats?'stats':'tasks');
   workUI.restore(saved.pos);
 });

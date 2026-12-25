@@ -62,7 +62,7 @@ PANEL = """
 <button class="btn btn-primary" id="countFinish">Завершить инвентаризацию</button>
 </footer>
 </div></dialog>
-<script src="/static/js/inventory.js?v=37" defer></script>
+<script src="/static/js/inventory.js?v=43" defer></script>
 """
 
 

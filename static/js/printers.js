@@ -170,7 +170,7 @@
       $('historyPage').textContent=data.total? (historyOffset+1)+'–'+Math.min(historyOffset+historyLimit,data.total)+' из '+data.total:'0';
       $('historyPrev').disabled=historyOffset===0;
       $('historyNext').disabled=historyOffset+historyLimit>=data.total;
-      $('historyError').textContent=data.total?'':'Нет записей за период';
+      $('historyError').textContent=data.total?'':($('historySearch').value||$('historyStatus').value?'Нет совпадений. Измените поиск или сбросьте фильтры.':'Нет записей за период');
   }
   async function loadHistory(background=false){
     if(!$('historyDialog').open||document.hidden||(background&&historyController))return;
@@ -178,6 +178,7 @@
     const controller=historyController=new AbortController();
     const token=++historyRequest;
     const stats=!$('historyStatsPane').hidden;
+    workUI.filters(['historySearch','historyStatus'],$('historyReset'),!!($('historySearch').value||$('historyStatus').value||$('historySort').value!=='newest'),$('historyPage'));
     const days=Number($('historyDays').value);
     const params=new URLSearchParams({days,printer_id:historyPrinter});
     if(!background){
@@ -222,8 +223,16 @@
     if(document.hidden)cancelHistory();
     else loadHistory(true);
   });
+  const historyFields=['historySearch','historyStatus','historySort','historyDays'];
+  let savedHistory=workUI.read().history||{},historyOpened=false;
+  const snapshotHistory=()=>historyOpened?{printer:historyPrinter,...workUI.values(historyFields),stats:!$('historyStatsPane').hidden}:savedHistory;
+  workUI.remember(()=>({history:snapshotHistory()}),null,d=>({history:{historyDays:d.history.historyDays,historySort:d.history.historySort,stats:d.history.stats}}));
   function openHistory(id=0,name=''){
-    historyPrinter=id;historyOffset=0;$('historySearch').value='';$('historyStatus').value='';$('historySort').value='newest';
+    const saved=snapshotHistory();
+    historyPrinter=id;historyOpened=true;historyOffset=0;$('historySearch').value='';$('historyStatus').value='';$('historySort').value='newest';
+    workUI.apply(['historyDays','historySort'],saved);
+    if(saved.printer===id)workUI.apply(historyFields,saved);
+    if(typeof saved.stats==='boolean')historyTab(saved.stats);
     $('historyDialog').querySelector('h2').textContent='История печати'+(name?' · '+name:'');
     $('historyDialog').showModal();loadHistory();
   }
@@ -231,7 +240,14 @@
   $('historyClose').onclick=()=>$('historyDialog').close();
   $('historyDays').onchange=()=>{historyOffset=0;loadHistory();};
   $('historyRefresh').onclick=()=>loadHistory();
-  for(const id of ['historySearch','historyStatus','historySort'])$(id).onchange=()=>{historyOffset=0;loadHistory();};
+  for(const id of ['historyStatus','historySort'])$(id).onchange=()=>{historyOffset=0;loadHistory();};
+  let historyTimer;
+  $('historySearch').oninput=()=>{clearTimeout(historyTimer);historyTimer=setTimeout(()=>{historyOffset=0;loadHistory();},300);};
+  $('historyReset').onclick=()=>{
+    const old=workUI.values(historyFields);
+    clearTimeout(historyTimer);$('historySearch').value='';$('historyStatus').value='';$('historySort').value='newest';
+    historyOffset=0;loadHistory();toast('Фильтры сброшены','info',()=>{workUI.apply(historyFields,old);historyOffset=0;loadHistory();});
+  };
   $('historyPrev').onclick=()=>{historyOffset=Math.max(0,historyOffset-historyLimit);loadHistory();};
   $('historyNext').onclick=()=>{historyOffset+=historyLimit;loadHistory();};
   let cards=new Map(), readings=new Map(), polling=false, loading=false, initialOrder=true, feedOK=false;
@@ -436,7 +452,7 @@
     form.elements.camera_preview.checked = p ? !!p.camera_preview : true;
     form.elements.enabled.checked = p ? !!p.enabled : true;
     $('accessHint').textContent = p && p.has_access_code ? 'Код сохранён. Оставьте поле пустым, чтобы не менять его.' : 'Код можно указать позже.';
-    editor.showModal();
+    workUI.track(form);editor.showModal();
   }
   function node(tag, value, cls) {
     const el = document.createElement(tag);
@@ -656,18 +672,18 @@
   };
   $('addPrinter').hidden = !manage;
   $('addPrinter').onclick = () => open(null);
-  $('cancelPrinter').onclick = () => editor.close();
+  $('cancelPrinter').onclick = workUI.protectDialog(editor,form);
   form.onsubmit = async e => {
     e.preventDefault();
     if (!manage) return;
     const submit = form.querySelector('[type=submit]');
-    submit.disabled=true;
+    const release=workUI.start(form,submit);if(!release)return;
     const data = Object.fromEntries(new FormData(form));
     data.enabled=form.elements.enabled.checked;
     data.camera_preview=form.elements.camera_preview.checked;
     try {
       await api(current?'/'+current.id:'',{method:current?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)});
-      editor.close();
+      workUI.clean(form);editor.close();
       for (const row of document.querySelectorAll('.farm-found')) {
         if (row.dataset.host === data.host.trim() || (row.dataset.serial && row.dataset.serial.toUpperCase() === data.serial.trim().toUpperCase())) row.remove();
       }
@@ -679,7 +695,7 @@
       }
       await load();
     } catch(e) { $('editorError').textContent=e.message; }
-    finally { submit.disabled=false; }
+    finally { release(); }
   };
   function number(v) { return typeof v === 'number' && Number.isFinite(v) ? v : null; }
   function drawAms(el, data) {

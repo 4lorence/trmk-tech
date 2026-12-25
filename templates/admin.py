@@ -279,7 +279,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css?v=38"><script defer src="/static/js/admin.js?v=38"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css?v=38"><script defer src="/static/js/admin.js?v=43"></script></head>
 <body class="admin3" data-more="__MORE__" data-report-zone="__REPORT_ZONE__" data-admin-id="__ADMIN_ID__">
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
@@ -297,7 +297,7 @@ __DRAWER_CSS__
   <div id="adminPage" hidden></div>
   <div id="tab-users" class="tab-content __CONTENT_USERS__">
     <div class="panel">
-      <input id="findUser" class="input" type="search" placeholder="Найти пользователя" aria-label="Найти пользователя">
+      <div class="ux-tools"><input id="findUser" class="input search" type="search" placeholder="Найти пользователя" aria-label="Найти пользователя"><button id="userReset" class="btn" hidden>Сбросить</button><small id="userFound" role="status"></small></div>
       <h2>Учетные записи (__USERS_COUNT__)</h2>
       <details class="add-user-box">
         <summary class="add-user-summary">Добавить пользователя</summary>
