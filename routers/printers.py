@@ -78,6 +78,25 @@ def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
     return result
 
 
+@router.get("/usage")
+def printer_usage(request: Request, days: int = 7, printer_id: int = 0,
+                  db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "menu.printers")
+    import time
+    if not 1 <= days <= 365 or printer_id < 0:
+        raise HTTPException(422, "Некорректный период")
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_printer_usage'").fetchone():
+        return {"items": []}
+    cutoff = int((time.time()-days*86400)//3600)*3600
+    return {"items": [dict(row) for row in db.execute("""
+        SELECT u.printer_id, COALESCE(p.name,'Принтер #' || u.printer_id) AS printer_name,
+               u.state, SUM(u.seconds) AS seconds
+        FROM farm_printer_usage u LEFT JOIN farm_printers p ON p.id=u.printer_id
+        WHERE u.hour>=? AND (?=0 OR u.printer_id=?)
+        GROUP BY u.printer_id,p.name,u.state ORDER BY p.name,u.state
+    """,(cutoff,printer_id,printer_id))]}
+
+
 @router.get("/history")
 def print_history(request: Request, days: int = 7, limit: int = 100, offset: int = 0, printer_id: int = 0,
                   db: sqlite3.Connection = Depends(get_db)):
