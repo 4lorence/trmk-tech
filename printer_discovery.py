@@ -30,7 +30,7 @@ def parse_packet(data, host):
     if not re.fullmatch(r"[A-Z0-9-]{1,64}", serial):
         serial = ""
     return {"host": host, "serial": serial,
-            "name": headers.get("devname", "")[:100] or "Bambu Lab " + host,
+            "name": (headers.get("devname.bambu.com") or headers.get("devname", ""))[:100] or "Bambu Lab " + host,
             "model": headers.get("devmodel.bambu.com", "")[:60] or "Bambu Lab"}
 
 

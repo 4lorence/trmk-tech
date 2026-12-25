@@ -2,6 +2,7 @@
 import asyncio
 import json
 import logging
+import math
 import sqlite3
 import ssl
 import threading
@@ -23,6 +24,20 @@ def snapshot(printer_id):
 def _state(printer_id, **fields):
     with _lock:
         _states.setdefault(printer_id, {}).update(fields)
+
+
+def clean_report(fields, allowed):
+    clean = {}
+    for key in allowed:
+        value = fields.get(key)
+        if key in ("gcode_state", "subtask_name"):
+            if isinstance(value, str):
+                clean[key] = value[:200]
+        elif type(value) is int and abs(value) <= 2**53:
+            clean[key] = value
+        elif type(value) is float and math.isfinite(value) and abs(value) <= 2**53:
+            clean[key] = value
+    return clean
 
 
 class Connection:
@@ -53,7 +68,11 @@ class Connection:
         if reason_code.is_failure:
             _state(self.id, status="connection_error")
             return
-        _state(self.id, status="connected", connected_at=time.time())
+        with _lock:
+            last_seen = _states.get(self.id, {}).get("last_seen")
+            _states[self.id] = {"status": "waiting", "connected_at": time.time()}
+            if last_seen is not None:
+                _states[self.id]["last_seen"] = last_seen
         client.subscribe(self.topic)
         # Запрос полного отчёта, без изменения параметров печати.
         self.request_report()
@@ -95,8 +114,9 @@ class Connection:
                    "nozzle_temper", "bed_temper", "chamber_temper",
                    "nozzle_target_temper", "bed_target_temper",
                    "subtask_name", "print_error", "layer_num", "total_layer_num")
-        clean = {k: fields[k] for k in allowed if k in fields and isinstance(fields[k], (str, int, float, bool))}
-        _state(self.id, status="connected", last_seen=time.time(), **clean)
+        clean = clean_report(fields, allowed)
+        if clean:
+            _state(self.id, status="connected", last_seen=time.time(), **clean)
 
     def close(self):
         try:
@@ -115,6 +135,7 @@ async def monitor():
     connections = {}
     retry_at = {}
     failures = {}
+    signatures = {}
     try:
         while True:
             try:
@@ -135,6 +156,11 @@ async def monitor():
                         else:
                             retry_at[key] = time.monotonic() + 15
                 for key, row in wanted.items():
+                    signature = (row["host"], row["serial"], row["access_cipher"])
+                    if signatures.get(key) != signature:
+                        retry_at.pop(key, None)
+                        failures.pop(key, None)
+                        signatures[key] = signature
                     if key not in connections and time.monotonic() >= retry_at.get(key, 0):
                         try:
                             connections[key] = await asyncio.to_thread(Connection, row)
@@ -144,6 +170,9 @@ async def monitor():
                             failures[key] = failures.get(key, 0) + 1
                             retry_at[key] = time.monotonic() + min(300, 10 * 2 ** min(failures[key], 5))
                             _state(key, status="configuration_error")
+                for key in list(signatures):
+                    if key not in wanted:
+                        signatures.pop(key, None)
                 for key in list(retry_at):
                     if key not in wanted:
                         retry_at.pop(key, None)

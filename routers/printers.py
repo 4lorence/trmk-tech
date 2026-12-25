@@ -69,7 +69,7 @@ def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
             status = "disabled"
         elif not row["configured"]:
             status = "not_configured"
-        elif status == "connected" and (not state.get("last_seen") or time.time() - state["last_seen"] > 90):
+        elif status == "connected" and (not state.get("last_seen") or state["last_seen"] < state.get("connected_at", 0) or time.time() - state["last_seen"] > 90):
             status = "waiting"
         if status != "connected":
             state = {k: v for k, v in state.items() if k == "last_seen"}
