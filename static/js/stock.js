@@ -65,6 +65,74 @@
   for (const [selector, name] of [['.page-prev','Назад'],['.page-next','Далее']]) {
     document.querySelector(selector)?.setAttribute('aria-label', name);
   }
+  const upload = document.querySelector('#import-box form');
+  const replace = upload?.elements.clear_existing;
+  function showImportMode() {
+    const replacing = !!replace?.checked;
+    upload.querySelector('button').textContent = replacing ? 'Заменить остатки' : 'Добавить приход';
+    byId('importHint').textContent = replacing
+      ? 'Позиции, которых нет в файле, уйдут в архив. Комментарии, фото и места хранения сохранятся.'
+      : 'Количество из файла прибавится к текущим остаткам.';
+    upload.querySelector('[role=alert]').textContent = '';
+  }
+  if (upload) {
+    upload.addEventListener('change', showImportMode);
+    window.addEventListener('pageshow', showImportMode);
+    showImportMode();
+  }
+  async function submitStockChange(event) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const importing = form === upload;
+    const replacing = importing && !!replace?.checked;
+    const error = form.querySelector('[role=alert]');
+    if (error) error.textContent = '';
+    if (workUI.locked(form)) return;
+    if (document.querySelector('form[aria-busy="true"]')) {
+      toast('Дождитесь завершения текущего сохранения.', 'warning');
+      return;
+    }
+    const button = form.querySelector('button');
+    const question = importing
+      ? '«' + document.querySelector('.stock-page h1').textContent + '». ' +
+        (replacing ? 'Заменить остатки по файлу? Позиции, которых нет в файле, уйдут в архив.'
+                   : 'Добавить количества к остаткам? Повторная загрузка той же выгрузки увеличит остатки ещё раз.')
+      : 'Удалить ' + form.dataset.remove + '?';
+    if (!await workUI.ask(question, importing ? button.textContent : 'Удалить', !importing || replacing)) return;
+    const data = new FormData(form);
+    const release = workUI.start(form, button, importing ? 'Загрузка…' : '…');
+    if (!release) return;
+    let destination;
+    try {
+      const response = await fetch(form.action, {method:'POST', body:data, headers:{Accept:'application/json'}});
+      const result = await response.json();
+      if (!response.ok || !result.redirect) {
+        const message = typeof result.detail === 'string' ? result.detail : 'Проверьте данные и повторите попытку.';
+        if (error) error.textContent = message;
+        else toast(message, 'error');
+        return;
+      }
+      destination = result.redirect;
+    } catch {
+      const message = 'Не удалось подтвердить операцию. Перед повтором обновите страницу и проверьте историю движений.';
+      if (error) error.textContent = message;
+      else toast(message, 'error');
+    } finally { release(); }
+    if (destination) {
+      workUI.clean(form);
+      if (importing) {
+        form.reset();
+        showImportMode();
+      }
+      location.assign(destination);
+    }
+  }
+  // Не отправляем форму до подключения подтверждения.
+  for (const form of document.querySelectorAll('#import-box form, form[data-remove]')) {
+    form.addEventListener('submit', submitStockChange);
+    form.querySelector('button').disabled = false;
+  }
+
   const tools = byId('stockTools');
   if (!tools) return;
   const table = byId('stockTable');

@@ -6,11 +6,12 @@ from inventory import key, prepare_search, set_note
 from routers.stock_cards import add_cards
 from stock_details import LEVELS, COLUMNS, load_attachments, stock_selection, remove_details
 from stock_config import TECH, UNIT
+from stock_excel import EXPORT_COLUMNS, stage_import, replace_stock
 from inventory import current_count, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
-from fastapi.responses import HTMLResponse, RedirectResponse, StreamingResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
 
 from database import get_db
 from security import get_session_user, user_can
@@ -21,7 +22,27 @@ from templates.tech_warehouse import render_tech_warehouse_page
 from utils import _esc
 
 
-SKIP_SHEETS = {"Лист1"}
+
+def _completed(request, url):
+    if request.headers.get("accept") == "application/json":
+        return JSONResponse({"redirect": url})
+    return RedirectResponse(url=url, status_code=303)
+
+
+def _check_removal(db, store, old):
+    # Под той же блокировкой, что DELETE. Используем точность сводки и не
+    # вычитаем количество из уже округлённого остатка.
+    if old["operation"] != "in" or old["qty"] <= 0:
+        return
+    remaining = db.execute(f"""
+        SELECT ROUND(COALESCE(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END), 0), 2)
+        FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=? AND id<>?
+    """, (*key(old), old["id"])).fetchone()[0]
+    if remaining < 0:
+        deficit = f"{-remaining:.2f}".rstrip("0").rstrip(".").replace(".", ",")
+        unit = (old["unit"] or "шт.").rstrip(".")
+        raise HTTPException(409, "Приход не удалён. Для уже проведённых расходов "
+                                 f"не хватит {deficit} {unit}. Проверьте историю движений.")
 
 
 def _audit(store, db: sqlite3.Connection, entity_id, action: str, user, details: str) -> None:
@@ -53,13 +74,15 @@ def build_router(store):
         wb = openpyxl.Workbook()
         ws = wb.active
         ws.title = store.title
-        headers = ["Наименование", "Раздел", "Приход", "Расход", "Остаток", "Ед. изм."]
-        ws.append(headers)
+        ws.append(EXPORT_COLUMNS)
         for cell in ws[1]:
             cell.font = Font(bold=True)
             cell.fill = PatternFill(start_color="F1F5F9", end_color="F1F5F9", fill_type="solid")
-        for r in rows:
+        for index, r in enumerate(rows, 2):
             ws.append([r["name"], r["category"], r["total_in"], r["total_out"], r["balance"], r["unit"]])
+            # Текстовые поля, включая названия с начальным «=», не являются формулами.
+            for col in (1, 2, 6):
+                ws.cell(index, col).data_type = "s"
         for col in ws.columns:
             ws.column_dimensions[col[0].column_letter].width = max(len(str(c.value or "")) for c in col) + 4
 
@@ -89,7 +112,6 @@ def build_router(store):
 
     @router.get(path + "/inventory/status")
     def inventory_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
-        from fastapi.responses import JSONResponse
         user = get_session_user(request, db)
         if not user_can(user, menu):
             raise HTTPException(403, "Нет доступа к складу")
@@ -99,7 +121,6 @@ def build_router(store):
     @router.get(path + "/suggestions")
     def suggestions(request: Request, q: str = "", category: str = "all", tab: str = "stock",
                     db: sqlite3.Connection = Depends(get_db)):
-        from fastapi.responses import JSONResponse
         user = get_session_user(request, db)
         if not user_can(user, menu):
             raise HTTPException(403, "Нет доступа к складу")
@@ -371,18 +392,21 @@ def build_router(store):
     @router.post(path + "/delete/{move_id}")
     def delete_tech_move(move_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
         user = get_session_user(request, db)
-        if user and (user["role"] == "admin" or user_can(user, store.code + ".delete")):
+        if not user_can(user, menu) or not user_can(user, store.code + ".delete"):
+            raise HTTPException(403, "Нет права удалять движения.")
+        with db:
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute(f"SELECT * FROM {store.moves} WHERE id = ?", (move_id,)).fetchone()
-            if old and not old['archived'] and not old['adjustment']:
-                db.execute(f"DELETE FROM {store.moves} WHERE id = ?", (move_id,))
-                if not db.execute(f"SELECT 1 FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=?",key(old)).fetchone():
-                    set_note(db,key(old),"", store=store)
-                    remove_details(db, store, key(old))
-                op_label = "Приход" if old["operation"] == "in" else "Расход"
-                audit(db, move_id, "delete", user, f"Удалена запись ({op_label}): {old['name']} {old['qty']:g} {old['unit']}")
-                db.commit()
-        return RedirectResponse(url=path + "?tab=moves", status_code=303)
+            old = db.execute(f"SELECT * FROM {store.moves} WHERE id=?", (move_id,)).fetchone()
+            if not old or old["archived"] or old["adjustment"]:
+                raise HTTPException(409, "Запись уже удалена, перенесена в архив или защищена от удаления.")
+            _check_removal(db, store, old)
+            db.execute(f"DELETE FROM {store.moves} WHERE id=?", (move_id,))
+            if not db.execute(f"SELECT 1 FROM {store.moves} WHERE archived=0 AND name=? AND category=? AND unit=?", key(old)).fetchone():
+                set_note(db, key(old), "", store=store)
+                remove_details(db, store, key(old))
+            op_label = "Приход" if old["operation"] == "in" else "Расход"
+            audit(db, move_id, "delete", user, f"Удалена запись ({op_label}): {old['name']} {old['qty']:g} {old['unit']}")
+        return _completed(request, path + "?tab=moves")
 
 
     @router.post(path + "/import")
@@ -393,91 +417,33 @@ def build_router(store):
         db: sqlite3.Connection = Depends(get_db),
     ):
         user = get_session_user(request, db)
-        if not user or not (user["role"] == "admin" or user_can(user, store.code + ".edit")):
-            return RedirectResponse(url=path, status_code=303)
+        if not user_can(user, menu) or not user_can(user, store.code + ".edit"):
+            raise HTTPException(403, "Нет права импортировать позиции.")
+        if store == UNIT and not user_can(user, "warehouse.create"):
+            raise HTTPException(403, "Нет права добавлять позиции.")
+        replace = clear_existing == "1"
+        if replace and not user_can(user, store.code + ".delete"):
+            raise HTTPException(403, "Нет права на замену остатков.")
 
-        if store == UNIT and not user_can(user,"warehouse.create"):
-            raise HTTPException(403,"Нет права добавлять позиции")
-        import openpyxl
-        wb = openpyxl.load_workbook(file.file, data_only=True, read_only=True)
-        try:
-            return import_workbook(wb, clear_existing, db, user, file.filename)
-        finally:
-            wb.close()
-
-    def import_workbook(wb, clear_existing, db, user, filename):
-
-        if clear_existing == "1" and not user_can(user, store.code + ".delete"):
-            raise HTTPException(403,"Нет права на очистку склада")
-        # При разборе XLSX пишем только во временную таблицу текущего подключения.
-        # Основную базу блокируем на запись лишь на время переноса готовых строк.
-        db.execute("""CREATE TEMP TABLE pending_import(
-            category, month_label, name, invoice, serial_number, unit, qty)""")
-        imported_count = 0
-        for sheet_name in wb.sheetnames:
-            if store == TECH and sheet_name in SKIP_SHEETS:
-                continue
-            ws = wb[sheet_name]
-            ws.reset_dimensions()  # Некоторые генераторы XLSX неверно указывают границы листа.
-            section = " ".join(sheet_name.casefold().split())
-            category = next((cat for cat in store.categories if cat.casefold()==section), store.categories[-1] if store==UNIT else store.categories[0])
-
-            exported = store == UNIT and list(next(ws.iter_rows(max_row=1, max_col=6, values_only=True), ())) == [
-                "Наименование", "Раздел", "Приход", "Расход", "Остаток", "Ед. изм."
-            ]
-            rows = ws.iter_rows(min_row=2, max_col=6 if exported else 5, values_only=True)
-            for number, row in enumerate(rows, 2):
-                if exported:
-                    name, category, _, _, qty, unit = row
-                    invoice = serial = ""
-                else:
-                    name, invoice, serial, unit, qty = row
-                if all(value is None for value in row):
-                    continue
-                try:
-                    if not name or not str(name).strip() or category not in store.categories:
-                        raise ValueError
-                    qty_val = float(str(qty).replace(",", ".").strip())
-                    if store == UNIT:
-                        amount(qty_val)
-                except (ValueError, HTTPException):
-                    if store == UNIT:
-                        db.rollback()
-                        raise HTTPException(422, f"Проверьте лист «{sheet_name}», строку {number}. Склад не изменён.")
-                    continue
-
-                db.execute("INSERT INTO pending_import VALUES(?,?,?,?,?,?,?)", (
-                    category, sheet_name, str(name).strip(),
-                    str(invoice).strip() if invoice else "",
-                    str(serial).strip() if serial else "",
-                    str(unit).strip() if unit else "шт.",
-                    qty_val,
-                ))
-                imported_count += 1
-
-        if not imported_count:
-            db.rollback()
-            raise HTTPException(422, "Нет строк для импорта. Склад не изменён.")
-        db.commit()
-        db.execute("BEGIN IMMEDIATE")
-        if clear_existing == "1":
-            if current_count(db, store):
-                raise HTTPException(409, "Нельзя заменить склад во время инвентаризации.")
-            db.execute(f"UPDATE {store.moves} SET archived=1 WHERE archived=0")
-            db.execute(f"DELETE FROM {store.notes}")
-            db.execute(f"DELETE FROM {store.photos}")
-            db.execute(f"DELETE FROM {store.cards}")
-
-        db.execute(f"""
-            INSERT INTO {store.moves}
-            (category, month_label, name, invoice, serial_number, unit, qty, operation, user_name)
-            SELECT category, month_label, name, invoice, serial_number, unit, qty, 'in', ?
-            FROM pending_import ORDER BY rowid
-        """, (user["username"],))
-        clr_txt = " (с очисткой старых)" if clear_existing == "1" else ""
-        audit(db, None, "create", user, f"Импорт Excel «{filename}»: {imported_count} строк{clr_txt}")
-        db.commit()
-        return RedirectResponse(url=path, status_code=303)
+        # Проверяем файл во временной таблице без блокировки рабочих данных.
+        with db:
+            count = stage_import(db, store, file.file)
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            if replace:
+                if current_count(db, store):
+                    raise HTTPException(409, "Нельзя заменить склад во время инвентаризации.")
+                replace_stock(db, store)
+            added = db.execute(f"""
+                INSERT INTO {store.moves}
+                (category, month_label, name, invoice, serial_number, unit, qty, operation, user_name)
+                SELECT category, month_label, name, invoice, serial_number, unit, qty, 'in', ?
+                FROM pending_import ORDER BY rowid
+            """, (user["username"],)).rowcount
+            mode = "замена остатков" if replace else "добавление прихода"
+            audit(db, None, "create", user, f"Импорт Excel «{file.filename}», {mode}. "
+                  f"Строк в файле {count}, добавлено движений {added}.")
+        return _completed(request, path)
 
 
     @router.post(path + "/inventory")
