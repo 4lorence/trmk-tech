@@ -402,6 +402,10 @@ def init_db() -> None:
             END""")
         from printer_migration import migrate_printers
         migrate_printers(c)
+        from printer_history import init_history
+        from notifications import migrate_notifications
+        init_history(c)
+        migrate_notifications(c)
         conn.commit()
 
 

@@ -44,8 +44,6 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
     notice = group("Требует внимания", alerts, "attention")
     quick = group("Быстрые действия", actions, "quick")
     jumps = group("Быстрые переходы", links, "jumps")
-    badge = f'<b>{len(alerts)}</b>' if alerts else ""
-    notifications = notice or '<p>Нет текущих предупреждений</p>'
     if not (cards or charts or links):
         jumps = "<p>Для доступа к разделам обратитесь к администратору.</p>"
     return f"""<!doctype html><html lang="ru"><head>
@@ -56,8 +54,7 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
 <header class="header"><button class="burger" onclick="toggleDrawer()">☰</button>
 <h1>Главная</h1>
 <button class="find-all" aria-label="Поиск по сайту" onclick="openSearch()">{ICONS['search']}<span>Поиск по сайту</span><kbd>Ctrl K</kbd></button>
-<details class="drop"><summary aria-label="Уведомления, групп {len(alerts)}">{ICONS['bell']}{badge}</summary>
-<div class="popup">{notifications}</div></details>
+<button type="button" class="find-all notice-trigger" data-notice-open aria-label="Уведомления" title="Уведомления">{ICONS['bell']}<b class="notice-badge" hidden></b></button>
 <details class="drop profile"><summary aria-label="Профиль">{_esc(user["username"][:1].upper())}</summary>
 <div class="popup"><strong>{name}</strong><a href="/logout">{ICONS['logout']} Выйти</a></div></details></header>
 <div class="welcome"><div><small>{day}</small><h2>Здравствуйте, {name}</h2></div>

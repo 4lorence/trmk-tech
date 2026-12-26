@@ -215,6 +215,8 @@ class Recorder:
                     for pid, stamp in seen.items():
                         if self._seen.get(pid) != stamp:
                             observe(db, pid, states[pid])
+                    from notifications import observe_printer_errors
+                    observe_printer_errors(db, states, seen)
             self._previous, self._seen = previous, seen
             return True
 
