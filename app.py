@@ -75,14 +75,17 @@ error_logger = logging.getLogger("app.error")
 @asynccontextmanager
 async def lifespan(app):
     from printer_service import monitor
+    from notifications import monitor_notifications
     worker = asyncio.create_task(scheduler())
     printers = asyncio.create_task(monitor())
+    notices = asyncio.create_task(monitor_notifications())
     try:
         yield
     finally:
         worker.cancel()
         printers.cancel()
-        await asyncio.gather(worker, printers, return_exceptions=True)
+        notices.cancel()
+        await asyncio.gather(worker, printers, notices, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, title="Реестр закупок")
@@ -100,7 +103,7 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             # Частый опрос терминалов не должен постоянно писать на SD-карту.
             poll = request.method == "GET" and (
                 request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/models/counts",
-                                     "/api/printers/status")
+                                     "/api/printers/status", "/api/notifications")
                 or (request.url.path == "/api/items" and status_code == 304)
                 or request.url.path.endswith("/inventory/status"))
             if not request.url.path.startswith("/static") and not (
@@ -193,7 +196,7 @@ SECTION_PATHS = {
 def session_user(request):
     with closing(sqlite3.connect(DB_NAME)) as db:
         db.row_factory = sqlite3.Row
-        return get_session_user(request, db, touch=True)
+        return get_session_user(request, db, touch=not (request.method == "GET" and request.url.path == "/api/notifications"))
 
 
 @app.middleware("http")
@@ -242,6 +245,8 @@ async def access_control(request: Request, call_next):
     return response
 
 
+from routers.notifications import router as notifications_router
+app.include_router(notifications_router)
 app.include_router(auth_router)
 app.include_router(dashboard_router)
 app.include_router(search_router)

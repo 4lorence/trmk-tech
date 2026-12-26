@@ -239,6 +239,8 @@ PWA_HEAD = install_head() + """
 <link rel="stylesheet" href="/static/design-system.css?v=43">
 <script src="/static/js/workspace.js?v=43"></script>
 <script src="/static/js/app.js?v=43" defer></script>
+<link rel="stylesheet" href="/static/notifications.css?v=44">
+<script src="/static/js/notifications.js?v=44" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>
@@ -287,6 +289,7 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         if user_can(current_user, "menu.dashboard"):
             links += f'<a href="/" class="drawer-link {"active" if active_page == "dashboard" else ""}" aria-label="Главная" title="Главная"><span class="drawer-icon">{ICONS["home"]}</span><span>Главная</span></a>'
         links += f'<button class="drawer-link {"active" if active_page == "search" else ""}" aria-label="Поиск по сайту" title="Поиск по сайту" onclick="openSearch()"><span class="drawer-icon">{ICONS["search"]}</span><span>Поиск <kbd>Ctrl K</kbd></span></button>'
+        links += f'<button type="button" class="drawer-link notice-trigger" data-notice-open aria-label="Уведомления" title="Уведомления"><span class="drawer-icon">{ICONS["bell"]}<b class="notice-badge" hidden></b></span><span>Уведомления</span></button>'
         links += '<div class="drawer-group">Учёт</div>'
     
     if not is_auth:
