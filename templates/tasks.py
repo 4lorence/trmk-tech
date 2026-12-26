@@ -148,6 +148,7 @@ __DRAWER_CSS__
         <div class="modal-field">
           <label>Кому назначить?</label>
           <select id="taskAssign" class="select"></select>
+          <small id="assignError" role="alert" style="color:var(--danger)"></small>
         </div>
         <div class="modal-field">
           <label>Срок выполнения</label>
@@ -166,17 +167,30 @@ __DRAWER_HTML__
 
 <script>
 const CAN_ASSIGN = __CAN_ASSIGN__;
-const CURRENT_USER = "__CURRENT_USER__";
-const USERS_LIST = [__USERS_LIST__];
+const CURRENT_USER = __CURRENT_USER__;
+const taskAssign = document.getElementById('taskAssign');
+const assignError = document.getElementById('assignError');
 
+function showAssignees(choices, choose=false) {
+  taskAssign.replaceChildren(new Option('Себе ('+CURRENT_USER+')',CURRENT_USER));
+  for (const [name,id] of choices) {
+    if (name===CURRENT_USER) continue;
+    const option=new Option(name,name);
+    option.dataset.uid=id;
+    taskAssign.add(option);
+  }
+  if (choose) {
+    const prompt=new Option('Выберите исполнителя','');
+    prompt.disabled=true;
+    taskAssign.prepend(prompt);
+    taskAssign.selectedIndex=0;
+  }
+}
 if (CAN_ASSIGN) {
   document.getElementById('tabBtnStats').style.display = 'flex';
   document.getElementById('assignBox').style.display = 'block';
-  const sel = document.getElementById('taskAssign');
-  sel.innerHTML = `<option value="${CURRENT_USER}">Себе (${CURRENT_USER})</option>`;
-  USERS_LIST.forEach(u => {
-    if (u !== CURRENT_USER) sel.innerHTML += `<option value="${u}">${u}</option>`;
-  });
+  showAssignees(__USERS_LIST__);
+  taskAssign.onchange=()=>{assignError.textContent='';};
 }
 
 function switchTab(tab) {
@@ -422,6 +436,8 @@ async function deleteTask(id) {
 }
 
 function openTaskModal() {
+  assignError.textContent='';
+  if(CAN_ASSIGN)taskAssign.value=CURRENT_USER;
   document.getElementById('taskTitle').value = '';
   document.getElementById('taskDesc').value = '';
   document.getElementById('taskDue').value = '';
@@ -444,7 +460,9 @@ async function submitTask() {
   };
   
   if (CAN_ASSIGN) {
-    payload.assigned_to = document.getElementById('taskAssign').value;
+    if(!taskAssign.value){assignError.textContent='Выберите исполнителя.';return;}
+    payload.assigned_to=taskAssign.value;
+    if(taskAssign.value!==CURRENT_USER) payload.assigned_uid=Number(taskAssign.selectedOptions[0].dataset.uid);
     payload.due_date = document.getElementById('taskDue').value;
   }
   
@@ -453,6 +471,12 @@ async function submitTask() {
     const r = await fetch('/api/tasks', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
     });
+    if(r.status===422){
+      const result=await r.json();
+      if(result.choices)showAssignees(result.choices,true);
+      assignError.textContent=typeof result.detail==='string'?result.detail:'Проверьте исполнителя.';
+      return;
+    }
     if (!r.ok) throw new Error();
     toast('Задача создана', 'success');
     closeTaskModal(true);

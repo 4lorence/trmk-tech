@@ -1,14 +1,15 @@
 """Раздел Задачи."""
+import json
 import sqlite3
 from security import record_change
 from datetime import datetime
 from typing import Optional, List
 from fastapi import APIRouter, Depends, HTTPException, Request
-from fastapi.responses import HTMLResponse, RedirectResponse
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
 from database import get_db
-from security import get_session_user, user_can, require_perm
+from security import get_session_user, user_can, staff_options
 from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, inject_pwa
 from templates.tasks import TASKS_HTML
 from utils import _esc
@@ -19,6 +20,7 @@ class TaskCreate(BaseModel):
     title: str
     description: Optional[str] = ""
     assigned_to: Optional[str] = None
+    assigned_uid: Optional[int] = None
     due_date: Optional[str] = None
 
 class TaskUpdate(BaseModel):
@@ -33,10 +35,10 @@ def tasks_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
     can_assign = user_can(user, "tasks.assign")
     
-    users_list = []
-    if can_assign:
-        from security import staff_names
-        users_list = staff_names(db, "tasks")
+    users_list = staff_options(db, "tasks") if can_assign else {}
+
+    def js(value):
+        return json.dumps(value, ensure_ascii=False).replace("<", "\\u003c")
 
     status_html = '<span class="dot admin"></span><span>Режим администратора</span>' if user["role"] == "admin" else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
 
@@ -48,9 +50,9 @@ def tasks_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         .replace("__DRAWER_HTML__", build_drawer(user, "tasks"))
         .replace("__DRAWER_JS__", DRAWER_JS)
         .replace("__STATUS_HTML__", status_html)
-        .replace("__CURRENT_USER__", _esc(user["username"]))
+        .replace("__CURRENT_USER__", js(user["username"]))
         .replace("__CAN_ASSIGN__", "true" if can_assign else "false")
-        .replace("__USERS_LIST__", ",".join([f'"{u}"' for u in users_list]))
+        .replace("__USERS_LIST__", js(list(users_list.items())))
     )
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
 
@@ -111,21 +113,31 @@ def get_tasks_stats(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
 @router.post("/api/tasks")
 def create_task(item: TaskCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = get_session_user(request, db)
     if not user or not user_can(user, "menu.tasks"):
         raise HTTPException(status_code=403, detail="Нет доступа")
 
-    assigned_to = item.assigned_to or user["username"]
-    
-    if assigned_to != user["username"] and not user_can(user, "tasks.assign"):
-        raise HTTPException(status_code=403, detail="Нет прав на постановку задач")
+    assigned_to = item.assigned_to if item.assigned_to is not None else user["username"]
+    if assigned_to != user["username"]:
+        if not user_can(user, "tasks.assign"):
+            raise HTTPException(403, "Нет прав на постановку задач")
+        options = staff_options(db, "tasks")
+        uid = options.get(assigned_to)
+        if uid is None or (item.assigned_uid is not None and item.assigned_uid != uid):
+            return JSONResponse({
+                "detail": "Исполнитель недоступен. Выберите другого сотрудника.",
+                "choices": list(options.items()),
+            }, status_code=422)
+    if not item.title.strip():
+        raise HTTPException(422, "Введите заголовок задачи.")
 
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     cur = db.cursor()
     cur.execute("""
         INSERT INTO tasks (title, description, created_by, assigned_to, due_date, created_at, updated_at)
         VALUES (?, ?, ?, ?, ?, ?, ?)
-    """, (item.title.strip(), item.description.strip(), user["username"], assigned_to, item.due_date, now, now))
+    """, (item.title.strip(), (item.description or "").strip(), user["username"], assigned_to, item.due_date, now, now))
     record_change(db, request, "task", "Создана задача", "create")
     db.commit()
     return {"status": "ok", "id": cur.lastrowid}

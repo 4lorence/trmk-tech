@@ -84,6 +84,19 @@ def run():
 
         # Simulate different Git revisions, even for an unpacked source tree.
         launch(previous, "import maintenance;maintenance.VERSION='before';runpy.run_path(sys.argv[2])['exercise'](True)")
+        # Несколько разных историй имени в базе до появления стабильного адресата.
+        with closing(sqlite3.connect(root / 'procurement.db')) as db, db:
+            legacy = not db.execute("SELECT 1 FROM sqlite_master WHERE name='purchase_owners'").fetchone()
+            if legacy:
+                uid = db.execute("SELECT id FROM users WHERE username='Оператор'").fetchone()[0]
+                db.execute("INSERT INTO users(username) VALUES('Повтор')")
+                for name in ('Прежнее', 'Повтор'):
+                    db.execute("""INSERT INTO audit_log(entity_type,entity_id,action,details,created_at)
+                        VALUES('user',?,'update',?,'02.12.2026 10:00')""",
+                        (uid, name+' → Оператор · user · киоск 0, закупки 1, задачи 0'))
+                for name in ('Прежнее', 'Повтор', 'Неизвестный'):
+                    db.execute("""INSERT INTO items(title,quantity,urgency,status,created_by,created_at)
+                        VALUES('Проверка','1','Средняя','active',?,'01.12.2026 10:00')""", (name,))
         original, files = snapshot(root)
         old_tables = len(original)
         before = {name: rows.copy() for name, rows in original.items()}
@@ -97,6 +110,15 @@ def run():
                 assert upgraded[table] == rows, table
             assert files == actual
             original = upgraded
+        if legacy:
+            with closing(sqlite3.connect(root / 'procurement.db')) as db, db:
+                mapped = db.execute("""SELECT i.created_by,o.uid FROM items i
+                    LEFT JOIN purchase_owners o ON o.item_id=i.id ORDER BY i.id""").fetchall()
+                assert mapped == [('Оператор',uid), ('Прежнее',uid), ('Повтор',None), ('Неизвестный',None)]
+                db.execute("UPDATE items SET status='purchased'")
+                notices = db.execute("SELECT target_uid FROM notification_events WHERE kind='purchase_status'").fetchall()
+                assert notices == [(uid,), (uid,)]
+                db.rollback()
         archive, = (root / "backups").glob("upgrade-*.zip")
         with ZipFile(archive) as source, tempfile.TemporaryDirectory() as restored:
             # Only the snapshot generated from this test's own disposable installation.

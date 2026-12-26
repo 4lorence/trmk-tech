@@ -4,6 +4,7 @@ import json
 import logging
 import sqlite3
 from contextlib import closing
+from datetime import datetime
 
 from config import DB_NAME
 from security import user_can
@@ -19,8 +20,57 @@ KINDS = {
 }
 
 
+def _bind_existing_purchases(db):
+    """Однократная привязка. Не угадываем, кому принадлежало повторно выданное имя."""
+    users = {}
+    owners = {}
+    for uid, name, created in db.execute("SELECT id,username,created_at FROM users"):
+        users[uid] = created
+        owners.setdefault(name, set()).add(uid)
+    for uid, action, details in db.execute(
+        "SELECT entity_id,action,details FROM audit_log WHERE entity_type='user' AND entity_id>0"
+    ):
+        details = details or ""
+        if action == "delete" and details.startswith("Удаление · "):
+            owners.setdefault(details.removeprefix("Удаление · "), set()).add(uid)
+        elif action == "update" and " → " in details and " · киоск " in details:
+            previous, _, new = details.partition(" → ")
+            owners.setdefault(previous, set()).add(uid)
+            owners.setdefault(new.split(" · ", 1)[0], set()).add(uid)
+
+    def bindings():
+        for item, name, created in db.execute("SELECT id,created_by,created_at FROM items"):
+            candidates = owners.get(name, set())
+            uid = next(iter(candidates)) if len(candidates) == 1 else None
+            if uid not in users:
+                continue
+            if users[uid]:
+                try:
+                    fmt = "%d.%m.%Y %H:%M"
+                    if datetime.strptime(created, fmt) < datetime.strptime(users[uid], fmt):
+                        continue
+                except (TypeError, ValueError):
+                    continue
+            yield item, uid
+
+    db.executemany("INSERT INTO purchase_owners(item_id,uid) VALUES(?,?)", bindings())
+
+
 def migrate_notifications(db):
-    # No backfill and no changes to business rows. Triggers share the source transaction.
+    # Имя остаётся снимком для истории и Excel. Нельзя повторно сопоставлять
+    # старые записи при перезапуске после удаления/переименования сотрудника.
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='purchase_owners'").fetchone():
+        db.execute("CREATE TABLE purchase_owners(item_id INTEGER PRIMARY KEY, uid INTEGER NOT NULL)")
+        _bind_existing_purchases(db.connection)
+        db.execute("DROP TRIGGER IF EXISTS notice_purchase")
+    for event, suffix in (("INSERT", "insert"), ("UPDATE OF created_by", "change")):
+        condition = "" if suffix == "insert" else "WHEN OLD.created_by IS NOT NEW.created_by"
+        db.execute(f"""CREATE TRIGGER IF NOT EXISTS purchase_owner_{suffix} AFTER {event} ON items
+            {condition} BEGIN
+                DELETE FROM purchase_owners WHERE item_id=NEW.id;
+                INSERT INTO purchase_owners(item_id,uid)
+                SELECT NEW.id,id FROM users WHERE username=NEW.created_by;
+            END""")
     for sql in (
         """CREATE TABLE IF NOT EXISTS notification_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, section TEXT NOT NULL,
@@ -47,10 +97,11 @@ def migrate_notifications(db):
         """CREATE TRIGGER IF NOT EXISTS notice_purchase AFTER UPDATE OF status ON items
           WHEN OLD.status IS NOT NEW.status AND COALESCE(NEW.is_deleted,0)=0
           BEGIN INSERT INTO notification_events(kind,section,target_uid,title,body,href)
-            SELECT 'purchase_status','registry',id,'Статус закупки изменён',
+            SELECT 'purchase_status','registry',u.id,'Статус закупки изменён',
               NEW.title || ' · ' || CASE NEW.status WHEN 'active' THEN 'В ожидании'
               WHEN 'purchased' THEN 'Куплено' WHEN 'archived' THEN 'Архив' ELSE NEW.status END,
-              '/registry' FROM users WHERE username=NEW.created_by; END""",
+              '/registry' FROM purchase_owners o JOIN users u ON u.id=o.uid
+              WHERE o.item_id=NEW.id; END""",
         """CREATE TRIGGER IF NOT EXISTS notice_print AFTER UPDATE OF status ON farm_print_history
           WHEN OLD.status IS NOT NEW.status AND NEW.status IN ('finished','failed')
           BEGIN INSERT INTO notification_events(kind,section,title,body,href)
