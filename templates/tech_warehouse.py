@@ -41,10 +41,13 @@ def _move_detail(label, value, style="color:var(--text-secondary)"):
 
 
 def _delete_move(m, can_delete, path):
+    if not can_delete or m["archived"] or m["adjustment"]:
+        return ""
+    op = "приход" if m["operation"] == "in" else "расход"
+    description = f'{op} «{m["name"]}» ({m["category"]}), {_fmt(m["qty"])} {m["unit"]}'
     return (
-        f'<form action="{path}/delete/{m["id"]}" method="post" onsubmit="event.preventDefault();workUI.ask(&quot;Удалить запись?&quot;,&quot;Удалить&quot;,true).then(ok=>ok&amp;&amp;this.submit())">'
-        f'<button type="submit" class="row-del" title="Удалить">✕</button></form>'
-        if can_delete and not m["archived"] and not m["adjustment"] else ""
+        f'<form action="{path}/delete/{m["id"]}" method="post" data-remove="{_esc(description)}">'
+        f'<button type="submit" class="row-del" disabled title="Удалить {_esc(description)}">✕</button></form>'
     )
 
 
@@ -223,16 +226,20 @@ def render_tech_warehouse_page(
 
     allow_import = can_edit and can_create
     import_btn = f'<button class="btn btn-ghost" onclick="toggleBox(\'import-box\')">{ICONS["upload"]} Импорт Excel</button>' if allow_import else ""
+    replace_option = """
+        <label class="check-label">
+          <input type="checkbox" name="clear_existing" value="1">
+          Заменить остатки всего склада
+        </label>""" if can_delete else ""
     import_box = f"""
     <div id="import-box" class="panel" hidden>
       <div class="panel-title">Импорт из Excel (.xlsx)</div>
       <form action="{path}/import" method="post" enctype="multipart/form-data" class="inline-form" data-ux-editor>
-        <input type="file" name="file" accept=".xlsx" required class="input" style="max-width:320px;">
-        <label class="check-label">
-          <input type="checkbox" name="clear_existing" value="1" onchange="if(this.checked){{this.checked=false;workUI.ask(&quot;Архивировать все текущие позиции при импорте?&quot;,&quot;Архивировать&quot;,true).then(ok=>this.checked=ok)}}">
-          Очистить старые данные перед загрузкой
-        </label>
-        <button type="submit" class="btn btn-primary">Загрузить в базу</button>
+        <input type="file" name="file" accept=".xlsx" required class="input" aria-label="Файл Excel">
+        {replace_option}
+        <button type="submit" class="btn btn-primary" disabled>Добавить приход</button>
+        <small id="importHint">Количество из файла прибавится к текущим остаткам.</small>
+        <div role="alert"></div>
       </form>
     </div>""" if allow_import else ""
 
@@ -402,6 +409,11 @@ h1{{font-size:15px;font-weight:600;letter-spacing:-.02em;}}
 .tab:hover{{background:var(--surface-1);color:var(--text-primary);}}
 .tab.active{{background:var(--surface-2);color:var(--text-primary);font-weight:600;}}
 .inline-form{{display:flex;flex-wrap:wrap;gap:12px;align-items:center;}}
+#import-box input[type=file]{{width:min(320px,100%);min-width:0}}
+#import-box small,#import-box [role=alert]{{flex-basis:100%;overflow-wrap:anywhere;color:var(--text-secondary)}}
+#import-box [role=alert]{{color:var(--danger)}}
+#import-box [role=alert]:empty{{display:none}}
+#workQuestion{{overflow-wrap:anywhere}}
 .inline-edit-form{{display:flex;flex-wrap:wrap;gap:8px;align-items:center;}}
 .check-label{{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--text-secondary);cursor:pointer;}}
 .table-wrap:has(.issue){{container-type:inline-size}}
@@ -455,7 +467,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css?v=24">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=43" defer></script>
+<script src="/static/js/stock.js?v=45" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}">
 {inventory_ui}
