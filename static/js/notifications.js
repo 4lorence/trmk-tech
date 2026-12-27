@@ -29,13 +29,7 @@
       b.hidden=!data.unread;b.textContent=data.unread>99?'99+':data.unread;
       edge.setAttribute('aria-label','Открыть меню'+(data.unread?', непрочитанных уведомлений: '+data.unread:''));
     }
-    const mobile=document.querySelector('.bottom-nav button[aria-controls="drawer"]');
-    if(mobile){
-      let b=mobile.querySelector('.notice-badge');
-      if(!b){b=document.createElement('b');b.className='notice-badge';mobile.append(b);mobile.style.position='relative';}
-      b.hidden=!data.unread;b.textContent=data.unread>99?'99+':data.unread;
-      mobile.setAttribute('aria-label','Ещё'+(data.unread?', непрочитанных уведомлений: '+data.unread:''));
-    }
+    window.trmkMobile?.dockBadge(data.unread);
   }
   function message(text){const p=document.createElement('div');p.className='notice-state';p.textContent=text;content.replaceChildren(p);}
   function syncFooter(){

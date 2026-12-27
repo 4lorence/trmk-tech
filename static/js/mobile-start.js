@@ -28,19 +28,28 @@
     root.toggleAttribute('data-solid', mobile.matches && !glass);
     root.toggleAttribute('data-lite', mobile.matches && !!lowPower);
   }
-  // Передаём навигацию браузеру. Снимки не нужны при ограничении эффектов и на ферме.
-  function checkTransition(event) {
-    const transition = event.viewTransition;
-    if (transition && (lowPower || !phone.matches || !root.dataset.glass || root.hasAttribute('data-still') ||
-                       document.body.classList.contains('farm'))) {
-      transition.ready.catch(() => {}); // skipTransition прерывает ожидание первого кадра.
-      transition.skipTransition();
+  // Пока идёт запрос, показываем последний счётчик этой вкладки и учётной записи.
+  // Ключ входит в область workUI, которая очищается при выходе.
+  const account = Number(document.currentScript.dataset.account);
+  function dockBadge(unread) {
+    if (!account || kiosk) return;
+    const key = 'trmk.view.' + account + '.unread';
+    const badge = document.querySelector('.bottom-nav .notice-badge');
+    if (!badge) return;
+    if (unread === undefined) {
+      try {
+        const saved = JSON.parse(sessionStorage.getItem(key));
+        if (!Number.isFinite(saved?.at) || Date.now() - saved.at >= 45000) return;
+        unread = saved.count;
+      } catch { return; }
+    } else {
+      try { sessionStorage.setItem(key, JSON.stringify({count:unread, at:Date.now()})); } catch {}
     }
-  }
-  if (!kiosk) {
-    window.addEventListener('pageswap', checkTransition);
-    window.addEventListener('pagereveal', checkTransition);
+    if (!Number.isSafeInteger(unread) || unread < 0) return;
+    badge.hidden = !unread;
+    badge.textContent = unread > 99 ? '99+' : String(unread);
+    badge.parentElement.setAttribute('aria-label','Ещё'+(unread?', непрочитанных уведомлений: '+unread:''));
   }
   paint();
-  window.trmkMobile = {mobile, phone, solid, reduced, key, settings, paint};
+  window.trmkMobile = {mobile, phone, solid, reduced, key, settings, paint, dockBadge};
 })();
