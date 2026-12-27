@@ -50,6 +50,11 @@ tbody tr:last-child td{border-bottom:none;}
   .cards{display:flex;}
 }
 __DRAWER_CSS__
+#editError:not(:empty){display:block;color:var(--danger);font-size:14px;line-height:1.45;margin:10px 0}
+#editConflicts fieldset{margin:10px 0;min-width:0;padding:10px;border:1px solid var(--border-color);border-radius:var(--radius-sm)}
+#editConflicts legend{font-size:13px;font-weight:600}
+#editConflicts button{width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left}
+#editConflicts button+button{margin-top:6px}
 </style>
 <link rel="stylesheet" href="/static/registry.css?v=38">
 </head>
@@ -212,6 +217,8 @@ __DRAWER_CSS__
         <label>Ссылка на товар</label>
         <input type="url" id="editUrl" class="input" maxlength="500">
       </div>
+      <div id="editError" role="alert"></div>
+      <div id="editConflicts"></div>
       <div class="modal-btns">
         <button type="button" class="btn btn-ghost" onclick="closeEditModal()">Отмена</button>
         <button type="submit" class="btn btn-primary" id="editSubmitBtn">Сохранить</button>
@@ -300,15 +307,20 @@ async function refreshCustomers(){
   const id=++customerRequest;
   const select=document.getElementById('userSelect');
   try{
-    const response=await fetch('/api/items/customers',{cache:'no-store'});
+    const response=await fetch('/api/items/customers?with_ids=true',{cache:'no-store'});
     if(!response.ok)throw Error();
-    const names=await response.json();
+    const choices=await response.json();
     if(id!==customerRequest)return;
     const selected=select.value;
-    const prompt=new Option(names.length?'— Кто заказывает? —':'— Добавьте сотрудников в админке —','',true,true);
+    const selectedUid=select.selectedOptions[0]?.dataset.uid;
+    const prompt=new Option(choices.length?'— Кто заказывает? —':'— Добавьте сотрудников в админке —','',true,true);
     prompt.disabled=true;
-    select.replaceChildren(prompt,...names.map(name=>new Option(name,name)));
-    if(names.includes(selected))select.value=selected;
+    select.replaceChildren(prompt,...choices.map(([name,uid])=>{
+      const option=new Option(name,name);
+      option.dataset.uid=uid;
+      return option;
+    }));
+    if(choices.some(([name,uid])=>name===selected&&String(uid)===selectedUid))select.value=selected;
   }catch{toast('Не удалось обновить список заказчиков','error');}
 }
 function openAddModal() {
@@ -327,11 +339,7 @@ async function closeAddModal(saved=false) {
 function openEditModal(id) {
   const it = itemsData.find(i => i.id === id); if (!it) return;
   document.getElementById('editId').value = it.id;
-  document.getElementById('editTitle').value = it.title;
-  document.getElementById('editQuantity').value = it.quantity;
-  document.getElementById('editUrgency').value = it.urgency || 'Средняя';
-  document.getElementById('editComment').value = it.comment || '';
-  document.getElementById('editUrl').value = it.url || '';
+  populateEdit(it);
   workUI.track(document.getElementById('editForm'));
   document.getElementById('editModal').classList.add('show');
 }
@@ -352,7 +360,7 @@ document.getElementById('addForm').addEventListener('submit', async (e) => {
       headers: {'Content-Type': 'application/json'},
       body: JSON.stringify({
         title, quantity: qty, urgency: document.getElementById('itemUrgency').value,
-        created_by: author, comment: document.getElementById('itemComment').value.trim(), url: document.getElementById('itemUrl').value.trim()
+        created_by: author, customer_uid:Number(document.getElementById('userSelect').selectedOptions[0].dataset.uid), comment: document.getElementById('itemComment').value.trim(), url: document.getElementById('itemUrl').value.trim()
       })
     });
     if (r.status===422) {
@@ -366,33 +374,128 @@ document.getElementById('addForm').addEventListener('submit', async (e) => {
   } catch(err) { toast('Ошибка', 'error'); } finally { isSubmitting=false;release(); }
 });
 
-document.getElementById('editForm').addEventListener('submit', async (e) => {
+const editFields={
+  title:['editTitle','Наименование'], quantity:['editQuantity','Количество'],
+  urgency:['editUrgency','Приоритет'], comment:['editComment','Комментарий'], url:['editUrl','Ссылка']
+};
+let editOriginal={};
+const editError=document.getElementById('editError');
+const editConflicts=document.getElementById('editConflicts');
+const saveEdit=document.getElementById('editSubmitBtn');
+
+function populateEdit(it){
+  editError.textContent='';
+  editConflicts.replaceChildren();
+  saveEdit.disabled=false;
+  editOriginal={};
+  for(const [name,[id]] of Object.entries(editFields)){
+    const input=document.getElementById(id);
+    input.disabled=false;
+    const value=it[name]??'';
+    if(name==='urgency'&&value&&![...input.options].some(o=>o.value===value)){
+      input.add(new Option(value,value));
+    }
+    input.value=editOriginal[name]=value;
+  }
+}
+
+function showConflicts(conflicts){
+  editError.textContent='Другой сотрудник изменил заявку. Выберите, что сохранить.';
+  saveEdit.disabled=true;
+  for(const [name,current] of Object.entries(conflicts)){
+    const [id,label]=editFields[name];
+    const input=document.getElementById(id);
+    const mine=input.value;
+    input.disabled=true;
+    const box=document.createElement('fieldset');
+    const title=document.createElement('legend');
+    title.textContent=label;
+    box.append(title);
+    for(const [text,value] of [['В заявке',current],['У меня',mine]]){
+      const choice=document.createElement('button');
+      choice.type='button';
+      choice.className='btn btn-ghost';
+      choice.textContent=text+' · '+(value||'Пусто');
+      choice.onclick=()=>{
+        // При повторной правке между выбором и сохранением сервер снова сравнит значения.
+        editOriginal[name]=current;
+        input.value=value;
+        input.disabled=false;
+        box.remove();
+        if(!editConflicts.childElementCount){
+          editError.textContent='';
+          saveEdit.disabled=false;
+          saveEdit.focus();
+        }else editConflicts.querySelector('button').focus();
+      };
+      box.append(choice);
+    }
+    editConflicts.append(box);
+  }
+  editConflicts.querySelector('button').focus();
+  editConflicts.firstElementChild.scrollIntoView({block:'center'});
+}
+
+document.getElementById('editForm').addEventListener('submit',async e=>{
   e.preventDefault();
-  const id = document.getElementById('editId').value;
-  const payload = {
-    title: document.getElementById('editTitle').value.trim(),
-    quantity: document.getElementById('editQuantity').value.trim(),
-    urgency: document.getElementById('editUrgency').value,
-    comment: document.getElementById('editComment').value.trim(),
-    url: document.getElementById('editUrl').value.trim()
-  };
-  const release=workUI.start(e.currentTarget,document.getElementById('editSubmitBtn'));if(!release)return;
-  try {
-    const r = await fetch(`/api/items/${id}`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload) });
-    if (!r.ok) throw new Error();
-    toast('Сохранено', 'success'); closeEditModal(true); await loadItems();
-  } catch(err) { toast('Ошибка', 'error'); } finally { release(); }
+  if(editConflicts.childElementCount)return;
+  const form=e.currentTarget;
+  const id=document.getElementById('editId').value;
+  const payload={previous:{}};
+  for(const [name,[field]] of Object.entries(editFields)){
+    const raw=document.getElementById(field).value;
+    if(raw===editOriginal[name])continue;
+    payload[name]=raw.trim();
+    payload.previous[name]=editOriginal[name];
+  }
+  editError.textContent='';
+  if(!Object.keys(payload.previous).length){
+    closeEditModal(true);
+    await loadItems();
+    return;
+  }
+  const release=workUI.start(form,saveEdit);
+  if(!release)return;
+  let response,result;
+  try{
+    response=await fetch('/api/items/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+    result=await response.json();
+  }catch{
+    editError.textContent='Не удалось подтвердить сохранение. Проверьте соединение и повторите.';
+    return;
+  }finally{release();}
+  if(response.status===409&&result.conflicts){
+    showConflicts(result.conflicts);
+    return;
+  }
+  if(!response.ok){
+    editError.textContent=typeof result.detail==='string'?result.detail:'Проверьте значения полей.';
+    if(response.status===404){saveEdit.disabled=true;loadItems();}
+    return;
+  }
+  toast('Сохранено','success');
+  closeEditModal(true);
+  await loadItems();
 });
 
 const statusPending=new Set();
 function lockStatus(id,locked){document.querySelectorAll('[data-id="'+id+'"] .reg-status').forEach(s=>s.disabled=locked);}
 async function setStatus(id, newStatus) {
   if(statusPending.has(id))return;
+  const previous=itemsData.find(row=>row.id===id)?.status;
+  if(!previous)return;
   statusPending.add(id);lockStatus(id,true);
   try {
     const r = await fetch(`/api/items/${id}/status`, {
-      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:newStatus})
+      method:'PATCH', headers:{'Content-Type':'application/json'}, body:JSON.stringify({status:newStatus,previous})
     });
+    if(r.status===409||r.status===404){
+      const result=await r.json();
+      renderAll();
+      toast(result.detail,'warning');
+      await loadItems();
+      return;
+    }
     if (!r.ok) throw new Error();
     // A GET started before the PATCH can contain the previous status.
     registryRequest?.abort();

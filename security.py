@@ -93,16 +93,25 @@ def is_kiosk(user):
     return bool(user and user.get("role") == "user" and "kiosk" in user_perms_set(user))
 
 
-def staff_names(db, section):
-    """Имена для новых операций. Учётные записи терминалов исключены."""
+def staff_options(db, section):
+    """Доступные получатели новых операций. Правила киоска и заказчиков независимы."""
     if section == "tasks":
-        rows = db.execute("""SELECT username, role, permissions FROM users u
-            LEFT JOIN admin_profiles p ON p.uid=u.id WHERE COALESCE(p.show_tasks,1)=1""")
-        return sorted((r["username"] for r in rows if not is_kiosk(dict(r))), key=str.casefold)
-    flag = {"kiosk": "show_in_kiosk", "registry": "show_in_registry"}[section]
-    rows = db.execute(f"""SELECT username, role, permissions FROM users
-                          u LEFT JOIN admin_profiles p ON p.uid=u.id WHERE (role='user' AND COALESCE(p.hide_{section},0)=0) OR (role='admin' AND {flag}=1)""")
-    return sorted((r["username"] for r in rows if not is_kiosk(dict(r))), key=str.casefold)
+        rows = db.execute("""SELECT u.id,username,role,permissions FROM users u
+            LEFT JOIN admin_profiles p ON p.uid=u.id
+            WHERE COALESCE(p.show_tasks,1)=1 AND COALESCE(p.blocked,0)<=?
+              AND COALESCE(u.password_hash,'')<>''""", (time.time(),))
+        allowed = (r for r in rows if user_can(dict(r), "menu.tasks"))
+    else:
+        flag = {"kiosk": "show_in_kiosk", "registry": "show_in_registry"}[section]
+        rows = db.execute(f"""SELECT u.id,username,role,permissions FROM users u
+            LEFT JOIN admin_profiles p ON p.uid=u.id WHERE (role='user' AND COALESCE(p.hide_{section},0)=0)
+            OR (role='admin' AND {flag}=1)""")
+        allowed = (r for r in rows if not is_kiosk(dict(r)))
+    return {r["username"]: r["id"] for r in sorted(allowed, key=lambda row: row["username"].casefold())}
+
+
+def staff_names(db, section):
+    return list(staff_options(db, section))
 
 
 def user_can(user: Optional[dict], perm: str) -> bool:

@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel
 
 from database import get_db
-from security import require_perm, staff_names
+from security import require_perm, staff_options
 
 router = APIRouter()
 
@@ -33,10 +33,13 @@ class ItemCreate(BaseModel):
     quantity: str
     urgency: str
     created_by: str
+    customer_uid: Optional[int] = None
     comment: Optional[str] = ""
     url: Optional[str] = ""
 
 class ItemUpdate(BaseModel):
+    previous: Optional[dict[str, Optional[str]]] = None
+    customer_uid: Optional[int] = None
     title: Optional[str] = None
     quantity: Optional[str] = None
     urgency: Optional[str] = None
@@ -46,6 +49,7 @@ class ItemUpdate(BaseModel):
 
 class StatusUpdate(BaseModel):
     status: str
+    previous: Optional[str] = None
 
 
 @router.get("/api/items")
@@ -63,12 +67,14 @@ def list_items(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/api/items/customers")
-def customers(db=Depends(get_db)):
-    return staff_names(db, "registry")
+def customers(with_ids: bool = False, db=Depends(get_db)):
+    choices = staff_options(db, "registry")
+    return list(choices.items()) if with_ids else list(choices)
 
 
-def check_customer(db, name):
-    if name not in staff_names(db, "registry"):
+def check_customer(db, name, expected_uid):
+    uid = staff_options(db, "registry").get(name)
+    if uid is None or (expected_uid is not None and uid != expected_uid):
         raise HTTPException(422, "Заказчик недоступен. Выберите другого сотрудника.")
 
 
@@ -82,7 +88,7 @@ def add_item(item: ItemCreate, request: Request, db: sqlite3.Connection = Depend
     if not title or not qty or not author:
         raise HTTPException(status_code=400, detail="Заполните поля")
     db.execute("BEGIN IMMEDIATE")
-    check_customer(db, author)
+    check_customer(db, author, item.customer_uid)
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     cur = db.cursor()
     cur.execute(
@@ -97,44 +103,77 @@ def add_item(item: ItemCreate, request: Request, db: sqlite3.Connection = Depend
 
 @router.patch("/api/items/{item_id}")
 def update_item(item_id: int, data: ItemUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    user = require_perm(request, db, "items.edit")
-    db.execute("BEGIN IMMEDIATE")
-    old = db.execute("SELECT * FROM items WHERE id = ?", (item_id,)).fetchone()
-    if not old: raise HTTPException(status_code=404, detail="Заявка не найдена")
-    
-    updates, params = [], []
-    if data.title is not None: updates.append("title = ?"); params.append(data.title.strip())
-    if data.quantity is not None: updates.append("quantity = ?"); params.append(data.quantity.strip())
-    if data.urgency is not None: updates.append("urgency = ?"); params.append(data.urgency)
-    if data.created_by is not None and data.created_by.strip() != old["created_by"]:
-        check_customer(db, data.created_by.strip())
-        updates.append("created_by = ?")
-        params.append(data.created_by.strip())
-    if data.comment is not None: updates.append("comment = ?"); params.append(data.comment.strip())
-    if data.url is not None: updates.append("url = ?"); params.append(_normalize_url(data.url))
-    
-    if not updates: return {"status": "no_change"}
-    
-    params.append(item_id)
-    db.execute(f"UPDATE items SET {', '.join(updates)} WHERE id = ?", params)
-    
-    now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    db.execute(
-        "INSERT INTO audit_log (entity_type, entity_id, action, user_id, user_name, details, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        ("item", item_id, "update", user["id"], user["username"], f"Редактирование заявки: {old['title']}", now)
-    )
-    db.commit()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        user = require_perm(request, db, "items.edit")
+        old = active_item(db, item_id)
+        proposed = {}
+        for field in ("title", "quantity", "urgency", "created_by", "comment", "url"):
+            value = getattr(data, field)
+            if value is not None:
+                proposed[field] = _normalize_url(value) if field == "url" else value.strip()
+        if any(field in proposed and not proposed[field] for field in ("title", "quantity", "urgency", "created_by")):
+            raise HTTPException(422, "Заполните наименование, количество, приоритет и заказчика.")
+
+        # Старые страницы отправляли всю форму без исходных значений.
+        # Одиночные целевые PATCH остаются совместимыми с прежним API.
+        if (data.previous is None and len(proposed) > 1) or (
+            data.previous is not None and not proposed.keys() <= data.previous.keys()
+        ):
+            raise HTTPException(409, "Обновите страницу и заново откройте заявку.")
+        conflicts = {}
+        changes = {}
+        for field, value in proposed.items():
+            current = old[field] or ""
+            if value == current:
+                continue
+            if data.previous is not None:
+                previous = data.previous[field] or ""
+                if value == previous:
+                    continue
+                if current != previous:
+                    conflicts[field] = current
+                    continue
+            changes[field] = value
+        if conflicts:
+            return JSONResponse({"detail": "Заявка изменилась. Выберите значение для каждого поля.",
+                                 "conflicts": conflicts}, status_code=409)
+        if not changes:
+            return {"status": "no_change"}
+        if "created_by" in changes:
+            check_customer(db, changes["created_by"], data.customer_uid)
+        assignments = ", ".join(f"{key}=?" for key in changes)
+        db.execute(f"UPDATE items SET {assignments} WHERE id=?", (*changes.values(), item_id))
+        db.execute(
+            "INSERT INTO audit_log (entity_type, entity_id, action, user_id, user_name, details, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?, ?)",
+            ("item", item_id, "update", user["id"], user["username"],
+             f"Редактирование заявки: {old['title']}", datetime.now().strftime("%d.%m.%Y %H:%M")),
+        )
     return {"status": "ok"}
+
+
+def active_item(db, item_id):
+    row = db.execute("SELECT * FROM items WHERE id=? AND COALESCE(is_deleted,0)=0", (item_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Заявка удалена или больше недоступна.")
+    return row
 
 
 @router.patch("/api/items/{item_id}/status")
 def change_status(item_id: int, data: StatusUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "items.edit")
-    if data.status not in ("active", "purchased", "archived"):
-        raise HTTPException(status_code=400, detail="Некорректный статус")
-    db.execute("UPDATE items SET status = ? WHERE id = ?", (data.status, item_id))
-    record_change(db, request, "item", "Изменён статус")
-    db.commit()
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        require_perm(request, db, "items.edit")
+        if data.status not in ("active", "purchased", "archived"):
+            raise HTTPException(status_code=400, detail="Некорректный статус")
+        current = active_item(db, item_id)["status"]
+        if current == data.status:
+            return {"status": "no_change"}
+        if data.previous is not None and data.previous != current:
+            raise HTTPException(409, "Статус уже изменился. Проверьте обновлённую заявку.")
+        db.execute("UPDATE items SET status = ? WHERE id = ?", (data.status, item_id))
+        record_change(db, request, "item", "Изменён статус")
     return {"status": "ok"}
 
 
