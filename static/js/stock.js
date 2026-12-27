@@ -11,12 +11,14 @@
   const search=byId('stockSearch');
   const category=search.querySelector('[name=category]');
   const extra=document.querySelector('.stock-more>div');
+  const stamp=document.querySelector('.count-stamp details');
   const home=document.createComment('summary');
   summary.before(home);
   const section=document.createElement('label');
   section.textContent='Раздел';
   category.setAttribute('form','stockSearch');
   function adaptStock(){
+    if(stamp)stamp.open=!small.matches;
     if(small.matches){
       extra.prepend(summary);
       if(filters){
@@ -134,8 +136,8 @@
   }
 
   const tools = byId('stockTools');
-  if (!tools) return;
   const table = byId('stockTable');
+  if (!tools || !table) return;
   const lastMove = location.hash.match(/^#changed-(\d+)$/);
   if (lastMove) {
     const changed = table.querySelector('[data-ref="'+lastMove[1]+'"]');

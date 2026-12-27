@@ -62,7 +62,7 @@ PANEL = """
 <button class="btn btn-primary" id="countFinish">Завершить инвентаризацию</button>
 </footer>
 </div></dialog>
-<script src="/static/js/inventory.js?v=47" defer></script>
+<script id="inventoryScript" src="/static/js/inventory.js?v=47" async></script>
 """
 
 
@@ -86,7 +86,16 @@ def status_banner(active, path="/uchet/tech-warehouse"):
  const btn=document.getElementById('openInventory');
  const box=document.getElementById('countBox');
  const inside=document.getElementById('countActivity');
+ if(box?.dataset.delete==='true' && !window.removeStock){
+   window.removeStock=()=>alert('Модуль склада ещё не готов. Повторите действие.');
+ }
  let revision=0;
+ // Отдельно проверяем готовность окна и право открыть текущий черновик.
+ let allowed=false;
+ function enableCount(){
+   if(btn)btn.disabled=!allowed || !window.openCount;
+ }
+ document.getElementById('inventoryScript')?.addEventListener('load',enableCount);
  window.setCountStatus=active=>{
    revision++;
    window.activeCountId=active?.id??null;
@@ -94,7 +103,8 @@ def status_banner(active, path="/uchet/tech-warehouse"):
    banner.hidden=!active;
    if(banner.textContent!==title)banner.textContent=title;
    if(btn){
-     btn.disabled=!!active&&!active.can_open;
+     allowed=!active || active.can_open;
+     enableCount();
      btn.textContent=!active?'Инвентаризация':active.own?'Продолжить инвентаризацию':
        active.can_open?'Открыть инвентаризацию':'Идёт инвентаризация';
    }

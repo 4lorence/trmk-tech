@@ -66,7 +66,7 @@ DOCUMENTS_HTML = r"""<!DOCTYPE html>
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/documents.css?v=19">
+<link rel="stylesheet" href="/static/documents.css">
 <script src="/static/js/documents.js?v=49" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">

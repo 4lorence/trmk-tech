@@ -135,6 +135,7 @@ def check_navigation(page, client, db):
     page.wait_for_function("""!document.body.classList.contains('opening-page') &&
         !document.querySelector('.bottom-nav').style.getPropertyValue('--target')""")
     assert page.url == base + '/tasks'
+    assert not page.locator('.page-arrival').count()
 
     # Реальное касание Chromium создаёт click с isPrimary=false. При медленном
     # ответе проверяем промежуточный кадр, а не только конечную страницу.
@@ -147,6 +148,14 @@ def check_navigation(page, client, db):
       const nav = document.querySelector('.bottom-nav');
       nav.addEventListener('click', () => setTimeout(() => {
         sessionStorage.setItem('test.slot', nav.style.getPropertyValue('--target'));
+        const overlay = document.querySelector('.page-arrival');
+        sessionStorage.setItem('test.transition', overlay?.innerText || '');
+        // Даже при повторном касании допускается только один переход.
+        window.addEventListener('click',event=>{
+          sessionStorage.setItem('test.repeated',String(event.defaultPrevented));
+          event.preventDefault();
+        },{once:true});
+        nav.querySelector('a[href="/uchet/tech-warehouse"]').click();
       }, 210), {once:true});
       window.trmkMobile.dockBadge(7);
     }""")
@@ -158,6 +167,8 @@ def check_navigation(page, client, db):
     });""")
     switch(TECH.path)
     assert page.evaluate("sessionStorage.getItem('test.slot')") == '2'
+    assert 'Загрузка' in page.evaluate("sessionStorage.getItem('test.transition')")
+    assert page.evaluate("sessionStorage.getItem('test.repeated')") == 'true'
     assert page.evaluate('firstBadge') == '7'
     assert page.locator('.bottom-nav').evaluate("e => getComputedStyle(e).viewTransitionName") == 'none'
     page.wait_for_function("document.querySelector('.bottom-nav .notice-badge').textContent !== '7'")

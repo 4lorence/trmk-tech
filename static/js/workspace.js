@@ -139,6 +139,140 @@ window.workUI = (() => {
     for(const f of native){f.removeAttribute('aria-busy');delete f.dataset.uxSubmitting;}
     native.clear();
   });
+  // Разметка может прийти раньше скриптов. Запоминаем только последнее открытие
+  // окна/панели. Ни кнопки записи, ни ссылки, ни запуск сверки не воспроизводим.
+  function earlyControls() {
+    const openers = [
+      'button[onclick="toggleDrawer()"]', '#drawer button[onclick="openSearch()"]',
+      '#drawer button[onclick="toggleTheme()"]', '.stock-more button[onclick^="toggleBox("]',
+      '.find-all', '[data-notice-open]', '.registry button[onclick="openAddModal()"]',
+      '.akb .add-btn', '.tasks-page .fab', '#tabBtnTasks', '#tabBtnStats', '#btnNewArticle',
+      '#tab-articles', '#tab-videos', '#newModel', '#historyOpen', '#addPrinter',
+      '#treeToggle', '.mobile-filters', '#stockTable .show-card', '#stockFocus', '#akbFocus'
+    ].join(',');
+    const init = new AbortController();
+    const options = {capture:true, signal:init.signal};
+    let waiting, timer;
+    function clear(){
+      clearTimeout(timer);
+      waiting?.removeAttribute('data-waiting');
+      waiting?.removeAttribute('aria-busy');
+      waiting = null;
+    }
+    function explain(message) {
+      const note = document.createElement('div');
+      note.className = 'startup-note';
+      note.setAttribute('role','status');
+      note.textContent = message;
+      document.body.append(note);
+      setTimeout(()=>note.remove(),3000);
+    }
+    document.addEventListener('keydown', clear, options);
+    document.addEventListener('pointerdown', clear, options);
+    document.addEventListener('visibilitychange', clear, options);
+    window.addEventListener('pagehide', clear, options);
+    document.addEventListener('click', event => {
+      if (!event.isTrusted || !id('drawer') || event.defaultPrevented) return;
+      clear();
+      const b = event.target.closest('button');
+      if (!b || b.disabled || b.form) return;
+      const isOpener = b.matches(openers);
+      if (!isOpener && !b.matches('.row-del,.user-actions button,#drawer .rail-compact')) return;
+      event.stopImmediatePropagation();
+      event.preventDefault();
+      if (!isOpener) return explain('Страница загружается. Повторите действие через несколько секунд.');
+      waiting = b;
+      b.setAttribute('data-waiting','');
+      b.setAttribute('aria-busy','true');
+      timer = setTimeout(()=>{
+        clear();
+        explain('Страница загружается дольше обычного. Повторите действие.');
+      }, 5000);
+    }, options);
+    document.addEventListener('DOMContentLoaded', () => {
+      init.abort();
+      const b = waiting;
+      clear();
+      // Дожидаемся остальных обработчиков DOMContentLoaded, включая настройку прав и меню.
+      if (b) setTimeout(()=>{
+        if (!b.isConnected || b.disabled || b.form || !b.getClientRects().length ||
+            document.hidden || document.querySelector('dialog[open],.modal-overlay.show')) return;
+        const fn = b.getAttribute('onclick')?.match(/^([a-zA-Z]+)\(/)?.[1];
+        if (fn && typeof window[fn] !== 'function') return explain('Не удалось загрузить страницу. Обновите её.');
+        b.click();
+      },0);
+    },{once:true});
+  }
+  earlyControls();
+
+  // Только обычные переходы по ссылкам. Историей и уходом с формы управляет браузер.
+  function navigationFeedback(){
+    const mobile = window.trmkMobile?.mobile;
+    const nav = '.bottom-nav a[href], #drawer a.drawer-link[href], .stock-tabs a[href]';
+    const warmed = new Set();
+    let target, timeout, surface;
+    function reset(){
+      clearTimeout(timeout);
+      document.body.classList.remove('opening-page');
+      surface?.remove();
+      target = surface = null;
+      document.querySelector('.bottom-nav')?.style.removeProperty('--target');
+    }
+    // Один статический стиль при намерении перейти. HTML, API и видео не запрашиваем.
+    document.addEventListener('pointerdown', e => {
+      const a = e.target.closest(nav);
+      const connection = navigator.connection;
+      if (!mobile?.matches || !a || a.pathname === location.pathname || e.button !== 0 ||
+          connection?.saveData || /2g/.test(connection?.effectiveType) || navigator.deviceMemory <= 2) return;
+      const href = a.dataset.style;
+      if (!href || warmed.has(href)) return;
+      warmed.add(href);
+      const link = document.createElement('link');
+      link.rel = 'prefetch';
+      link.as = 'style';
+      link.href = href;
+      document.head.append(link);
+    },{passive:true});
+    document.addEventListener('click', e => {
+      const a = e.target.closest('a[href]');
+      if (!a || a.origin !== location.origin || a.target || a.hasAttribute('download') ||
+          e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.defaultPrevented) return;
+      const preview = mobile?.matches && a.matches(nav) &&
+        (a.pathname !== location.pathname || a.search !== location.search);
+      if (preview && a.href === target) {
+        e.preventDefault();
+        return;
+      }
+      if (!preview && a.pathname === location.pathname) return;
+      if (target) {
+        clearTimeout(timeout);
+        surface?.remove();
+        surface = null;
+      }
+      target = a.href;
+      document.body.classList.add('opening-page');
+      timeout = setTimeout(reset, 5000);
+      if (preview) {
+        if (document.body.classList.contains('drawer-open')) window.toggleDrawer?.();
+        surface = document.createElement('div');
+        surface.className = 'page-arrival';
+        surface.setAttribute('role','status');
+        const title = document.createElement('strong');
+        title.textContent = a.title || a.textContent.trim();
+        surface.append(title,'Загрузка…');
+        document.body.append(surface);
+      }
+      setTimeout(()=>{if(e.defaultPrevented && target===a.href)reset();},0);
+    });
+    window.addEventListener('beforeunload',event=>{
+      setTimeout(()=>{if(event.defaultPrevented)reset();},0);
+    });
+    window.addEventListener('pagehide',reset);
+    window.addEventListener('pageshow',reset);
+    window.navigation?.addEventListener('navigateerror',reset);
+    document.addEventListener('keydown',e=>{if(e.key==='Escape' && target)reset();});
+  }
+
   let leaving=false;
   document.addEventListener('DOMContentLoaded',()=>{
     if(!id('drawer'))return;
@@ -172,15 +306,7 @@ window.workUI = (() => {
         return {query:safe.toString()};
       });
     }
-    document.addEventListener('click',e=>{
-      const a=e.target.closest('a[href]');
-      if(a&&a.origin===location.origin&&a.pathname!==location.pathname&&!a.target&&!a.download&&
-         !e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey&&!e.defaultPrevented){
-        document.body.classList.add('opening-page');
-        setTimeout(()=>document.body.classList.remove('opening-page'),5000);
-      }
-    });
-    window.addEventListener('pageshow',()=>document.body.classList.remove('opening-page'));
+    navigationFeedback();
   });
 
   function ask(message, action='Подтвердить', danger=false) {

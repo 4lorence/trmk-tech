@@ -51,7 +51,7 @@ AKB_HTML = r"""<!DOCTYPE html>
 body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px;}
 __DRAWER_CSS__
 </style>
-<link rel="stylesheet" href="/static/akb.css?v=22">
+<link rel="stylesheet" href="/static/akb.css">
 <script src="/static/js/akb.js?v=43" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">

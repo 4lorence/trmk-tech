@@ -15,21 +15,34 @@ def _admin_lists(user=None):
     return f'<div class="admin-lists"><b>Показывать в списках</b>{controls}</div>'
 
 
+ADMIN_SECTIONS = {
+    "users": "Пользователи", "roles": "Роли", "sessions": "Сессии",
+    "history": "Журнал", "visits": "Посещения", "analytics": "Аналитика склада",
+    "backups": "Копии", "server": "Сервер", "settings": "Настройки", "updates": "Обновления",
+}
+
+
 def _render_user_row(u) -> str:
     uid = u.get("id") or 0
     name = _esc(u.get("username") or "")
     role = u.get("role") or "user"
     has_login = bool(u.get("password_hash"))
+    initial = _esc((u.get("username") or "")[:1].upper())
+    portrait = f'<span class="portrait" aria-hidden="true">{initial}</span>'
+    activity = '<p class="muted profile-loading" aria-hidden="true">Загрузка…</p>'
+    profile = '<button type="button" class="aBtn profile-loading" disabled>Профиль</button>'
     
     if role == "admin":
         return f"""
         <div class="user-item admin-row" data-uid="{uid}">
           <div class="user-row">
-            <div class="user-info">
+            <div class="user-info">{portrait}
               <span class="user-name">{name}</span>
               <span class="chip chip-med">Администратор</span>
               {'<span class="chip chip-low" style="color:var(--success)">Вход</span>' if has_login else ''}
+              {activity}
             </div>
+            {profile}
           </div>
           {_admin_lists(u)}
         </div>"""
@@ -52,12 +65,13 @@ def _render_user_row(u) -> str:
     return f"""
     <details class="user-item" data-uid="{uid}">
       <summary class="user-row">
-        <div class="user-info">
+        <div class="user-info">{portrait}
           <span class="user-name">{name}</span>
           <span class="chip chip-low">Пользователь</span>
           {login_badge}
+          {activity}
         </div>
-        <div class="user-actions">
+        <div class="user-actions">{profile}
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" aria-label="Пароль" title="Пароль">{ICONS["key"]}</button>
           <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}</button>
         </div>
@@ -279,7 +293,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css?v=38"><script defer src="/static/js/admin.js?v=49"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js?v=51"></script></head>
 <body class="admin3" data-more="__MORE__" data-report-zone="__REPORT_ZONE__" data-admin-id="__ADMIN_ID__">
 __DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
@@ -293,16 +307,18 @@ __DRAWER_HTML__
     </div>
   </div>
 
-  <nav class="tabs" aria-label="Администрирование"></nav>
-  <div id="alerts" hidden></div>
+  <nav class="tabs" aria-label="Администрирование">__ADMIN_TABS__</nav>
+  <select class="select admin-jump" aria-label="Раздел администрирования"
+          onchange="location.assign('?tab='+this.value)">__ADMIN_OPTIONS__</select>
+  <div id="alerts" role="status" __ALERT_STATE__></div>
   <div id="adminPage" hidden></div>
   <div id="tab-users" class="tab-content __CONTENT_USERS__">
     <div class="panel">
-      <div class="ux-tools"><input id="findUser" class="input search" type="search" placeholder="Найти пользователя" aria-label="Найти пользователя"><button id="userReset" class="btn" hidden>Сбросить</button><small id="userFound" role="status"></small></div>
+      <div class="ux-tools"><input id="findUser" class="input search" type="search" placeholder="Найти пользователя" aria-label="Найти пользователя"><button id="userReset" class="btn" hidden>Сбросить</button><small id="userFound" role="status">Найдено __USERS_COUNT__ из __USERS_COUNT__</small></div>
       <h2>Учетные записи (__USERS_COUNT__)</h2>
       <details class="add-user-box">
         <summary class="add-user-summary">Добавить пользователя</summary>
-        <form method="POST" action="/api/admin/users" class="user-form">
+        <form method="POST" action="/api/admin/users" class="user-form" inert>
           <div class="user-form-row">
             <input type="text" name="username" class="input" placeholder="Имя / позывной" required maxlength="80">
             <input type="password" name="password" class="input" placeholder="Пароль (опц.)" autocomplete="new-password">
@@ -319,7 +335,7 @@ __DRAWER_HTML__
           </p>
         </form>
       </details>
-      <div class="user-list">__USER_ROWS__</div>
+      <div class="user-list" inert>__USER_ROWS__</div>
     </div>
   </div>
 
@@ -533,6 +549,14 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
             add_checks += f'<label class="perm-check"><input type="checkbox" name="perm" value="{key}"> {label}</label>'
         add_checks += '</div></div>'
 
+    links, options = [], []
+    for key, title in ADMIN_SECTIONS.items():
+        active = " active" if key == active_tab else ""
+        current = ' aria-current="page"' if key == active_tab else ""
+        selected = " selected" if key == active_tab else ""
+        links.append(f'<a href="?tab={key}" class="tab-btn{active}"{current}>{title}</a>')
+        options.append(f'<option value="{key}"{selected}>{title}</option>')
+
     user_rows = "".join(_render_user_row(u) for u in users)
     audit_rows_html = _render_audit_rows(audit_rows)
     visit_rows_html = _render_visit_rows(visit_rows)
@@ -596,6 +620,9 @@ def render_admin_page(users: list, audit_rows: list, visit_rows: list, active_ta
 
     return (
         ADMIN_HTML
+        .replace("__ALERT_STATE__", 'class="checking" aria-label="Проверяем состояние сервера"' if active_tab == "users" else "hidden")
+        .replace("__ADMIN_TABS__", "".join(links))
+        .replace("__ADMIN_OPTIONS__", "".join(options))
         .replace("__USERS_COUNT__", str(len(users)))
         .replace("__ADMIN_LISTS__", _admin_lists())
         .replace("__ADD_CHECKS__", add_checks)

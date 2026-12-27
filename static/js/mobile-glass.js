@@ -68,19 +68,9 @@
     }, {signal});
     nav.addEventListener('click', event => {
       preview(event);
-      setTimeout(() => { if (event.defaultPrevented || !document.body.classList.contains('opening-page')) reset(); }, 0);
+      // Подтверждённый переход, его отмену и повторные касания ведёт workspace.js.
+      setTimeout(() => { if (!document.body.classList.contains('opening-page')) reset(); }, 0);
     }, {signal});
-    window.addEventListener('beforeunload', event => {
-      // Обработчик формы может зарегистрироваться после подключения меню.
-      setTimeout(() => {
-        if (event.defaultPrevented) {
-          reset();
-          document.body.classList.remove('opening-page');
-        }
-      }, 0);
-    }, {signal});
-    window.addEventListener('pageshow', reset, {signal});
-    window.navigation?.addEventListener('navigateerror', reset, {signal});
     signal.addEventListener('abort', reset, {once:true});
   }
 

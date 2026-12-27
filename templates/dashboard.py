@@ -49,7 +49,7 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
     return f"""<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Главная · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
-<style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css?v=12"></head>
+<style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css"></head>
 <body class="dashboard-page">
 {build_drawer(user,"dashboard")}
 <main class="wrap overview">

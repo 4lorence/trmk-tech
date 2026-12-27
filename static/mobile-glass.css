@@ -307,3 +307,41 @@ body #glassSettings {
   html[data-glass]:not([data-still],[data-lite]) body:has(#drawer):not(.farm)>.wrap {animation:mobile-arrive .14s ease-out}
 }
 @keyframes mobile-arrive {from {opacity:.85}}
+
+.page-arrival {display:none}
+/* Верхняя строка поиска остаётся на экране, прокручиваются только результаты. */
+@media screen and (max-width:760px), screen and (max-width:1099px) and (pointer:coarse) {
+  #drawer .drawer-link kbd,.find-all kbd {display:none}
+  body:has(#drawer) #searchModal {
+    align-items:flex-start;top:var(--search-top,0px);bottom:auto;height:var(--search-height,100dvh);
+    padding:max(8px,env(safe-area-inset-top)) max(8px,env(safe-area-inset-right))
+            max(8px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
+    overflow:hidden
+  }
+  body:has(#drawer) #searchModal .search-modal-content {
+    display:flex;flex-direction:column;margin:0;padding:0;max-height:100%;overflow:hidden
+  }
+  body:has(#drawer) #searchModal .search-header {padding:6px 8px 6px 14px;gap:8px}
+  body:has(#drawer) #searchModal input {font-size:16px;min-height:44px}
+  body:has(#drawer) #searchModal .search-results {
+    min-height:0;max-height:none;overflow-y:auto;scroll-padding:8px
+  }
+  #searchModal .search-hint {padding:16px 8px}
+  .page-arrival {
+    display:block;position:fixed;z-index:59;inset:0;overflow:hidden;padding:max(20px,env(safe-area-inset-top)) 16px;
+    background:var(--bg-base);color:var(--text-secondary);font-size:14px;touch-action:pan-x pinch-zoom;
+  }
+  .page-arrival strong {
+    display:block;color:var(--text-primary);font-size:clamp(21px,5vw,25px);
+    overflow-wrap:anywhere;letter-spacing:-.03em;margin:4px 0 8px
+  }
+  .page-arrival::after {
+    content:'';display:block;margin-top:22px;border-radius:16px;
+    height:96px;background:var(--surface-1);border:1px solid var(--border-color);
+    box-shadow:0 108px var(--surface-1),0 216px var(--surface-1);
+  }
+  @media (prefers-reduced-motion:no-preference) {
+    html:not([data-still],[data-lite]) .page-arrival {animation:page-in .14s ease-out both}
+    @keyframes page-in {from {opacity:0} to {opacity:1}}
+  }
+}

@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run():
     from app import app
-    from templates.shared import UI_ASSETS
+    from templates.shared import CACHED_ASSETS, UI_ASSETS
     import database
     from security import pwd_context
 
@@ -91,12 +91,13 @@ def run():
                     assert context.request.get(url + '/static/js/app.js').status == 403
                 else:
                     assert context.request.get(url + '/kiosk').status == 403
-                    for asset, version in UI_ASSETS.items():
+                    for asset, version in CACHED_ASSETS.items():
                         target = url + asset + '?' + version
                         assert guest.get(target).status == 401
                         result = context.request.get(target)
                         assert result.status == 200 and 'immutable' in result.headers['cache-control']
                     assert 'immutable' not in context.request.get(url+'/static/js/app.js?v=old').headers.get('cache-control','')
+                    assert 'immutable' not in context.request.get(url+'/static/stock.css?v=old').headers.get('cache-control','')
                     for private in ('/', '/api/notifications?summary=true', '/uchet/tech-warehouse'):
                         assert 'no-store' in context.request.get(url+private).headers['cache-control']
                     page.goto(url + '/tasks')
@@ -104,6 +105,22 @@ def run():
                       .filter(r => r.name.includes('/static/') && r.transferSize === 0 && r.decodedBodySize > 0)
                       .map(r => new URL(r.name).pathname)""")
                     assert set(UI_ASSETS) <= set(reused), reused
+                    # Касание разрешённой ссылки прогревает только CSS и учитывает экономию трафика.
+                    styles = page.evaluate("""() => {
+                      const link = document.querySelector('.bottom-nav a[href="/uchet/tech-warehouse"]');
+                      const connection = {saveData:true, effectiveType:'4g'};
+                      Object.defineProperty(navigator,'connection',{value:connection});
+                      Object.defineProperty(navigator,'deviceMemory',{value:4});
+                      const hints = () => [...document.querySelectorAll('link[rel=prefetch]')].map(e=>e.getAttribute('href'));
+                      const touch = () => link.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,button:0}));
+                      touch();
+                      const limited = hints();
+                      connection.saveData = false;
+                      touch();
+                      touch();
+                      return [limited,hints()];
+                    }""")
+                    assert styles == [[], ['/static/stock.css?' + CACHED_ASSETS['/static/stock.css']]]
                     page.goto(url + '/')
                 page.reload()
                 assert page.url == url + path

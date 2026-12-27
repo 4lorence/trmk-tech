@@ -50,21 +50,8 @@
     page.append(p);
     return p;
   };
-  const tabs={users:'Пользователи',roles:'Роли',sessions:'Сессии',history:'Журнал',visits:'Посещения',analytics:'Аналитика склада',backups:'Копии',server:'Сервер',settings:'Настройки',updates:'Обновления'};
   const params=new URLSearchParams(location.search);
-  const tab=Object.hasOwn(tabs,params.get('tab'))?params.get('tab'):'users';
-  const jump=el('select','select admin-jump');
-  jump.setAttribute('aria-label','Раздел администрирования');
-  for(const [key,name] of Object.entries(tabs)){
-    jump.add(new Option(name,key));
-    const a=link(name,'?tab='+key);
-    a.className='tab-btn'+(key===tab?' active':'');
-    if(key===tab)a.setAttribute('aria-current','page');
-    $('.tabs').append(a);
-  }
-  jump.value=tab;
-  jump.onchange=()=>location.assign('?tab='+jump.value);
-  $('.tabs').after(jump);
+  const tab=$('.admin-jump').value;
   if(['history','visits'].includes(tab)){
     const form=el('form','aLine');
     const input=el('input','input'), day=el('input','input');
@@ -166,7 +153,8 @@
     modal.showModal();
   }
   let labels;
-  function users(data){
+  // Формы, локальный фильтр и навигация не зависят от загрузки профилей.
+  function setupUsers(){
     const form=$('form.user-form');
     const preset=presets();
     preset.options[0].text='Выбрать шаблон прав';
@@ -192,7 +180,7 @@
     };
     const query=$('#findUser');
     const saved=workUI.read();
-    workUI.apply(['findUser'],saved);
+    if(!query.value)workUI.apply(['findUser'],saved);
     workUI.remember(()=>workUI.values(['findUser']));
     query.oninput=()=>{
       let count=0;const rows=[...document.querySelectorAll('.user-item')];
@@ -203,16 +191,27 @@
     $('#userReset').onclick=()=>{const old=query.value;query.value='';query.oninput();toast('Поиск сброшен','info',()=>{query.value=old;query.oninput();});};
     query.oninput();
     workUI.restore(saved.pos);
+    form.inert=false;
+    $('.user-list').inert=false;
+  }
+  function users(data){
     for(const u of data.users){
       const row=$('.user-item[data-uid="'+u.id+'"]');
       if(!row)continue;
       const info=$('.user-info',row);
-      const photo=el(u.photo?'img':'span','portrait',u.photo?'':u.username[0].toUpperCase());
-      if(u.photo)photo.src='/api/admin/users/'+u.id+'/avatar';
-      info.prepend(photo);
-      info.append(hint(u.blocked>Date.now()/1000?'Заблокирован до '+when(u.blocked):'Активность · '+when(u.last_seen)));
-      ($('.user-actions',row)||$('.user-row',row)).prepend(button('Профиль',()=>profile(u,data.me)));
+      if(u.photo){
+        const photo=el('img','portrait');
+        photo.alt='';
+        photo.onload=()=>$('.portrait',info)?.replaceWith(photo);
+        photo.src='/api/admin/users/'+u.id+'/avatar';
+      }
+      $('.profile-loading',info).replaceWith(hint(u.blocked>Date.now()/1000?'Заблокирован до '+when(u.blocked):'Активность · '+when(u.last_seen)));
+      $('button.profile-loading',row).replaceWith(button('Профиль',()=>profile(u,data.me)));
     }
+    clearPendingProfiles();
+  }
+  function clearPendingProfiles(){
+    for(const stub of document.querySelectorAll('.user-item .profile-loading'))stub.remove();
   }
   function sessions(data){
     const p=panel('Активные сессии · '+data.sessions.length,hint('Время последнего обращения обновляется раз в минуту. IP может принадлежать прокси.'),button('Обновить',()=>location.reload()));
@@ -490,6 +489,7 @@
   }
   async function start(){
     if(tab==='analytics'){await analytics();return;}
+    if(tab==='users')setupUsers();
     const data=await api('overview');
     labels=data.labels;
     $('#summary').textContent='Пользователи '+data.users.length+' · Сессии '+data.sessions.length+' · '+data.version;
@@ -506,9 +506,18 @@
       }
     }
     const d=await api('status');
+    const alerts=$('#alerts');
+    if(tab==='users'){
+      alerts.classList.remove('checking');
+      alerts.removeAttribute('aria-label');
+      if(!d.warnings.length){
+        alerts.classList.add('healthy');
+        alerts.textContent='Предупреждений нет';
+      }
+    }
     if(d.warnings.length){
-      const alerts=$('#alerts'); alerts.hidden=false;
-      for(const w of d.warnings) alerts.append(el('div','',w));
+      alerts.hidden=false;
+      for(const w of d.warnings)alerts.append(el('div','',w));
     }
     if(tab==='backups')backups(d,data.settings);
     if(tab==='server')server(d,data.version);
@@ -516,5 +525,12 @@
   }
   start().then(()=>{
     if (tab!=='users' && [...params.keys()].every(k=>k==='tab')) workUI.rememberScroll('/admin/'+tab);
-  }).catch(e=>{const n=$('#alerts'); n.hidden=false; n.textContent=e.message;});
+  }).catch(e=>{
+    clearPendingProfiles();
+    const n=$('#alerts');
+    n.classList.remove('checking','healthy');
+    n.removeAttribute('aria-label');
+    n.hidden=false;
+    n.textContent=e.message;
+  });
 })();
