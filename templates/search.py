@@ -35,6 +35,7 @@ h1{font-size:15px;font-weight:700;color:var(--text-primary)}
 __DRAWER_CSS__
 </style>
 </head><body class="search-page">
+__DRAWER_HTML__
 <div class="wrap" role="main">
   <div class="glass header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
@@ -74,7 +75,6 @@ __DRAWER_CSS__
   </div>
 </div>
 
-__DRAWER_HTML__
 <script>
 __DRAWER_JS__
 __THEME_JS__

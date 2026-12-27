@@ -48,8 +48,10 @@ def legacy_page(user, rows, history):
     <script>{THEME_INIT_SCRIPT}</script><style>{DRAWER_CSS}
     details{{padding:14px;border-bottom:1px solid var(--border-color);overflow-wrap:anywhere}}
     summary{{cursor:pointer}}details ul{{margin:10px 20px}}details p{{margin-top:8px}}
-    </style></head><body><main class="wrap"><header class="header">
+    </style></head><body>
+    {build_drawer(user, "warehouse")}
+    <main class="wrap"><header class="header">
     <button class="burger" onclick="toggleDrawer()">☰</button><h1>Архив до перехода</h1>
     <a class="btn btn-ghost" href="/uchet/warehouse">К остаткам</a></header>
     <p>Прежние количества и движения доступны только для просмотра. В текущий остаток они не входят.</p>
-    {''.join(entries)}</main>{build_drawer(user, "warehouse")}</body></html>""")
+    {''.join(entries)}</main></body></html>""")

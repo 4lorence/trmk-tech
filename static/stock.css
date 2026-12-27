@@ -187,3 +187,16 @@ body.stock-page .wrap>.header{margin:0}
 #stockCard #cardError{color:var(--danger);font-weight:600}
 #cardName:disabled{cursor:not-allowed;background:var(--surface-2)}
 #cardForm label{min-width:0}
+
+/* Скрытие действует и на строки, ещё поступающие в браузер. */
+#stockTable[data-hide~=category] [data-col=category],
+#stockTable[data-hide~=unit] [data-col=unit],
+#stockTable[data-hide~=total_in] [data-col=total_in],
+#stockTable[data-hide~=total_out] [data-col=total_out],
+#stockTable[data-hide~=minimum] [data-col=minimum],
+#stockTable[data-hide~=location] [data-col=location] {display:none!important}
+@media screen and (max-width:760px) {
+  /* При разборе страницы сводка и выбор раздела уже зарезервированы под меню. */
+  html:is([data-glass],[data-solid]) .stock-page .wrap > #stockSummary,
+  html:is([data-glass],[data-solid]) .stock-page[data-list] #stockSearch > [name=category] {display:none}
+}

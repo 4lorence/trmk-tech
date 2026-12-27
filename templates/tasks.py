@@ -19,6 +19,7 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 
 .tabs {display: flex; gap: 4px; padding: 4px; background: var(--surface-1); border-radius: var(--radius-md); overflow-x: auto; margin-bottom: 16px;}
 .tab-btn {flex: 1; padding: 10px; border-radius: var(--radius-sm); border: none; font-family: inherit; font-size: 13px; font-weight: 500; color: var(--text-secondary); background: transparent; cursor: pointer; transition: 0.15s; display: flex; align-items: center; justify-content: center; gap: 8px; white-space: nowrap;}
+.tasks-page[data-assign=false] #tabBtnStats {display:none}
 .tab-btn:hover { color: var(--text-primary); }
 .tab-btn.active { background: var(--surface-2); color: var(--text-primary); font-weight: 600;}
 .tab-content { display: none; flex-direction: column; gap: 12px; }
@@ -90,7 +91,8 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 __DRAWER_CSS__
 </style>
 </head>
-<body class="tasks-page">
+<body class="tasks-page" data-assign="__CAN_ASSIGN__">
+__DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
 <div class="wrap" role="main">
   <div class="glass header">
@@ -105,7 +107,7 @@ __DRAWER_CSS__
   <div>
     <div class="tabs">
       <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">""" + ICONS["tasks"] + r""" Список задач</button>
-      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')" style="display:none">""" + ICONS["stats"] + r""" Сводка по бойцам</button>
+      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')">""" + ICONS["stats"] + r""" Сводка по бойцам</button>
     </div>
     
     <div id="tab-tasks" class="tab-content active">
@@ -163,7 +165,7 @@ __DRAWER_CSS__
   </div>
 </div>
 
-__DRAWER_HTML__
+
 
 <script>
 const CAN_ASSIGN = __CAN_ASSIGN__;
@@ -187,7 +189,6 @@ function showAssignees(choices, choose=false) {
   }
 }
 if (CAN_ASSIGN) {
-  document.getElementById('tabBtnStats').style.display = 'flex';
   document.getElementById('assignBox').style.display = 'block';
   showAssignees(__USERS_LIST__);
   taskAssign.onchange=()=>{assignError.textContent='';};

@@ -55,6 +55,7 @@ __DRAWER_CSS__
 <script src="/static/js/akb.js?v=43" defer></script>
 </head>
 <body class="akb" data-account="__ACCOUNT__">
+__DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="header">
@@ -66,8 +67,9 @@ __DRAWER_CSS__
     </div>
   </div>
   <nav id="akbStats" aria-label="Количество по категориям"></nav>
-  <div class="akb-tools">
+  <div class="akb-tools foldable">
     <input id="searchField" type="search" class="search" aria-label="Поиск по АКБ" placeholder="Поиск по АКБ…" title="Ёмкость, химия, категория или примечание">
+    <button type="button" class="btn btn-ghost mobile-filters" aria-expanded="false">Фильтры</button>
     <select class="select" id="akbCategory" aria-label="Категория"><option value="">Все категории</option>__CATEGORY_OPTIONS__</select>
     <select class="select" id="akbChem" aria-label="Химия"><option value="">Вся химия</option>__CHEM_OPTIONS__</select>
     <select class="select" id="akbStock" aria-label="Наличие"><option value="">Все остатки</option><option value="yes">В наличии</option><option value="no">Нет в наличии</option></select>
@@ -143,6 +145,6 @@ __DRAWER_CSS__
   </div>
 </div>
 
-__DRAWER_HTML__
+
 
 </body></html>"""

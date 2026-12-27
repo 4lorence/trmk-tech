@@ -1,10 +1,14 @@
 """Общий интерфейс двух независимых складов."""
+from pathlib import Path
 from urllib.parse import urlencode
 from templates.shared import ICONS
 from templates.stock_cards import tools
 from stock_details import COLUMNS, LEVELS
 from stock_config import TECH, UNIT
 from utils import _esc, _fmt_num
+
+
+STOCK_LAYOUT = (Path(__file__).resolve().parents[1] / "static" / "js" / "stock-layout.js").read_text(encoding="utf-8")
 
 
 def _fmt(v) -> str:
@@ -326,6 +330,7 @@ def render_tech_warehouse_page(
             headers += f'<th data-col="{col}">{selector}{heading}</th>'
         table_html = f"""
         <table id="stockTable">
+          <script>{STOCK_LAYOUT}</script>
           <thead>
             <tr>
               {headers}
@@ -468,11 +473,12 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
-<link rel="stylesheet" href="/static/stock.css?v=24">
+<link rel="stylesheet" href="/static/stock.css?v=49">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=45" defer></script>
+<script src="/static/js/stock.js?v=49" defer></script>
 </head>
-<body class="stock-page" data-pref="{preferences}">
+<body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>
+{drawer_html}
 {inventory_ui}
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
@@ -519,7 +525,6 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 
 {_totals_dialog(unit_totals)}
 {fab_and_modal}
-{drawer_html}
 
 <script>
 async function saveStockNote(event,form) {{

@@ -514,5 +514,7 @@
     if(tab==='server')server(d,data.version);
     if(tab==='updates') panel('Версия · '+data.version,hint('История установленных изменений'),...d.changes.map(c=>el('div','aRecord',c)));
   }
-  start().catch(e=>{const n=$('#alerts'); n.hidden=false; n.textContent=e.message;});
+  start().then(()=>{
+    if (tab!=='users' && [...params.keys()].every(k=>k==='tab')) workUI.rememberScroll('/admin/'+tab);
+  }).catch(e=>{const n=$('#alerts'); n.hidden=false; n.textContent=e.message;});
 })();

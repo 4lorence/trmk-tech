@@ -887,7 +887,11 @@
   }
   setAms(prefs.ams!==false);
   setView(prefs.view);
-  load();
+  const lastPosition = workUI.read().pos;
+  load().then(() => {
+    if (!window.scrollY && !location.hash && matchMedia('(max-width:760px)').matches)
+      workUI.restore(lastPosition);
+  });
   setInterval(()=>{if(!document.hidden&&!loading)refresh();},5000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!loading)refresh();});
   window.addEventListener('online',()=>{if(!loading)refresh();});

@@ -59,24 +59,33 @@ __DRAWER_CSS__
 <link rel="stylesheet" href="/static/registry.css?v=38">
 </head>
 <body class="registry" data-account="__REGISTRY_USER__">
+__DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="header">
     <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
     <h1>Реестр закупок</h1>
-    <div class="reg-actions">
-      <button class="btn btn-primary" onclick="openAddModal()">＋ Новая заявка</button>
-      <button class="btn btn-ghost" onclick="exportExcel()">""" + ICONS["download"] + r""" Excel</button>
-      <button class="btn btn-ghost" id="summaryToggle" aria-controls="summary" aria-expanded="true">Скрыть сводку</button>
+    <div class="reg-actions" data-actions="Закупки">
+      <button class="btn btn-primary" onclick="openAddModal()"><span class="wide-label">＋ Новая заявка</span><span class="phone-label">＋ Заявка</span></button>
+      <button class="btn btn-ghost" data-secondary onclick="exportExcel()">""" + ICONS["download"] + r""" Excel</button>
+      <button class="btn btn-ghost" id="summaryToggle" data-secondary aria-controls="summary" aria-expanded="true">Скрыть сводку</button>
     </div>
   </div>
   <div id="summary">
+    <script>
+      if (matchMedia('(max-width:760px)').matches) {
+        let collapsed = true;
+        try { collapsed = JSON.parse(localStorage.getItem('registry.view.' + document.body.dataset.account))?.collapsed ?? true; }
+        catch {}
+        document.getElementById('summary').hidden = collapsed;
+      }
+    </script>
     <span>Всего <b id="totalAll"></b></span>
     <span>В ожидании <b id="totalActive"></b></span>
     <span>Куплено <b id="totalBought"></b></span>
     <span>Архив <b id="totalArchive"></b></span>
   </div>
-  <div class="reg-tools">
+  <div class="reg-tools foldable">
     <div class="filter-tabs">
       <button class="filter-btn active" data-filter="all">Все</button>
       <button class="filter-btn" data-filter="active">В ожидании</button>
@@ -84,6 +93,7 @@ __DRAWER_CSS__
       <button class="filter-btn" data-filter="archived">Архив</button>
     </div>
     <input type="search" id="searchField" class="search" aria-label="Поиск по заявкам" placeholder="Поиск по заявкам…">
+    <button type="button" class="btn btn-ghost mobile-filters" aria-expanded="false">Фильтры</button>
     <select id="personFilter" class="select" aria-label="Заказчик"><option value="">Все заказчики</option></select>
     <select id="priority" class="select" aria-label="Приоритет">
       <option value="">Все приоритеты</option><option>Критично</option><option>Срочно</option>
@@ -227,7 +237,7 @@ __DRAWER_CSS__
   </div>
 </div>
 
-__DRAWER_HTML__
+
 
 <script>
 const CAN_DELETE_ITEMS = __CAN_DELETE_ITEMS__;

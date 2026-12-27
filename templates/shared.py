@@ -231,19 +231,24 @@ INSTALL_SCRIPT = """
 """
 
 
+MOBILE_START = (Path(__file__).resolve().parents[1] / "static" / "js" / "mobile-start.js").read_text(encoding="utf-8")
+
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
+<style media="screen and (max-width:760px) and (prefers-reduced-motion:no-preference)">
+  @view-transition { navigation: auto; }
+</style>
 <link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
 <link rel="stylesheet" href="/static/workspace.css?v=42">
-<link rel="stylesheet" href="/static/mobile.css?v=28">
+<link rel="stylesheet" href="/static/mobile.css?v=49">
 <link rel="stylesheet" href="/static/design-system.css?v=43">
-<script src="/static/js/workspace.js?v=47"></script>
-<script src="/static/js/app.js?v=43" defer></script>
+<script src="/static/js/workspace.js?v=49"></script>
+<script src="/static/js/app.js?v=49" defer></script>
 <script src="/static/js/activity.js?v=47" defer></script>
 <link rel="stylesheet" href="/static/notifications.css?v=44">
 <script src="/static/js/notifications.js?v=44" defer></script>
-<link rel="stylesheet" href="/static/mobile-glass.css?v=1" media="screen">
-<script src="/static/js/mobile-glass.js?v=1" defer></script>
+<link rel="stylesheet" href="/static/mobile-glass.css?v=49" media="screen">
+<script src="/static/js/mobile-glass.js?v=49" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>
@@ -353,9 +358,11 @@ def build_drawer(current_user, active_page: str = "main") -> str:
             avatar = '<img class="avatar" alt="" src="/api/profile/photo">'
         user_block = f'<div class="drawer-user-name">{avatar} <span>{_esc(current_user["username"])}</span></div>'
 
+    account = int((current_user or {}).get("id") or 0)
     draw = f"""
+    <script data-account="{account}">{MOBILE_START}</script>
     <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
-    <aside class="drawer" id="drawer" data-account="{int((current_user or {}).get('id') or 0)}" data-area="{active_page}" aria-label="Навигация">
+    <aside class="drawer" id="drawer" data-account="{account}" data-area="{active_page}" aria-label="Навигация">
       <div class="drawer-head">
         {MARK}
         <div class="drawer-title">TRMK<span>TECH</span></div>
@@ -383,12 +390,15 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         ("models", "/models", "models", "3D-модели"),
         ("info", "/info", "info", "Знания"),
     ]
-    allowed = [row for row in shortcuts if user_can(current_user, "menu." + row[0])]
+    allowed = [row for row in shortcuts if user_can(current_user, "menu." + row[0])][:4]
     bottom = ""
-    for section, href, icon, label in allowed[:4]:
+    slot = len(allowed)  # «Ещё» для разделов вне первых четырёх.
+    for index, (section, href, icon, label) in enumerate(allowed):
+        if section == active_page:
+            slot = index
         active = "active" if section == active_page else ""
         bottom += f'<a href="{href}" class="bottom-nav-item {active}"><span class="bottom-nav-icon">{ICONS[icon]}</span>{label}</a>'
-    more = "active" if active_page not in [r[0] for r in allowed[:4]] else ""
+    more = "active" if slot == len(allowed) else ""
     draw = draw.replace('class="drawer-link active"', 'class="drawer-link active" aria-current="page"')
     bottom = bottom.replace('class="bottom-nav-item active"', 'class="bottom-nav-item active" aria-current="page"')
-    return draw + f'<nav class="bottom-nav" aria-label="Быстрый доступ">{bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё</button></nav>'
+    return draw + f'<nav class="bottom-nav" aria-label="Быстрый доступ" style="--slots:{len(allowed) + 1};--slot:{slot}">{bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё</button></nav>'
