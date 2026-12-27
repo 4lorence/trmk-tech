@@ -1,0 +1,259 @@
+/* Режим выбирается в mobile-glass.js только для мобильного интерфейса.
+   Сплошная основа остаётся при отсутствии поддержки размытия. */
+.glass-picker[hidden],#glassSettings:not([open]) {display:none!important}
+#drawer .glass-picker {min-height:44px}
+.kiosk header .glass-picker {
+  display:grid;place-items:center;flex:none;width:44px;min-height:44px;padding:0;
+  background:var(--surface-0);color:var(--text-secondary);
+}
+body #glassSettings {
+  width:min(390px,calc(100vw - 24px));max-width:100%;margin:auto;
+  max-height:calc(100dvh - 24px);padding:20px;overscroll-behavior:contain;
+  background:var(--surface-0);color:var(--text-primary);border:1px solid var(--border-color);
+  border-radius:22px;box-shadow:0 20px 70px #05112747;font:500 16px/1.4 var(--font-sans);
+}
+#glassSettings::backdrop {background:#06122680}
+#glassSettings h2 {margin:0 0 8px;font-size:21px}
+#glassSettings fieldset {border:0;padding:0;margin:0 0 6px;min-width:0}
+#glassSettings legend,#glassSettings p {font-size:14px;color:var(--text-secondary);padding:0;margin:0 0 10px}
+#glassSettings p:empty {display:none}
+#glassSettings label {
+  display:flex;align-items:center;gap:12px;padding:12px;min-height:48px;
+  cursor:pointer;border-radius:12px;font-size:16px;color:var(--text-primary)
+}
+#glassSettings label:has(input[type=radio]:checked) {background:var(--accent-glow);color:var(--accent)}
+#glassSettings input {appearance:auto;accent-color:var(--primary);margin:0;padding:0;width:20px;height:20px;min-height:0;flex:none}
+#glassSettings button {margin-top:12px;width:100%;min-height:46px;font-size:16px;background:var(--primary);color:white}
+
+@media screen {
+  html[data-glass] {
+    --lens-base:#182435;
+    --lens-rim:#c5dcff36;
+    --lens-top:#effaff40;
+    --lens-sheen:linear-gradient(128deg,#e1faff0f,transparent 42%,#9fb5ff0a 78%,#c6fff811);
+    --lens-shadow:0 7px 22px #02091840,0 1px 3px #02091824;
+    --lens-edge:inset 0 1px 0 var(--lens-top),inset 0 -1px 1px #0e284c0d;
+    --lens-picked:#365785;
+    --lens-ink:#f6fbff;
+    --lens-glow:#447dcd30;
+    --lens-blur:none;
+    --lens-fill:var(--lens-base);
+    --lens-drawer:#101c2b;
+  }
+  html[data-glass][data-theme=light] {
+    --lens-base:#f9fbff;
+    --lens-rim:#9ab3da70;
+    --lens-top:#fffffffa;
+    --lens-sheen:linear-gradient(128deg,#ffffff95,transparent 46%,#dfecff21 78%,#cbfff535);
+    --lens-shadow:0 6px 21px #1e40751a,0 1px 4px #2036510d;
+    --lens-picked:#dceaff;
+    --lens-ink:#1546b4;
+    --lens-glow:#abcaff58;
+  }
+  @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
+    html[data-glass=liquid] {
+      --lens-fill:rgba(16,28,44,.81);
+      --lens-blur:blur(18px) saturate(155%);
+      --lens-drawer:rgba(12,23,39,.88);
+    }
+    html[data-glass=liquid][data-theme=light] {--lens-fill:rgba(250,252,255,.77)}
+    html[data-glass=matte] {
+      --lens-fill:rgba(22,33,49,.95);
+      --lens-blur:blur(8px) saturate(115%);
+      --lens-drawer:rgba(12,23,39,.96);
+    }
+    html[data-glass=matte][data-theme=light] {--lens-fill:rgba(250,252,255,.94)}
+  }
+
+  /* Не пересчитываем размытие поверх потоков камер. */
+  html[data-glass] body.farm {
+    --lens-blur:none;
+    --lens-fill:var(--lens-base);
+    --lens-drawer:#101c2b;
+  }
+  html[data-glass] body:has(#drawer):not(.farm),html[data-glass] body.kiosk {
+    background-image:
+      radial-gradient(ellipse 78vw 360px at 6% 0,var(--lens-glow),transparent 90%),
+      radial-gradient(ellipse 58vw 310px at 98% 0,#42dbc422,transparent 100%);
+    background-repeat:no-repeat;
+  }
+  html[data-glass] body #drawer {
+    background:linear-gradient(135deg,#82e5fa0e,transparent 54%),var(--lens-drawer);
+    border-right:1px solid #d5faff30;
+    border-radius:0 24px 24px 0;
+    padding-top:env(safe-area-inset-top);
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+  }
+  html[data-glass] .drawer-overlay {background:#06132a52;-webkit-backdrop-filter:none;backdrop-filter:none}
+  html[data-glass] #drawer .drawer-close {width:44px;height:44px;flex:none}
+  html[data-glass] #drawer .drawer-link.active {
+    background:linear-gradient(110deg,#3ed5b52e,#62b1fa14);
+    box-shadow:inset 0 1px 0 #d9fffa2b
+  }
+  html[data-glass] body:has(#drawer) :is(.header .burger,.find-all,.header .notice-trigger) {
+    background:var(--lens-sheen),var(--lens-fill);
+    border-radius:50%;border:1px solid var(--lens-rim);
+    box-shadow:var(--lens-edge),0 2px 6px #11295e0a;
+  }
+  html[data-glass] body:has(#drawer) :is(.btn-primary,.fab,.aBtn.primary),
+  html[data-glass] .kiosk #submitBtn:enabled {
+    background-image:linear-gradient(164deg,#ffffff18,transparent 57%);
+    box-shadow:inset 0 1px 1px #ffffff57,0 3px 9px #0b49a725;
+  }
+  html[data-glass] body:has(#drawer) .fab {border-radius:50%}
+
+  html[data-glass] body #toasts .toast,
+  html[data-glass] .kiosk #banner,
+  html[data-glass] body:has(#drawer) #searchModal .search-modal-content,
+  html[data-glass] body:has(#drawer) #glassSettings,
+  html[data-glass] body.kiosk #glassSettings {
+    background:var(--lens-sheen),var(--lens-fill);
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+    box-shadow:var(--lens-edge),var(--lens-shadow);border-radius:19px;
+  }
+  html[data-glass] body:has(#drawer) #searchModal {backdrop-filter:none;background:#07132870}
+  html[data-glass] #searchModal .search-header {background:var(--surface-0);padding:10px 12px}
+  html[data-glass] #searchModal .search-results {max-height:min(50dvh,400px)}
+  html[data-glass] body:has(#drawer) #searchModal .search-modal-content {margin:0}
+  html[data-glass] #notificationCenter .notice-header {
+    background:var(--lens-sheen),var(--surface-1);
+  }
+  html[data-glass] #notificationCenter::backdrop {
+    background:#06142a66;
+  }
+  html[data-glass] body #workConfirm {
+    margin:auto;border-radius:20px;max-height:calc(100dvh - 32px);overscroll-behavior:contain
+  }
+  html[data-glass] .kiosk footer {
+    background:transparent;border:0;box-shadow:none;
+    padding:5px max(7px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) max(7px,env(safe-area-inset-left));
+  }
+  html[data-glass] .kiosk .issue-bar {
+    width:min(100%,1240px);padding:5px 6px 5px 12px;
+    background:var(--lens-sheen),var(--lens-fill);
+    border:1px solid var(--lens-rim);border-radius:26px;
+    box-shadow:var(--lens-edge),0 -3px 16px #17396017;
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+  }
+  html[data-glass] .kiosk #submitBtn,html[data-glass] .kiosk #jump {border-radius:20px}
+  html[data-glass] .kiosk #jumpLabel {max-width:100%;white-space:normal;line-height:1.15}
+  html[data-glass] .kiosk .lookup input {border-radius:16px}
+  html[data-glass] .kiosk header :is(button,a) {border-radius:16px}
+  html[data-glass] .kiosk #cartPanel {border-color:var(--lens-rim);box-shadow:var(--lens-edge)}
+}
+
+@media screen and (max-width:760px) {
+  /* Тот же отступ, что у фиксированной кнопки добавления и панелей массовых действий. */
+  html[data-glass] {--dock-bottom:max(8px,env(safe-area-inset-bottom));--above-dock:calc(var(--dock-bottom) + 70px)}
+  html[data-glass]:has(#drawer) {scroll-padding-bottom:var(--above-dock)}
+  html[data-glass] body:has(#drawer):not(.farm-fullscreen) {padding-bottom:calc(var(--above-dock) + 6px)}
+  html[data-glass] body .bottom-nav {
+    bottom:var(--dock-bottom);left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));
+    max-width:540px;margin-inline:auto;padding:4px;
+    height:62px;border:1px solid var(--lens-rim);border-radius:32px;
+    background:var(--lens-sheen),var(--lens-fill);
+    box-shadow:var(--lens-edge),var(--lens-shadow);
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+  }
+  html[data-glass] body .bottom-nav-item {
+    position:relative;isolation:isolate;border-radius:27px;
+    padding:0 1px;min-height:44px;min-width:0;
+    font-size:clamp(11px,3vw,12px);font-weight:550;line-height:1.1;
+    color:var(--text-primary);gap:2px;letter-spacing:-.02em;
+    text-align:center;overflow-wrap:anywhere;outline-offset:-2px;
+  }
+  html[data-glass] body .bottom-nav-icon {width:auto;height:23px;background:none}
+  html[data-glass] body .bottom-nav-icon svg {width:21px;height:21px}
+  html[data-glass] body .bottom-nav-item.active {color:var(--lens-ink);font-weight:700}
+  html[data-glass] .bottom-nav-item.active::before {
+    content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;
+    background:var(--lens-sheen),var(--lens-picked);
+    box-shadow:var(--lens-edge),0 1px 4px #14316e16;
+  }
+  html[data-glass] .bottom-nav-item .notice-badge {top:0;right:3px;box-shadow:0 0 0 2px var(--lens-base)}
+  html[data-glass] .bottom-nav.glass-compact {height:54px}
+  html[data-glass] .bottom-nav.glass-compact .bottom-nav-icon {height:20px}
+  html[data-glass] body .fab,html[data-glass] .registry #tgBar,
+  html[data-glass] .doc-footer:has(#retrySave:not([hidden])) {bottom:var(--above-dock)}
+
+  /* Сохраняем один закреплённый ряд. У складов и поиска уже есть собственная панель. */
+  html[data-glass] body.stock-page .stock-bar:has(#stockTools),
+  html[data-glass] body.search-page .wrap .search-bar,
+  html[data-glass] body.dashboard-page .wrap>.header {
+    background:var(--lens-sheen),var(--lens-fill);
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+    border-radius:18px;box-shadow:var(--lens-edge),var(--lens-shadow);
+    padding:6px;margin-inline:-3px;
+  }
+  html[data-glass] body.dashboard-page .wrap>.header {position:sticky;top:env(safe-area-inset-top);z-index:6}
+  html[data-glass] body.stock-page .stock-bar:has(#copyRows:enabled) {padding-bottom:6px}
+  html[data-glass] body.stock-page #stock-q,html[data-glass] .search-bar .search-input,
+  html[data-glass] body.registry .reg-tools .search {border-radius:15px}
+  html[data-glass] body.registry .reg-tools .filter-tabs {
+    background:var(--lens-sheen),var(--lens-fill);border-radius:18px;box-shadow:var(--lens-edge)
+  }
+  html[data-glass] body:has(#drawer) :is(.tab,.filter-btn,.view-tab):not(.danger) {border-radius:14px}
+  html[data-glass] body:has(#drawer) :is(.tab,.filter-btn,.view-tab).active {
+    background:var(--lens-picked);color:var(--lens-ink);box-shadow:var(--lens-edge);
+  }
+  /* Окна редактирования и таблицы остаются непрозрачными. */
+  html[data-glass] body :is(#stockCard,#requestInfo,#notificationCenter) {
+    position:fixed;inset:auto 0 0;margin:0 auto;width:100%;max-width:100%;height:auto;
+    max-height:calc(95dvh - env(safe-area-inset-top));border-radius:24px 24px 0 0;
+    border:1px solid var(--lens-rim);box-shadow:var(--lens-edge),0 -8px 36px #07142727;
+    padding-bottom:max(18px,env(safe-area-inset-bottom));
+  }
+  html[data-glass] #notificationCenter .notice-panel {
+    max-height:calc(95dvh - max(18px,env(safe-area-inset-bottom)) - env(safe-area-inset-top) - 2px)
+  }
+  html[data-glass] #stockCard header {
+    touch-action:pan-x pinch-zoom;padding:16px 16px 8px;margin-inline:-16px;
+    background:var(--lens-sheen),var(--lens-fill);
+    -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
+    border-bottom:1px solid var(--lens-rim);
+  }
+  html[data-glass] #stockCard header::before {
+    content:'';position:absolute;top:7px;left:calc(50% - 19px);width:38px;height:4px;
+    background:var(--text-muted);opacity:.55;border-radius:4px
+  }
+  html[data-glass] #stockCard #closeCard {min-width:44px;min-height:44px;border-radius:50%}
+}
+
+/* В узком киоске установка приложения не должна отделять выход от смены темы. */
+@media screen and (max-width:520px) {
+  body.kiosk .page>header .grow {flex:1 1 0}
+}
+@media screen and (max-width:399px) {
+  body.kiosk .page>header:has(#installApp:not([hidden])) .grow {order:-2;flex-basis:calc(100% - 25px)}
+  body.kiosk .page>header:has(#installApp:not([hidden])) #network {order:-1}
+  body.kiosk .page>header #installApp {flex:1 1 auto;width:auto}
+  body.kiosk .page>header #installApp span {display:inline}
+}
+
+@media screen and (prefers-reduced-motion:no-preference) {
+  html[data-glass]:not([data-still]) .bottom-nav {transition:height .19s var(--ease)}
+  html[data-glass]:not([data-still]) .bottom-nav-item:active {transform:scale(.94);background:var(--accent-glow)}
+  html[data-glass]:not([data-still]) .bottom-nav-item.glass-arrival::before {animation:glass-slot .26s var(--ease)}
+  html[data-glass]:not([data-still]) :is(#glassSettings[open],#searchModal.show .search-modal-content) {
+    animation:glass-in .18s var(--ease)
+  }
+}
+@media screen and (max-width:760px) and (prefers-reduced-motion:no-preference) {
+  html[data-glass]:not([data-still]) :is(#stockCard,#requestInfo,#notificationCenter)[open] {
+    animation:glass-in .22s var(--ease)
+  }
+}
+@keyframes glass-slot {from{transform:translateX(var(--from-slot)) scaleX(.9)}}
+@keyframes glass-in {from{transform:translateY(22px);opacity:.65}}
+@media screen {
+  html[data-still] :is(#drawer,.drawer-overlay,.bottom-nav-item,.btn,.fab,.toast,.modal,.kiosk button,
+                        dialog[open],.wrap,.search-modal-content,.stock-more>div,#stockFilters>div,#viewOptions>div) {
+    animation:none!important;transition:none!important
+  }
+  html[data-glass] body.farm .modal-overlay,html[data-glass] body.farm dialog::backdrop,
+  html[data-solid] :is(.bottom-nav,#drawer,.drawer-overlay,.modal-overlay,#toasts .toast,.glass),
+  html[data-solid] dialog::backdrop {
+    -webkit-backdrop-filter:none!important;backdrop-filter:none!important;
+  }
+  html[data-solid] body .bottom-nav {background:var(--surface-0)}
+}

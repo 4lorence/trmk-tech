@@ -242,9 +242,26 @@ PWA_HEAD = install_head() + """
 <script src="/static/js/activity.js?v=47" defer></script>
 <link rel="stylesheet" href="/static/notifications.css?v=44">
 <script src="/static/js/notifications.js?v=44" defer></script>
+<link rel="stylesheet" href="/static/mobile-glass.css?v=1" media="screen">
+<script src="/static/js/mobile-glass.js?v=1" defer></script>
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>
+"""
+
+# Диалог сразу в разметке, чтобы ферма отслеживала открытие и закрытие
+# так же, как у других окон, и сразу возобновляла предпросмотр камер.
+GLASS_SETTINGS_HTML = """
+<dialog id="glassSettings" aria-labelledby="glassTitle">
+  <h2 id="glassTitle">Оформление</h2>
+  <fieldset><legend>Вид панелей на этом устройстве</legend>
+    <label><input type="radio" name="material" value="liquid">Жидкое стекло</label>
+    <label><input type="radio" name="material" value="matte">Матовое стекло</label>
+    <label><input type="radio" name="material" value="classic">Классический</label>
+  </fieldset>
+  <label><input type="checkbox" name="motion">Плавные переходы</label>
+  <p role="status"></p><button type="button" class="btn btn-primary">Готово</button>
+</dialog>
 """
 
 SEARCH_MODAL_HTML = """
@@ -273,7 +290,7 @@ def inject_pwa(html: str) -> str:
         return tag + ">" + ICONS["menu"]
     html = re.sub(r'(<button[^>]*onclick="toggleDrawer\(\)"[^>]*)>☰', menu_button, html)
     html = html.replace("</head>", PWA_HEAD + "</head>")
-    html = html.replace("</body>", SEARCH_MODAL_HTML + "</body>")
+    html = html.replace("</body>", SEARCH_MODAL_HTML + GLASS_SETTINGS_HTML + "</body>")
     return html
 
 def build_drawer(current_user, active_page: str = "main") -> str:

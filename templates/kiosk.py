@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from inventory import CATEGORIES
-from templates.shared import MARK, ICONS, install_head, DESIGN_TOKENS
+from templates.shared import MARK, ICONS, install_head, DESIGN_TOKENS, GLASS_SETTINGS_HTML
 from utils import _esc
 
 
@@ -12,6 +12,8 @@ WORKSPACE_CSS = (Path(__file__).resolve().parents[1] / "static" / "workspace.css
 
 
 DESIGN_SYSTEM_CSS = (Path(__file__).resolve().parents[1] / "static" / "design-system.css").read_text(encoding="utf-8")
+MOBILE_CSS = (Path(__file__).resolve().parents[1] / "static" / "mobile-glass.css").read_text(encoding="utf-8")
+MOBILE_JS = (Path(__file__).resolve().parents[1] / "static" / "js" / "mobile-glass.js").read_text(encoding="utf-8")
 
 def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, terminal_id: int = 0) -> str:
     users = "".join(
@@ -24,7 +26,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
-<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}</style></head>
+<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}{MOBILE_CSS}</style></head>
 <body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
@@ -70,7 +72,8 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <button id="submitBtn" disabled>Списать</button>
 </div>
 </footer>
-<script>{JS}</script></body></html>"""
+{GLASS_SETTINGS_HTML}
+<script>{JS}</script><script>{MOBILE_JS}</script></body></html>"""
 
 
 CSS = """
@@ -720,4 +723,5 @@ setInterval(refresh,15000);
 update();refresh();
 """
 
-KIOSK_VERSION = sha256((JS + CSS + WORKSPACE_CSS + DESIGN_TOKENS + DESIGN_SYSTEM_CSS).encode()).hexdigest()[:16]
+KIOSK_VERSION = sha256((JS + CSS + WORKSPACE_CSS + DESIGN_TOKENS + DESIGN_SYSTEM_CSS
+                        + GLASS_SETTINGS_HTML + MOBILE_CSS + MOBILE_JS).encode()).hexdigest()[:16]

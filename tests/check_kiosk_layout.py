@@ -34,6 +34,13 @@ def run():
             page.wait_for_selector(".item-row")
             page.evaluate("window.dispatchEvent(new Event('beforeinstallprompt'))")
             assert page.is_visible("#installApp")
+            assert page.is_visible(".glass-picker") == (width <= 760)
+            if width <= 760:
+                assert page.get_attribute("html", "data-glass") == "matte"
+                assert page.eval_on_selector_all("header button, header a", """els => {
+                    const boxes = els.map(el => el.getBoundingClientRect());
+                    return boxes.every(b => Math.abs(b.top - boxes[0].top) < 2 && b.right <= innerWidth);
+                }""")
             submit = page.locator("#submitBtn")
             initial = submit.bounding_box()
             assert submit.is_disabled()
@@ -46,6 +53,14 @@ def run():
             page.locator(".item-row").evaluate_all("rows => rows.slice(0,18).forEach(row => row.click())")
             assert page.locator(".cart-line").count() == 18
             assert submit.is_enabled()
+            if width == 320:
+                for mode in ("classic", "liquid", "matte"):
+                    page.click(".glass-picker")
+                    page.check(f"#glassSettings [value={mode}]")
+                    page.click("#glassSettings button")
+                    assert page.get_attribute("html", "data-glass") == (None if mode == "classic" else mode)
+                    assert page.locator(".cart-line").count() == 18 and submit.is_enabled()
+                    assert submit.bounding_box()["y"] + submit.bounding_box()["height"] <= height
             page.locator(".stepper input").last.fill("6")
             assert submit.is_disabled()
             page.click("#jump")
