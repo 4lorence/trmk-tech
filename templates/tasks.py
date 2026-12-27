@@ -204,7 +204,7 @@ function switchTab(tab) {
 
 let taskLoad=0;
 const taskFields=['taskSearch','taskFilter'];
-const taskNotes=new Map();
+const taskNotes=new Map(), displayedNotes=new Map();
 const taskWrites=new Set();
 function filterTasks(){
   const q=document.getElementById('taskSearch').value.trim().toLocaleLowerCase('ru').replaceAll('ё','е'),
@@ -238,6 +238,8 @@ async function loadTasks() {
     if(token!==taskLoad)return;
     const drafts=new Map([...container.querySelectorAll('textarea[data-task-note]')].filter(n=>n.value!==n.dataset.saved||taskNotes.has(n.dataset.taskNote)||document.activeElement===n).map(n=>[n.dataset.taskNote,n]));
     
+    displayedNotes.clear();
+    for(const t of tasks)displayedNotes.set(t.id,t.user_note||'');
     if (tasks.length === 0) {
       container.innerHTML = `<div class="empty-state">Задач пока нет. Нажмите «+», чтобы создать задачу.</div>`;
       filterTasks();
@@ -437,11 +439,20 @@ window.addEventListener('beforeunload',event=>{
   }
 });
 async function deleteTask(id) {
-  if (!await workUI.ask('Удалить задачу?','Удалить',true)) return;
+  const card=document.querySelector('[data-task-id="'+id+'"]');
+  if(!card)return;
+  const note=card.querySelector('textarea[data-task-note]');
+  if(taskNotes.has(String(id))||taskWrites.has(id)||note&&note.value!==note.dataset.saved){
+    toast('Дождитесь сохранения изменений перед удалением.','error');return;
+  }
+  const previous={status:card.dataset.status,user_note:note?note.dataset.saved:displayedNotes.get(id)};
+  if (!await workUI.ask('Удалить задачу вместе с примечанием?','Удалить',true)) return;
   try {
-    const r = await fetch(`/api/tasks/${id}`, {method: 'DELETE'});
-    if (!r.ok) throw new Error();
-    loadTasks();
+    const r = await fetch('/api/tasks/'+id, {method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({previous})});
+    if(r.status===409)toast('Задача изменилась. Удаление отменено. Проверьте новые данные.','error');
+    else if(r.status===404)toast('Задача уже удалена.','error');
+    else if (!r.ok)throw new Error();
+    await loadTasks();
   } catch(e) { toast('Ошибка', 'error'); }
 }
 

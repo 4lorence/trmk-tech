@@ -64,13 +64,33 @@ def editing(admin, editor, viewer):
     second = admin.post("/api/info/articles", json=previous).json()["id"]
     path = "/api/info/articles/"+str(second)
     assert editor.get(path+"/versions", params={"version": versions[0]["id"]}).status_code == 404
-    assert admin.delete(path).is_success
+    def latest():
+        return admin.get(path).json()["delete_version"]
+
+    def remove(before):
+        return admin.request("DELETE", path, json=dict(previous=before)).status_code
+
+    assert admin.delete(path).status_code == 409
+    ver = latest()
+    assert admin.post(path+"/comments", json={"text":"Сверено"}).is_success
+    assert remove(ver) == 409
+    ver = latest()
+    assert editor.post(path+"/upload", files={"file":("test.txt",b"OK")}).is_success
+    assert remove(ver) == 409
+    attached = Path("static/uploads/info")/admin.get(path).json()["files"][0]["filename"]
+    assert attached.read_bytes() == b"OK"
+    assert remove(latest()) == 200 and not attached.exists()
+    assert admin.post(path+"/comments", json={"text":"Опоздал"}).status_code == 404
+    assert editor.post(path+"/upload", files={"file":("late.txt",b"late")}).status_code == 404
+    assert not list(attached.parent.iterdir())
     assert editor.patch(path, json=dict(title="Удалена",previous=previous)).status_code == 404
     assert admin.patch(TASK, json=dict(user_note="Новая", previous_note="Старое")).is_success
     assert admin.patch(TASK, json=dict(user_note="Замена", previous_note="Старое")).status_code == 409
     assert admin.patch(TASK, json=dict(user_note="Замена")).status_code == 409
     assert admin.patch(TASK, json=dict(status="progress")).is_success
     assert admin.get("/api/tasks").json()[0]["user_note"] == "Новая"
+    assert admin.delete(TASK).status_code == 409
+    assert admin.request("DELETE", TASK, json={"previous":{"user_note":"Новая","status":"todo"}}).status_code == 409
 
 
 def documents(db, admin, editor, viewer):
@@ -316,6 +336,15 @@ def browser_checks(admin, editor, db):
         left.wait_for_selector(edit)
         assert admin.get(ARTICLE).json()["content"] == "Вариант редактора"
 
+        left.click('[onclick="deleteArticle(1)"]')
+        current = admin.get(ARTICLE).json()
+        assert editor.patch(ARTICLE, json=dict(title="Новый заголовок", previous=current)).is_success
+        with left.expect_response(lambda r:r.request.method=="DELETE") as reply:
+            left.click("#workAccept")
+        assert reply.value.status==409
+        left.wait_for_selector('.article-title:has-text("Новый заголовок")')
+        assert admin.get(ARTICLE+"/versions").json()
+
         left.goto(base+"/tasks")
         note = 'textarea[data-task-note="1"]'
         left.wait_for_selector(note)
@@ -324,6 +353,16 @@ def browser_checks(admin, editor, db):
         left.press(note,"Tab")
         left.click('#workConfirm [value=current]')
         left.wait_for_function("document.querySelector('[data-task-note]').value === 'От другого устройства'")
+        left.click('[onclick="deleteTask(1)"]')
+        assert admin.patch(TASK,json=dict(user_note="По накладной",previous_note="От другого устройства")).is_success
+        with left.expect_response(lambda r:r.request.method=="DELETE") as reply:
+            left.click("#workAccept")
+        assert reply.value.status==409
+        left.wait_for_function("document.querySelector('[data-task-note]').value === 'По накладной'")
+        left.click('[onclick="deleteTask(1)"]')
+        with left.expect_response(lambda r:r.request.method=="DELETE") as reply:
+            left.click("#workAccept")
+        assert reply.value.status==200
         left.goto(base+"/documents#vto_8")
         left.click("#addRow")
         left.wait_for_selector("#mainTable tbody .cell-input")

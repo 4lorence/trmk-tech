@@ -114,7 +114,14 @@ def get_articles(q: str = "", db: sqlite3.Connection = Depends(get_db)):
 
 @router.get("/api/info/articles/{article_id}")
 def get_article(article_id: int, db: sqlite3.Connection = Depends(get_db)):
-    article = db.execute("SELECT * FROM info_articles WHERE id = ?", (article_id,)).fetchone()
+    return article_view(db, article_id)
+
+
+def article_view(db, article_id):
+    # The version must describe the very same content as the one displayed.
+    article = db.execute("""SELECT a.*,
+        (SELECT COALESCE(MAX(id),0) FROM info_versions WHERE article_id=a.id) AS last_edit
+        FROM info_articles a WHERE a.id=?""", (article_id,)).fetchone()
     if not article:
         raise HTTPException(status_code=404, detail="Статья не найдена")
     
@@ -124,6 +131,8 @@ def get_article(article_id: int, db: sqlite3.Connection = Depends(get_db)):
     res = dict(article)
     res["files"] = [dict(f) for f in files]
     res["comments"] = [dict(c) for c in comments]
+    res["delete_version"] = dict(edit=res.pop("last_edit"), files=[f["id"] for f in files],
+                                 comments=[c["id"] for c in comments])
     return res
 
 
@@ -274,11 +283,14 @@ def update_article(article_id: int, data: ArticleUpdate, request: Request, db: s
 
 
 @router.delete("/api/info/articles/{article_id}")
-def delete_article(article_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+def delete_article(article_id: int, request: Request, payload: Optional[dict] = None,
+                   db: sqlite3.Connection = Depends(get_db)):
     db.execute("BEGIN IMMEDIATE")
     require_perm(request, db, "info.delete")
-    files = db.execute("SELECT filename FROM info_files WHERE article_id = ?", (article_id,)).fetchall()
-    for f in files:
+    article = article_view(db, article_id)
+    if not payload or payload.get("previous") != article["delete_version"]:
+        raise HTTPException(409, "Статья изменилась. Проверьте её перед удалением.")
+    for f in article["files"]:
         path = os.path.join(INFO_UPLOAD_DIR, f["filename"])
         if os.path.exists(path): os.remove(path)
         thumb = os.path.join(INFO_UPLOAD_DIR, f["filename"].replace('.mp4', '.jpg'))
@@ -308,6 +320,7 @@ async def upload_info_file(article_id: int, request: Request, file: UploadFile =
         shutil.copyfileobj(file.file, buffer)
 
     file_type = "other"
+    thumb_path = None
     if ext in [".jpg", ".jpeg", ".png", ".webp", ".gif"]:
         file_type = "image"
     elif ext in [".mp4", ".mov", ".avi", ".mkv"]:
@@ -327,6 +340,13 @@ async def upload_info_file(article_id: int, request: Request, file: UploadFile =
             orig_base = os.path.splitext(file.filename)[0]
             file.filename = f"{orig_base}_compressed.mp4"
 
+    # Do not lock SQLite during video conversion. Recheck the parent before attaching.
+    db.execute("BEGIN IMMEDIATE")
+    if not db.execute("SELECT 1 FROM info_articles WHERE id=?", (article_id,)).fetchone():
+        os.remove(filepath)
+        if thumb_path and os.path.exists(thumb_path):
+            os.remove(thumb_path)
+        raise HTTPException(404, "Статья удалена. Файл не прикреплён.")
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     db.execute(
         "INSERT INTO info_files (article_id, filename, original_name, file_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -356,7 +376,10 @@ def delete_info_file(file_id: int, request: Request, db: sqlite3.Connection = De
 # --- КОММЕНТАРИИ ---
 @router.post("/api/info/articles/{article_id}/comments")
 def add_comment(article_id: int, data: CommentCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = require_perm(request, db, "info.comment")
+    if not db.execute("SELECT 1 FROM info_articles WHERE id=?", (article_id,)).fetchone():
+        raise HTTPException(404, "Статья удалена. Комментарий не отправлен.")
     text = data.text.strip()
     if not text: raise HTTPException(status_code=400, detail="Комментарий не может быть пустым")
     

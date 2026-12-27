@@ -211,7 +211,7 @@ const CAN_DELETE = __CAN_DELETE__;
 const CAN_COMMENT = __CAN_COMMENT__;
 const CURRENT_USER = "__CURRENT_USER__";
 
-let currentArticleId = null;
+let currentArticleId = null, displayedVersion = null;
 let searchTimeout = null;
 let articlesData = [];
 let currentView = 'articles';
@@ -437,6 +437,7 @@ function renderMarkdown(text) {
 }
 
 function renderArticleView(article) {
+  displayedVersion=article.delete_version;
   const content = document.getElementById('mainContent');
   
   let filesHtml = '';
@@ -739,9 +740,18 @@ async function saveArticle(id) {
 }
 
 async function deleteArticle(id) {
-  if (!await workUI.ask('Удалить статью и все её файлы?','Удалить',true)) return;
+  const previous=displayedVersion, token=articleToken;
+  if (!await workUI.ask('Удалить статью вместе с файлами, комментариями и историей версий?','Удалить',true)) return;
+  if(token!==articleToken||id!==currentArticleId)return;
   try {
-    const r = await fetch(`/api/info/articles/${id}`, { method: 'DELETE' });
+    const r = await fetch('/api/info/articles/'+id, {method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({previous})});
+    if(token!==articleToken)return;
+    if(r.status===409){
+      toast('Статья изменилась. Удаление отменено. Проверьте новые данные.','error');
+      await loadArticle(id);
+      return;
+    }
+    if(r.status===404){toast('Статья уже удалена.','error');return;}
     if (!r.ok) throw new Error();
     toast('Удалено', 'success');
     workUI.clean(mainContent());currentArticleId = null;

@@ -184,7 +184,9 @@ def update_task(task_id: int, item: TaskUpdate, request: Request, db: sqlite3.Co
 
 
 @router.delete("/api/tasks/{task_id}")
-def delete_task(task_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+def delete_task(task_id: int, request: Request, payload: Optional[dict] = None,
+                db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = get_session_user(request, db)
     if not user: raise HTTPException(status_code=403)
 
@@ -194,6 +196,9 @@ def delete_task(task_id: int, request: Request, db: sqlite3.Connection = Depends
     if task["created_by"] != user["username"] and task["assigned_to"] != user["username"]:
         raise HTTPException(status_code=403, detail="Нет прав на удаление")
 
+    current = dict(status=task["status"], user_note=task["user_note"] or "")
+    if not payload or payload.get("previous") != current:
+        raise HTTPException(409, "Задача изменилась. Проверьте её перед удалением.")
     db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
     record_change(db, request, "task", "Удаление задачи", "delete")
     db.commit()
