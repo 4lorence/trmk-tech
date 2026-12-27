@@ -49,6 +49,8 @@
   $('farmView').onchange=()=>setView($('farmView').value);
   $('toggleAms').onclick=()=>setAms(!prefs.ams);
   $('farmSort').value=prefs.sort;
+  const showSort = () => { $('sortLabel').textContent = $('farmSort').selectedOptions[0].textContent; };
+  showSort();
   $('farmAutoSort').checked=prefs.auto;
   $('farmAutoSort').disabled=prefs.sort==='manual';
   $('farmPreviewLimit').value=String(prefs.limit);
@@ -57,6 +59,7 @@
   $('farmSort').onchange=()=>{
     if($('farmSort').value==='manual'&&prefs.sort!=='manual'&&!prefs.order.length)prefs.order=orderedIds();
     prefs.sort=$('farmSort').value;
+    showSort();
     $('farmAutoSort').disabled=prefs.sort==='manual';
     savePrefs();arrange();applyView();
   };
@@ -369,7 +372,12 @@
     players.set(v,p);v.src=url;v.title='Подключение камеры…';
     const active=()=>players.get(v)===p;
     const fail=()=>{if(active()){v.title='Нет связи · повторное подключение';v.dispatchEvent(new Event('error'));}};
-    v.onplaying=()=>{v.title='Прямой эфир';};
+    v.onplaying=()=>{
+      if(!active())return;
+      v.title='Прямой эфир';
+      const preview=previews.get(v);
+      if(preview)preview.label.textContent='● Эфир';
+    };
     function pump(){
       if(!active()||!p.sb||p.sb.updating)return;
       try{
@@ -535,7 +543,10 @@
   async function load() {
     if(loading)return;loading=true; ++pollGeneration;polling=false;
     try {
-      const items = await api();
+      // Независимые запросы. До получения списка и статусов камеры не запускаем.
+      const list = api();
+      const firstStatus = api('/status').catch(() => null);
+      const items = await list;
       $('printerError').textContent = '';
       const gallery = $('gallery');
       for (const v of previews.keys()) { observer.unobserve(v); stopVideo(v); }
@@ -633,7 +644,7 @@
       }
       const empty=node('div','','empty-models');empty.id='farmEmpty';gallery.append(empty);
       arrange();applyView();
-      await refresh();
+      await refresh(firstStatus);
     } catch(e) { $('printerError').textContent=e.message; if(!cards.size)$('gallery').replaceChildren(node('p','Не удалось загрузить список. Повторите через «Настройки».','empty-models')); } finally {loading=false;}
   }
   const discover = $('discoverPrinters');
@@ -868,11 +879,12 @@
     feed.title=lastSuccess?'Последнее обновление: '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'';
     feed.textContent=feedOK?'Данные актуальны':'Нет связи с сервером'+(lastSuccess?' · последний ответ '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'');
   }
-  async function refresh(){
+  async function refresh(firstStatus){
     if(polling)return;
     const token=++pollGeneration;polling=true;
     try{
-      const data=await api('/status');
+      const data=await (firstStatus || api('/status'));
+      if(!data)throw Error('Нет данных о принтерах');
       if(token!==pollGeneration)return;
       feedOK=true;lastSuccess=Date.now();
       for(const [id,el] of cards){const s=data[id]||{status:'unknown'};readings.set(id,s);drawStatus(el,s);}

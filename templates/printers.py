@@ -4,11 +4,15 @@ from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject
 
 
 def render_printers(user):
+    manage = user_can(user, "printers.manage")
+    camera = user_can(user, "printers.camera")
     return inject_pwa(PAGE.replace("__THEME__", THEME_INIT_SCRIPT)
                       .replace("__CSS__", DRAWER_CSS)
                       .replace("__MENU__", build_drawer(user, "printers"))
-                      .replace("__CAMERA__", "1" if user_can(user, "printers.camera") else "0")
-                      .replace("__MANAGE__", "1" if user_can(user, "printers.manage") else "0"))
+                      .replace("__CAMERA__", "1" if camera else "0")
+                      .replace("__MANAGE__", "1" if manage else "0")
+                      .replace("__ADD_HIDDEN__", "" if manage else "hidden")
+                      .replace("__FEED_HIDDEN__", "" if camera else "hidden"))
 
 
 PAGE = """<!doctype html>
@@ -17,15 +21,18 @@ PAGE = """<!doctype html>
 <title>Ферма 3D-печати · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=49"></script>
-<link rel="stylesheet" href="/static/printers.css?v=41">
+<link rel="stylesheet" href="/static/models.css?v=50">
+<script defer src="/static/js/printers.js?v=50"></script>
+<link rel="stylesheet" href="/static/printers.css?v=50">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
 <header class="header farm-heading">
-  <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма 3D-печати</h1>
-  <div class="farm-toolbar"><button class="btn" id="historyOpen">История печати</button><button class="btn btn-primary" id="addPrinter" hidden>＋ Добавить</button></div>
+  <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма <span>3D-печати</span></h1>
+  <div class="farm-toolbar">
+    <button class="btn" id="historyOpen" aria-label="История печати">История<span> печати</span></button>
+    <button class="btn btn-primary" id="addPrinter" __ADD_HIDDEN__ aria-label="Добавить принтер" title="Добавить принтер">＋<span> Добавить</span></button>
+  </div>
 </header>
 <section class="farm-overview" aria-label="Статистика фермы">
   <div id="farmSummary" class="farm-summary"></div>
@@ -38,12 +45,19 @@ __MENU__
       <option value="compact">Компактный</option><option value="detail">Подробный</option>
       <option value="cameras">Камеры</option><option value="tv">Телевизор</option><option value="problems">Проблемы</option>
     </select>
-    <select class="select" id="farmSort" aria-label="Сортировка принтеров">
-      <option value="name">По названию</option><option value="problem">Проблемы первыми</option>
-      <option value="remaining">Скоро завершатся</option><option value="progress">По готовности</option>
-      <option value="idle">Свободные первыми</option><option value="manual">Вручную</option>
-    </select>
-    <details id="farmOptions"><summary class="btn">Настройки</summary><div>
+    <label class="farm-sort">
+      <select class="select" id="farmSort" aria-label="Сортировка принтеров">
+        <option value="name">По названию</option><option value="problem">Проблемы первыми</option>
+        <option value="remaining">Скоро завершатся</option><option value="progress">По готовности</option>
+        <option value="idle">Свободные первыми</option><option value="manual">Вручную</option>
+      </select>
+      <span id="sortLabel" aria-hidden="true">По названию</span>
+    </label>
+    <details id="farmOptions"><summary class="btn" aria-label="Настройки" title="Настройки">
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/>
+      </svg><span>Настройки</span>
+    </summary><div>
       <label id="densityOption">Плотность карточек <select class="select" id="farmDensity" aria-label="Плотность карточек"><option value="small">Мелкие</option><option value="standard">Стандартные</option><option value="large">Крупные</option></select></label>
       <label id="previewOption" hidden>Камеры <select class="select" id="farmPreviewLimit" aria-label="Количество видеопотоков"><option value="all">Все</option><option value="0">Выключены</option><option value="1">Одна (экономно)</option><option value="2">Две (экономно)</option><option value="4">Четыре (экономно)</option></select></label>
       <label><input id="farmAutoSort" type="checkbox"> Автоматическая сортировка</label>
@@ -54,7 +68,7 @@ __MENU__
       <button class="btn" id="farmFull">На весь экран</button>
     </div></details>
   </div>
-  <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" hidden></span></div>
+  <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" __FEED_HIDDEN__>Камеры: …</span></div>
 </section>
 <section id="gallery" aria-label="Принтеры">
 <div class="empty-models mobile-loading" role="status">Загружаем принтеры…</div>

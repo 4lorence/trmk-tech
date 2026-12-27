@@ -300,6 +300,40 @@ def run():
         errors = []
         page.on("pageerror", lambda e: errors.append(str(e)))
         page.set_viewport_size(dict(width=320,height=660))
+        page.goto('http://mobile.test/models')
+        page.wait_for_selector('.model-card')
+        assert not page.evaluate("performance.getEntriesByType('resource').some(r => r.name.includes('model-viewer.js'))")
+        assert page.is_hidden('#format') and page.is_visible('#order')
+        assert page.locator('#gallery').bounding_box()['y'] < 185
+        page.tap('#showModelFilters')
+        choice = '#modelChoices select[name=format]'
+        value = page.select_option(choice, index=1)[0]
+        page.tap('#cancelModelFilters')
+        assert not page.input_value('#format')
+        page.tap('#showModelFilters')
+        page.select_option(choice, value)
+        expected = int(page.inner_text('#applyModelFilters').split('·')[-1])
+        page.tap('#applyModelFilters')
+        assert page.inner_text('#modelFilterCount') == '1'
+        assert page.input_value('#format') == value
+        assert page.locator('.model-card').count() == min(24, expected)
+        page.select_option('#order',index=1)
+        page.tap('#showModelFilters')
+        page.tap('#resetModelFilters')
+        page.set_viewport_size(dict(width=1100,height=800))
+        page.wait_for_selector('#format')
+        page.wait_for_selector('#modelFilters',state='hidden')
+        assert page.input_value('#format') == value
+        page.set_viewport_size(dict(width=320,height=660))
+        page.tap('#showModelFilters')
+        page.tap('#resetModelFilters')
+        page.tap('#applyModelFilters')
+        assert page.is_hidden('#modelFilterCount') and page.input_value('#order') == 'По названию'
+        page.tap('#clear')
+        toast = page.locator('.undo-filter.show')
+        toast.wait_for()
+        assert toast.bounding_box()['y'] > page.locator('#newModel').bounding_box()['y'] + 44
+        assert toast.bounding_box()['y'] + toast.bounding_box()['height'] <= page.locator('.bottom-nav').bounding_box()['y']
         page.goto('http://mobile.test/models#model-1')
         page.tap('#rotate')
         canvas = page.locator('.stage canvas')

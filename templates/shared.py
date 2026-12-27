@@ -1,4 +1,5 @@
 """Общая оболочка TRMK: навигация, темы и базовые компоненты."""
+from hashlib import sha256
 from pathlib import Path
 from utils import _esc
 from security import user_can
@@ -231,24 +232,32 @@ INSTALL_SCRIPT = """
 """
 
 
-MOBILE_START = (Path(__file__).resolve().parents[1] / "static" / "js" / "mobile-start.js").read_text(encoding="utf-8")
+STATIC = Path(__file__).resolve().parents[1] / "static"
+MOBILE_START = (STATIC / "js" / "mobile-start.js").read_text(encoding="utf-8")
+
+# Только общие ресурсы оболочки. Новое содержимое получает новый URL при запуске.
+UI_ASSETS = {
+    "/static/" + name: "v=" + sha256((STATIC / name).read_bytes()).hexdigest()[:16]
+    for name in (
+        "fonts/fonts.css", "workspace.css", "mobile.css", "design-system.css",
+        "notifications.css", "mobile-glass.css", "js/workspace.js", "js/app.js",
+        "js/activity.js", "js/notifications.js", "js/mobile-glass.js",
+    )
+}
+
+
+def _asset_tag(path: str, version: str) -> str:
+    if path.endswith(".css"):
+        media = ' media="screen"' if path.endswith("/mobile-glass.css") else ""
+        return f'<link rel="stylesheet" href="{path}?{version}"{media}>\n'
+    # workUI нужен в том числе встроенным скриптам шаблонов.
+    defer = "" if path.endswith("/workspace.js") else " defer"
+    return f'<script src="{path}?{version}"{defer}></script>\n'
+
 
 PWA_HEAD = install_head() + """
 <script>try { if(localStorage.getItem('compactRail')==='1')document.documentElement.classList.add('compact-rail'); else if (localStorage.getItem('autoRail') === '1') document.documentElement.classList.add('auto-rail'); } catch {}</script>
-<style media="screen and (max-width:760px) and (prefers-reduced-motion:no-preference)">
-  @view-transition { navigation: auto; }
-</style>
-<link rel="stylesheet" href="/static/fonts/fonts.css?v=12">
-<link rel="stylesheet" href="/static/workspace.css?v=42">
-<link rel="stylesheet" href="/static/mobile.css?v=49">
-<link rel="stylesheet" href="/static/design-system.css?v=43">
-<script src="/static/js/workspace.js?v=49"></script>
-<script src="/static/js/app.js?v=49" defer></script>
-<script src="/static/js/activity.js?v=47" defer></script>
-<link rel="stylesheet" href="/static/notifications.css?v=44">
-<script src="/static/js/notifications.js?v=44" defer></script>
-<link rel="stylesheet" href="/static/mobile-glass.css?v=49" media="screen">
-<script src="/static/js/mobile-glass.js?v=49" defer></script>
+""" + "".join(_asset_tag(path, version) for path, version in UI_ASSETS.items()) + """
 <script>
   window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
 </script>
@@ -401,4 +410,6 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     more = "active" if slot == len(allowed) else ""
     draw = draw.replace('class="drawer-link active"', 'class="drawer-link active" aria-current="page"')
     bottom = bottom.replace('class="bottom-nav-item active"', 'class="bottom-nav-item active" aria-current="page"')
-    return draw + f'<nav class="bottom-nav" aria-label="Быстрый доступ" style="--slots:{len(allowed) + 1};--slot:{slot}">{bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё</button></nav>'
+    return draw + f"""<nav class="bottom-nav" aria-label="Быстрый доступ" style="--slots:{len(allowed) + 1};--slot:{slot}">
+        {bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё<b class="notice-badge" hidden></b></button>
+    </nav><script>window.trmkMobile?.dockBadge()</script>"""

@@ -3,6 +3,7 @@ import os
 import sqlite3
 import sys
 import tempfile
+import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -124,7 +125,42 @@ def check_navigation(page, client, db):
     assert page.evaluate("document.querySelector('.bottom-nav').style.getPropertyValue('--target')") == '2'
     link.dispatch_event('pointercancel')
     assert not page.evaluate("document.querySelector('.bottom-nav').style.getPropertyValue('--target')")
+
+    # Отмена перехода должна снять предварительное выделение и оставить текущий экран.
+    page.evaluate("""window.addEventListener('beforeunload',event=>{
+      event.preventDefault();event.returnValue='';
+    }, {once:true})""")
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    page.tap('.bottom-nav a[href="/"]', no_wait_after=True)
+    page.wait_for_function("""!document.body.classList.contains('opening-page') &&
+        !document.querySelector('.bottom-nav').style.getPropertyValue('--target')""")
+    assert page.url == base + '/tasks'
+
+    # Реальное касание Chromium создаёт click с isPrimary=false. При медленном
+    # ответе проверяем промежуточный кадр, а не только конечную страницу.
+    def delayed(route):
+        time.sleep(.50)
+        route.fallback()
+
+    page.route(base + TECH.path, delayed, times=1)
+    page.evaluate("""() => {
+      const nav = document.querySelector('.bottom-nav');
+      nav.addEventListener('click', () => setTimeout(() => {
+        sessionStorage.setItem('test.slot', nav.style.getPropertyValue('--target'));
+      }, 210), {once:true});
+      window.trmkMobile.dockBadge(7);
+    }""")
+    page.add_init_script("""document.addEventListener('readystatechange', () => {
+      if (document.readyState === 'interactive') {
+        const badge = document.querySelector('.bottom-nav .notice-badge');
+        window.firstBadge = badge && !badge.hidden ? badge.textContent : '';
+      }
+    });""")
     switch(TECH.path)
+    assert page.evaluate("sessionStorage.getItem('test.slot')") == '2'
+    assert page.evaluate('firstBadge') == '7'
+    assert page.locator('.bottom-nav').evaluate("e => getComputedStyle(e).viewTransitionName") == 'none'
+    page.wait_for_function("document.querySelector('.bottom-nav .notice-badge').textContent !== '7'")
     for store, qty in reversed(drafts):
         if store == UNIT:
             page.tap('.bottom-nav button')

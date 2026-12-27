@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def run():
     from app import app
+    from templates.shared import UI_ASSETS
     import database
     from security import pwd_context
 
@@ -90,6 +91,20 @@ def run():
                     assert context.request.get(url + '/static/js/app.js').status == 403
                 else:
                     assert context.request.get(url + '/kiosk').status == 403
+                    for asset, version in UI_ASSETS.items():
+                        target = url + asset + '?' + version
+                        assert guest.get(target).status == 401
+                        result = context.request.get(target)
+                        assert result.status == 200 and 'immutable' in result.headers['cache-control']
+                    assert 'immutable' not in context.request.get(url+'/static/js/app.js?v=old').headers.get('cache-control','')
+                    for private in ('/', '/api/notifications?summary=true', '/uchet/tech-warehouse'):
+                        assert 'no-store' in context.request.get(url+private).headers['cache-control']
+                    page.goto(url + '/tasks')
+                    reused = page.evaluate("""() => performance.getEntriesByType('resource')
+                      .filter(r => r.name.includes('/static/') && r.transferSize === 0 && r.decodedBodySize > 0)
+                      .map(r => new URL(r.name).pathname)""")
+                    assert set(UI_ASSETS) <= set(reused), reused
+                    page.goto(url + '/')
                 page.reload()
                 assert page.url == url + path
                 context.set_offline(True)

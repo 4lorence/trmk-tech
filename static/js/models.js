@@ -1,5 +1,3 @@
-import {showMesh} from './model-viewer.js?v=22';
-
 const $ = id => document.getElementById(id);
 const rights = new Set(document.body.dataset.rights.split(' '));
 const form = $('modelForm'), editor = $('editor'), details = $('details');
@@ -58,11 +56,19 @@ setInterval(syncCounts,15000);
 document.addEventListener('visibilitychange',syncCounts);
 window.addEventListener('focus',syncCounts);
 
-function render() {
+function matching(values) {
   const query = fold($('modelSearch').value.trim());
-  const selected = Object.keys(filters).filter(k => $(k).value);
-  const rows = items.filter(m => selected.every(k => m[k] === $(k).value) &&
+  const selected = Object.keys(filters).filter(k => values[k]);
+  const rows = items.filter(m => selected.every(k => m[k] === values[k]) &&
     fold([m.title,m.category,m.tags,m.notes,m.filename,m.author,m.material].join(' ')).includes(query));
+  return {query, selected, rows};
+}
+
+function render() {
+  const {query, selected, rows} = matching(workUI.values(Object.keys(filters)));
+  $('modelFilterCount').hidden = !selected.length;
+  $('modelFilterCount').textContent = selected.length;
+  $('showModelFilters').classList.toggle('has-filters', !!selected.length);
   if ($('order').selectedIndex === 1) rows.sort((a,b) => a.title.localeCompare(b.title,'ru',{numeric:true}));
   if ($('order').selectedIndex === 2) rows.sort((a,b) => b.size-a.size);
   $('found').textContent = rows.length + ' из ' + items.length;
@@ -78,12 +84,49 @@ function render() {
 }
 
 const modelFields=['modelSearch',...Object.keys(filters),'order'];
+// В панели изменяются копии фильтров. Отмена и смена ширины не затрагивают каталог.
+const panel = $('modelFilters');
+function choices() {
+  return Object.fromEntries([...$('modelChoices').querySelectorAll('select')].map(s => [s.name, s.value]));
+}
+function previewFilters() {
+  $('applyModelFilters').textContent = 'Показать · ' + matching(choices()).rows.length;
+}
+$('showModelFilters').onclick = () => {
+  $('modelChoices').replaceChildren(...Object.keys(filters).map(key => {
+    const source = $(key), field = source.cloneNode(true), label = document.createElement('label');
+    field.removeAttribute('id');
+    field.removeAttribute('data-filter-active');
+    field.name = key;
+    field.value = source.value;
+    label.append(source.getAttribute('aria-label'), field);
+    return label;
+  }));
+  previewFilters();
+  panel.showModal();
+};
+$('modelChoices').onchange = previewFilters;
+$('cancelModelFilters').onclick = () => panel.close();
+$('resetModelFilters').onclick = () => {
+  for (const field of $('modelChoices').querySelectorAll('select')) field.value = '';
+  previewFilters();
+};
+$('applyModelFilters').onclick = () => {
+  workUI.apply(Object.keys(filters),choices());
+  panel.close();
+  limit = 24;
+  render();
+};
+window.addEventListener('resize', () => {
+  if (panel.open && !matchMedia('(max-width:760px)').matches) panel.close();
+});
 let savedModels=location.hash?null:workUI.read();
 if(savedModels?.archive&&rights.has('archive'))archive=true;
 const modelView=()=>({...workUI.values(modelFields),limit,archive});
 workUI.remember(()=>savedModels?null:modelView(),null,d=>({order:d.order,format:d.format,archive:d.archive}));
 async function load(reset=false) {
   const token = ++loadId;
+  $('showModelFilters').disabled = true;
   $('newModel').hidden = archive || !rights.has('create');
   $('live').setAttribute('aria-pressed', String(!archive));
   $('archived').setAttribute('aria-pressed', String(archive));
@@ -113,6 +156,8 @@ async function load(reset=false) {
     const message=document.createElement('p');message.textContent=e.message;
     const retry=document.createElement('button');retry.className='btn';retry.textContent='Повторить';retry.onclick=()=>load();
     $('gallery').replaceChildren(message,retry);
+  } finally {
+    if (token === loadId) $('showModelFilters').disabled = false;
   }
 }
 
@@ -313,7 +358,7 @@ function showFile(file) {
     button.disabled = true;
     button.textContent = 'Загрузка…';
     try {
-      const r = await fetch(url+'mesh');
+      const [r, {showMesh}] = await Promise.all([fetch(url+'mesh'), import('./model-viewer.js?v=22')]);
       if (!r.ok) throw Error();
       const mesh = new Float32Array(await r.arrayBuffer());
       if (button.isConnected && details.open) showMesh(button.parentNode, mesh);

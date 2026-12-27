@@ -48,23 +48,27 @@
     }
     function preview(event) {
       const link = event.target.closest('a[href]');
-      if (event.isPrimary === false || !link || link.target || link.hasAttribute('download') || event.button !== 0 ||
+      // У click после касания Chromium выставляет isPrimary=false даже для одного пальца.
+      if ((event.type === 'pointerdown' && event.isPrimary === false) ||
+          !link || link.target || link.hasAttribute('download') || event.button !== 0 ||
           event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
       nav.style.setProperty('--target', links.indexOf(link));
       clearTimeout(resetTimer);
-      resetTimer = setTimeout(reset, 4500);
+      // После click сохраняем подсветку до перехода. Короткий таймер нужен
+      // только если палец отпущен вне ссылки и click не последовал.
+      if (event.type === 'pointerdown') resetTimer = setTimeout(reset, 4500);
     }
     nav.addEventListener('pointerdown', preview, {signal});
     nav.addEventListener('pointercancel', reset, {signal});
-    window.addEventListener('pointerup', () => {
-      if (nav.style.getPropertyValue('--target')) {
+    window.addEventListener('pointerup', event => {
+      if (event.isPrimary !== false && nav.style.getPropertyValue('--target')) {
         clearTimeout(resetTimer);
         resetTimer = setTimeout(reset, 120);
       }
     }, {signal});
     nav.addEventListener('click', event => {
       preview(event);
-      setTimeout(() => { if (event.defaultPrevented) reset(); }, 0);
+      setTimeout(() => { if (event.defaultPrevented || !document.body.classList.contains('opening-page')) reset(); }, 0);
     }, {signal});
     window.addEventListener('beforeunload', event => {
       // Обработчик формы может зарегистрироваться после подключения меню.
@@ -76,6 +80,7 @@
       }, 0);
     }, {signal});
     window.addEventListener('pageshow', reset, {signal});
+    window.navigation?.addEventListener('navigateerror', reset, {signal});
     signal.addEventListener('abort', reset, {once:true});
   }
 
@@ -109,7 +114,7 @@
     active = new AbortController();
     const signal = active.signal;
     dockFeedback(signal);
-    if (!root.hasAttribute('data-still')) {
+    if (!root.hasAttribute('data-still') && !root.hasAttribute('data-lite')) {
       anchor = window.scrollY;
       window.addEventListener('scroll', onScroll, {passive:true, signal});
     }

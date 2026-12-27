@@ -51,6 +51,12 @@ def run():
         page=browser.new_page(viewport=dict(width=1600,height=1000))
         page.add_init_script("""window.sockets=new Set();window.maxSockets=0;
             window.WebSocket=class {constructor(path){this.path=path;sockets.add(this);window.maxSockets=Math.max(maxSockets,sockets.size)}close(){sockets.delete(this)}};
+            document.addEventListener('readystatechange',()=>{
+              if (document.readyState==='interactive') {
+                window.initialFarmTop=document.querySelector('#gallery')?.getBoundingClientRect().top;
+                window.initialAdd=!!document.querySelector('#addPrinter:not([hidden])');
+              }
+            });
         """)
         page.route('**/*',serve)
         errors=[]
@@ -113,10 +119,27 @@ def run():
         page.wait_for_function('sockets.size === 8')
         assert page.input_value('#farmPreviewLimit')=='all'
         page.set_viewport_size(dict(width=390,height=844))
+        page.reload()
+        page.wait_for_selector('.farm-card[data-status="printing"]')
         page.wait_for_function('sockets.size===8')
         assert page.locator('.farm-camera-frame:visible').count()==8
         page.wait_for_selector('html[data-glass=liquid]')
         assert page.eval_on_selector('.bottom-nav', 'e=>getComputedStyle(e).backdropFilter') == 'none'
+        assert page.locator('#gallery').bounding_box()['y'] < 200
+        assert page.evaluate("initialAdd && Math.abs(initialFarmTop - document.getElementById('gallery').getBoundingClientRect().top)<1")
+        assert page.locator('.farm-quick-task').first.evaluate('e=>e.clientHeight>20 && e.scrollHeight<=e.clientHeight+1')
+        # Превью должно сообщать о первом кадре сразу, до очередного опроса.
+        assert page.locator('.farm-preview-video').first.evaluate("""v=>{
+          v.dispatchEvent(new Event('playing'));
+          return v.nextElementSibling.textContent==='● Эфир';
+        }""")
+        for width in (320,390):
+            page.set_viewport_size(dict(width=width,height=760))
+            for sort in ('problem','remaining','progress','idle','manual','name'):
+                page.select_option('#farmSort',sort)
+                assert page.eval_on_selector('#sortLabel', """e=>e.textContent===document.querySelector('#farmSort').selectedOptions[0].textContent &&
+                   e.scrollWidth<=e.clientWidth+1 && e.scrollHeight<=e.clientHeight+1 && e.clientHeight>=42""")
+                assert page.evaluate('sockets.size===8')
         page.click('.bottom-nav button')
         page.click('.glass-picker')
         page.wait_for_function('sockets.size===0',timeout=2000)
@@ -205,6 +228,7 @@ def run():
         page.reload();page.wait_for_selector('.farm-card')
         assert page.locator('#farmView option[value=cameras]').count()==0 and not page.is_visible('#previewOption')
         assert page.locator('.farm-camera-frame').count()==0
+        assert not page.evaluate('initialAdd') and page.is_hidden('#addPrinter') and page.is_hidden('#farmPreviewInfo')
         assert page.locator('.farm-delete').count()==0
         browser.close()
     with sqlite3.connect(DB_NAME) as db:

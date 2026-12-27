@@ -6,7 +6,9 @@ from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject
 def models_page(user):
     rights = ' '.join(k for k in ('download', 'create', 'edit', 'archive') if user_can(user, 'models.' + k))
     return inject_pwa(PAGE.replace('__THEME__', THEME_INIT_SCRIPT).replace('__CSS__', DRAWER_CSS)
-                      .replace('__RIGHTS__', rights).replace('__MENU__', build_drawer(user, 'models')))
+                      .replace('__RIGHTS__', rights).replace('__MENU__', build_drawer(user, 'models'))
+                      .replace('__CREATE__', '' if user_can(user, 'models.create') else 'hidden')
+                      .replace('__ARCHIVE__', '' if user_can(user, 'models.archive') else 'hidden'))
 
 
 PAGE = """<!doctype html>
@@ -15,32 +17,46 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=36">
-<script type="module" src="/static/js/models.js?v=43"></script>
+<link rel="stylesheet" href="/static/models.css?v=50">
+<script type="module" src="/static/js/models.js?v=50"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
   <header class="header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
     <h1>3D-модели</h1>
-    <button class="btn btn-primary" id="newModel" hidden>＋ Добавить</button>
+    <button class="btn btn-primary" id="newModel" __CREATE__>＋ Добавить</button>
   </header>
   <section class="library-tools" aria-label="Поиск и фильтры">
-    <input class="search" type="search" id="modelSearch" aria-label="Поиск моделей" placeholder="Название, тег, файл или автор…">
-    <select class="select" id="category" aria-label="Категория"></select>
-    <select class="select" id="material" aria-label="Материал"></select>
-    <select class="select" id="format" aria-label="Формат"></select>
+    <input class="search" type="search" id="modelSearch" aria-label="Поиск моделей" placeholder="Поиск моделей…" title="Название, тег, файл или автор">
+    <button type="button" class="btn" id="showModelFilters" aria-haspopup="dialog" aria-controls="modelFilters" disabled>
+      <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7h4m6 0h8M3 17h8m6 0h4"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>
+      Фильтры <span id="modelFilterCount" hidden></span>
+    </button>
+    <select class="select" id="category" aria-label="Категория"><option value="">Все категории</option></select>
+    <select class="select" id="material" aria-label="Материал"><option value="">Все материалы</option></select>
+    <select class="select" id="format" aria-label="Формат"><option value="">Все форматы</option></select>
     <select class="select" id="order" aria-label="Сортировка"><option>Сначала новые</option><option>По названию</option><option>По размеру</option></select>
+    <div class="catalog-line">
+      <button class="btn btn-ghost" id="live" aria-pressed="true">Каталог</button>
+      <button class="btn btn-ghost" id="archived" __ARCHIVE__ aria-pressed="false">Архив</button>
+      <button class="btn btn-ghost" id="clear" hidden>Сбросить</button>
+      <small id="found" aria-live="polite"></small>
+    </div>
   </section>
-  <div class="catalog-line">
-    <button class="btn btn-ghost" id="live" aria-pressed="true">Каталог</button>
-    <button class="btn btn-ghost" id="archived" hidden aria-pressed="false">Архив</button>
-    <button class="btn btn-ghost" id="clear" hidden>Сбросить</button>
-    <small id="found" aria-live="polite"></small>
-  </div>
   <div id="gallery"><div class="mobile-loading" role="status">Загружаем модели…</div></div>
   <button class="btn btn-ghost" id="more" hidden>Показать ещё</button>
 </main>
+<dialog id="modelFilters" aria-labelledby="modelFiltersTitle">
+  <header><h2 id="modelFiltersTitle">Фильтры моделей</h2>
+    <button type="button" id="cancelModelFilters" class="btn btn-ghost" aria-label="Закрыть без изменений">✕</button>
+  </header>
+  <div id="modelChoices"></div>
+  <footer>
+    <button type="button" class="btn btn-ghost" id="resetModelFilters">Сбросить</button>
+    <button type="button" class="btn btn-primary" id="applyModelFilters" aria-live="polite">Показать</button>
+  </footer>
+</dialog>
 <dialog id="details" aria-labelledby="modelTitle">
   <header><h2 id="modelTitle"></h2><button class="btn btn-ghost close" aria-label="Закрыть">✕</button></header>
   <div id="detailsBody"></div>
