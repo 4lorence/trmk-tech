@@ -38,7 +38,7 @@ if (matchMedia('(max-width:760px)').matches) {
 </script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=52"></script>
+<script defer src="/static/js/printers.js?v=53"></script>
 <link rel="stylesheet" href="/static/printers.css">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
@@ -86,6 +86,7 @@ __MENU__
   </div>
   <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" __FEED_HIDDEN__>Камеры: …</span></div>
 </section>
+<button type="button" class="btn" id="farmReturn" hidden>Вернуться к списку проблем</button>
 <section id="gallery" aria-label="Принтеры">
 <div class="empty-models mobile-loading" role="status">Загружаем принтеры…</div>
 </section>

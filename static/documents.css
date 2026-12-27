@@ -177,3 +177,49 @@ body.documents .wrap>.header{margin:0}
 .documents.doc-focus #docInfo{display:block}
 @media(max-width:760px){#pinCell{display:none}}
 #previewArea pre{background:white;color:#1b273d;margin:16px;padding:24px;min-height:90%;width:max-content;min-width:calc(100% - 32px);max-width:1600px;white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55}
+
+/* Позиция важнее общей стилизации checkbox. В плитке остаётся место для отметки и звезды. */
+.documents .file-card input.merge-pick {position:absolute;left:8px;top:8px;margin:0;z-index:1}
+.documents .file-more,#phoneUploads {display:none}
+.documents #sectionPicker {color:var(--text-primary);background:var(--surface-0)}
+@media(max-width:760px){
+  .documents .wrap .doc-tools #treeToggle {
+    grid-column:1/-1;width:100%;justify-content:space-between;white-space:normal;
+    text-align:left;overflow-wrap:anywhere;min-height:44px;font-size:15px
+  }
+  .documents #sectionPicker[open] {
+    --picker-height:min(78dvh,670px,var(--sheet-height,100dvh));
+    display:flex;flex-direction:column;gap:12px;position:fixed;margin:0 auto;
+    inset:calc(var(--sheet-top,0px) + var(--sheet-height,100dvh) - var(--picker-height)) 0 auto;
+    max-width:100%;width:min(100%,560px);height:var(--picker-height);padding:0 14px max(12px,env(safe-area-inset-bottom));
+    border:none;border-radius:22px 22px 0 0;overflow:hidden
+  }
+  #sectionPicker::backdrop {background:#07132870}
+  #sectionPicker .sheet-heading {padding-inline:0;margin:0}
+  #sectionPicker h3 {font-size:17px}
+  #sectionPicker input {flex:none;font-size:16px;min-height:44px}
+  #sectionPicker #docTree {
+    position:static;flex:1;min-height:0;max-height:none;width:100%;border:0;padding:0;
+    font-size:15px;overscroll-behavior:contain
+  }
+  #sectionPicker #docTree :is(a,button,summary) {min-height:44px;padding-block:12px}
+  .documents #phoneUploads:has(button:not([hidden])) {display:flex;gap:8px}
+  #phoneUploads .btn {flex:1;min-width:0;min-height:46px;font-size:14px;padding:6px;white-space:normal}
+  .documents .upload-zone,.documents #folderBar:has(>button:only-child:not(.btn-primary)){display:none}
+  .documents .file-card .favorite {width:40px;height:40px}
+  .documents .file-card input.merge-pick {width:24px;height:24px;top:13px;left:12px;box-shadow:0 0 0 5px var(--surface-0);border-radius:3px}
+  .documents .as-list .file-card:has(.merge-pick){padding-left:42px}
+  .documents .file-preview {height:158px}
+  .documents .as-list .file-preview {height:66px}
+  .documents .files-grid {padding:8px;gap:10px}
+  /* Меню разделов остаётся доступным сразу после удаления строки. */
+  .documents:not(:has(#retrySave:not([hidden]))) #toasts {top:auto;bottom:var(--above-dock,calc(78px + env(safe-area-inset-bottom)))}
+  .documents .file-actions {display:grid;grid-template-columns:1fr auto;gap:6px;width:100%}
+  .documents .file-actions .btn {min-height:44px;font-size:14px;min-width:0}
+  .documents .file-actions .file-more {display:flex;min-width:44px;grid-area:1/2;justify-content:center}
+  .documents .file-actions a {grid-area:1/1}
+  .documents .file-actions:has(.file-more[aria-expanded=false]) :is(.properties,.rename,.doc-delete) {display:none}
+  .documents .file-actions :is(.properties,.rename,.restore,.doc-delete) {grid-column:1/-1}
+  .documents #mainContent .file-actions .doc-delete {width:100%;min-height:44px;height:auto;background:var(--danger-glow);font-size:0}
+  .documents .file-actions .doc-delete::after {content:" Удалить файл";font-size:14px}
+}

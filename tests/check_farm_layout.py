@@ -146,19 +146,29 @@ def run():
         assert page.locator('#gallery').bounding_box()['y'] < 200
         assert page.evaluate("initialAdd && Math.abs(initialFarmTop - document.getElementById('gallery').getBoundingClientRect().top)<1")
         assert page.locator('.farm-quick-task').first.evaluate('e=>e.clientHeight>20 && e.scrollHeight<=e.clientHeight+1')
-        original_job=states['1']['subtask_name']
+        original_state=states['1'].copy()
+        states['1'].update(mc_percent=99,mc_remaining_time=0)
         states['1']['subtask_name']='Корпус.stl + Корпус.stl 2 + Корпус.stl 3'
         page.evaluate("window.dispatchEvent(new Event('online'))")
         group=page.locator('.farm-files')
         group.locator('summary').click()
-        assert group.locator('summary').inner_text()=='Корпус.stl · ещё 2'
+        assert group.locator('summary').inner_text()=='Корпус · 3 детали'
         assert group.locator('p').inner_text()==states['1']['subtask_name']
         assert not page.locator('dialog[open]').count() and page.evaluate('sockets.size===8')
         group.locator('summary').click()
+        job=page.locator('.farm-card[data-printer-id="1"]')
+        assert job.locator('.farm-quick-time').inner_text()=='Завершается…'
+        assert job.get_attribute('data-status')=='printing'
+        page.evaluate("location.hash='printer-1'")
+        page.wait_for_selector('.farm-card.result-focus[data-printer-id="1"]')
+        assert page.evaluate('sockets.size===8')
+        page.evaluate("location.hash=''")
         page.evaluate("document.getElementById('toggleAms').click()")
         assert not page.locator('.farm-quick-ams:visible').count()
         page.evaluate("document.getElementById('toggleAms').click()")
-        states['1']['subtask_name']=original_job
+        states['1']=original_state
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        job.locator('.farm-quick-time', has_text='1 ч 25 мин').wait_for()
         # Превью должно сообщать о первом кадре сразу, до очередного опроса.
         assert page.locator('.farm-preview-video').first.evaluate("""v=>{
           v.dispatchEvent(new Event('playing'));
@@ -183,6 +193,11 @@ def run():
         page.wait_for_function('sockets.size===8')
         page.set_viewport_size(dict(width=1600,height=1000))
         page.select_option('#farmView','problems')
+        assert ids()==['3','5']
+        page.evaluate("location.hash='printer-2'")
+        page.wait_for_selector('.farm-card.result-focus[data-printer-id="2"]')
+        assert page.input_value('#farmView')=='problems'
+        page.click('#farmReturn')
         assert ids()==['3','5']
         page.select_option('#farmView','detail')
         page.select_option('#farmSort','problem')

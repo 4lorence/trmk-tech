@@ -33,3 +33,20 @@
 @media(max-width:600px){#notificationCenter{width:calc(100vw - 16px);max-width:calc(100vw - 16px)}.notice-header,.notice-controls,.notice-footer{padding-inline:12px}.notice-entry{padding-inline:12px}.notice-entry.unread{padding-left:9px}.notice-controls button{font-size:13px!important}.notice-controls button:last-child{margin-left:0}}
 
 .rail-edge .notice-edge-badge{top:calc(50% - 32px);left:9px;right:auto;pointer-events:none}
+
+#notificationCenter .notice-entry {position:relative;grid-template-columns:minmax(0,1fr) auto;align-items:center}
+#notificationCenter .notice-entry a {display:block;grid-column:1/-1;min-width:0;width:100%;text-decoration:none;color:var(--text-primary)}
+#notificationCenter .notice-entry a::after {content:"";position:absolute;inset:0}
+#notificationCenter .notice-entry button {z-index:1;min-height:44px;font-size:13px}
+#notificationCenter .notice-entry strong {display:flex;align-items:baseline;gap:7px}
+#notificationCenter .notice-entry strong::before {content:"";width:8px;height:8px;flex:none;border-radius:50%;background:var(--notice,var(--primary))}
+#notificationCenter .notice-entry p {
+  margin:4px 0;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;color:var(--text-secondary)
+}
+#notificationCenter .notice-entry.unread {border-left-color:var(--notice,var(--primary))}
+.notice-entry[data-tone=error] {--notice:var(--danger)}
+.notice-entry[data-tone=success] {--notice:var(--success)}
+.notice-group summary {min-height:44px;padding:12px 18px;font-size:14px;cursor:pointer;color:var(--accent)}
+.notice-group details {padding-left:12px;border-bottom:1px solid var(--border-color)}
+.notice-group:has(.unread) summary {font-weight:650}

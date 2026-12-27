@@ -46,7 +46,7 @@
   }
   if(!canCamera)$('farmView').querySelector('[value=cameras]').remove();
   $('previewOption').hidden=!canCamera;
-  $('farmView').onchange=()=>setView($('farmView').value);
+  $('farmView').onchange=()=>{clearPrinterLink();setView($('farmView').value);};
   $('toggleAms').onclick=()=>setAms(!prefs.ams);
   $('farmSort').value=prefs.sort;
   const showSort = () => { $('sortLabel').textContent = $('farmSort').selectedOptions[0].textContent; };
@@ -304,17 +304,53 @@
       card.querySelector('.farm-down').disabled=i===visible.length-1;
     });
   }
+  let noticeTarget=null;
+  function clearPrinterLink(){
+    noticeTarget=null;
+    if(/^#printer-\d+$/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);
+    for(const card of document.querySelectorAll('.farm-card.result-focus'))card.classList.remove('result-focus');
+  }
+  $('farmReturn').onclick=()=>{clearPrinterLink();applyView();};
+  function revealPrinter(){
+    const match=location.hash.match(/^#printer-(\d+)$/);
+    if(!match){
+      if(noticeTarget){clearPrinterLink();applyView();}
+      return;
+    }
+    const card=cards.get(match[1])?.parentElement;
+    if(!card){
+      if(!loading && $('farmEmpty'))window.toast?.('Принтер больше недоступен','info');
+      return;
+    }
+    // Не меняем сохранённый режим «Проблемы» при переходе из уведомления.
+    for(const other of document.querySelectorAll('.farm-card.result-focus'))other.classList.remove('result-focus');
+    noticeTarget=match[1];
+    applyView();
+    requestAnimationFrame(()=>{
+      card.focus({preventScroll:true});
+      card.scrollIntoView({block:'center'});
+      card.classList.remove('result-focus');
+      requestAnimationFrame(()=>card.classList.add('result-focus'));
+    });
+  }
+  window.addEventListener('hashchange',revealPrinter);
   function applyView(){
     let shown=0;
+    $('farmReturn').hidden=true;
     for(const [id,el] of cards){
       const card=el.parentElement;
-      card.hidden=prefs.view==='problems' && (!readings.has(id) || !problemStates.has(stateOf(readings.get(id))));
+      const filtered=prefs.view==='problems' && (!readings.has(id) || !problemStates.has(stateOf(readings.get(id))));
+      card.hidden=filtered && id!==noticeTarget;
+      if(filtered && id===noticeTarget)$('farmReturn').hidden=false;
       card.querySelector('.farm-order').hidden=prefs.sort!=='manual';
       card.querySelector('.farm-grip').draggable=prefs.sort==='manual';
       if(!card.hidden)shown++;
     }
     const empty=$('farmEmpty');
-    if(empty){empty.hidden=shown>0;empty.textContent=!cards.size?'Принтеры пока не добавлены':!readings.size?'Проверяем связь…':'Нет принтеров, требующих внимания';}
+    if(empty){
+      empty.hidden=shown>0;
+      if(cards.size&&!shown)empty.textContent=!readings.size?'Проверяем связь…':'Нет принтеров, требующих внимания';
+    }
     $('farmShown').hidden=shown===cards.size;
     $('farmShown').textContent=shown+' из '+cards.size;
     updateOrderButtons();syncPreviews();scheduleFit();
@@ -659,10 +695,29 @@
         }
         gallery.append(card);
       }
-      const empty=node('div','','empty-models');empty.id='farmEmpty';gallery.append(empty);
+      const empty=node('div','','empty-models ui-empty');
+      empty.id='farmEmpty';
+      if(!items.length){
+        empty.append(node('strong','Принтеры пока не добавлены'));
+        if(manage){
+          const add=node('button','Добавить принтер','btn btn-primary');
+          add.onclick=()=>$('addPrinter').click();
+          empty.append(add);
+        }
+      }
+      gallery.append(empty);
       arrange();applyView();
       await refresh(firstStatus);
-    } catch(e) { $('printerError').textContent=e.message; if(!cards.size)$('gallery').replaceChildren(node('p','Не удалось загрузить список. Повторите через «Настройки».','empty-models')); } finally {loading=false;}
+    } catch(e) {
+      $('printerError').textContent=e.message;
+      if(!cards.size){
+        const error=node('div','','empty-models ui-empty');
+        const retry=node('button','Повторить','btn btn-ghost');
+        retry.onclick=()=>{retry.disabled=true;load().then(revealPrinter);};
+        error.append(node('strong','Не удалось загрузить список'),retry);
+        $('gallery').replaceChildren(error);
+      }
+    } finally {loading=false;}
   }
   const discover = $('discoverPrinters');
   discover.hidden = !manage;
@@ -765,14 +820,24 @@
   }
   // Compact cards use a fixed, readable set of rows. The detailed telemetry below
   // remains intact and is available by changing the view.
-  // Слайсер повторяет имя файла с номером экземпляра. Группируем только
-  // однозначные повторы. Исходная строка остаётся доступна касанием.
+  // Считаем только полные, однозначные повторы. Обрезанное слайсером имя не даёт количества.
   function groupTask(value) {
-    if (typeof value !== 'string' || !value.includes(' + ')) return '';
-    const parts = value.split(' + ');
-    if (parts.length < 2 || !/\.(stl|3mf|obj|step|stp|gcode)$/i.test(parts[0])) return '';
-    return parts.every(name => name.replace(/ \d+$/, '') === parts[0])
-      ? parts[0] + ' · ещё ' + (parts.length - 1) : '';
+    if(typeof value!=='string'||!value.includes(' + '))return '';
+    const parts=value.split(' + ').map(s=>s.trim());
+    if(!/\.(stl|3mf|obj|step|stp|gcode)$/i.test(parts[0]))return '';
+    const same=parts.every(name=>name.replace(/ \d+$/,'')===parts[0]);
+    if(!same)return parts[0]+' · и другие';
+    const count=parts.length, last=count%10;
+    const label=count%100>=11&&count%100<=14?'деталей':last===1?'деталь':last>=2&&last<=4?'детали':'деталей';
+    return parts[0].replace(/\.[^.]+$/,'')+' · '+count+' '+label;
+  }
+  function remainingTime(minutes,s) {
+    if(minutes<1){
+      if(s.gcode_state==='RUNNING'&&number(s.mc_percent)>=99)return 'Завершается…';
+      return minutes>0?'Меньше минуты':'Уточняется';
+    }
+    const h=Math.floor(minutes/60),m=Math.floor(minutes%60);
+    return [h&&h+' ч',m&&m+' мин'].filter(Boolean).join(' ');
   }
   function drawQuick(el,s,state,expandedTask){
     const live=s.status==='connected', active=live&&['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state);
@@ -795,7 +860,7 @@
     const line=node('div','','farm-quick-line');
     const completion=node('strong',value===null?'—':value+'%','farm-quick-percent');
     completion.setAttribute('aria-label',value===null?'Прогресс неизвестен':'Готовность '+value+'%');
-    const time=node('small',hasError(s)?'Ошибка: '+s.print_error:remaining!==null&&remaining>=0?'Ост. '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин':state==='offline'?'Нет связи':'—','farm-quick-time');
+    const time=node('small',hasError(s)?'Ошибка: '+s.print_error:remaining!==null&&remaining>=0?remainingTime(remaining,s):state==='offline'?'Нет связи':'—','farm-quick-time');
     time.title=time.textContent;
     line.append(completion,time);
     const progress=document.createElement('progress');progress.max=100;progress.value=value??0;
@@ -874,8 +939,8 @@
     const remaining=number(s.mc_remaining_time);
     if(active&&remaining!==null&&remaining>=0){
       const timing=node('div','','farm-timing');
-      timing.append(node('p','Осталось '+Math.floor(remaining/60)+' ч '+Math.floor(remaining%60)+' мин','farm-eta'));
-      if(s.gcode_state==='RUNNING'&&number(s.last_seen)!==null&&remaining<525600){
+      timing.append(node('p',(remaining>=1?'Осталось ':'')+remainingTime(remaining,s),'farm-eta'));
+      if(s.gcode_state==='RUNNING'&&number(s.last_seen)!==null&&remaining>=1&&remaining<525600){
         timing.append(node('small',endText(),'farm-detail farm-end'));
       }
       el.append(timing);
@@ -936,6 +1001,7 @@
   setView(prefs.view);
   const lastPosition = workUI.read().pos;
   load(window.trmkFarmBoot).then(() => {
+    revealPrinter();
     if (!window.scrollY && !location.hash && matchMedia('(max-width:760px)').matches)
       workUI.restore(lastPosition);
   });

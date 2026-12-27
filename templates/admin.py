@@ -57,17 +57,16 @@ def _render_user_row(u) -> str:
     
     checks_html = ""
     for group_name, group_perms in PERMISSION_GROUPS.items():
-        checks_html += f'<div class="perm-group-container"><div class="perm-group-title">{group_name}</div><div class="perm-group-checks">'
+        checks_html += f'<details class="permission-group"><summary>{group_name}</summary><div class="perm-group-checks">'
         for key, label in group_perms.items():
             checked = "checked" if key in perms else ""
             checks_html += f'<label class="perm-check"><input type="checkbox" data-perm="{key}" {checked} onchange="togglePerm({uid},this)"> {label}</label>'
-        checks_html += '</div></div>'
+        checks_html += '</div></details>'
     
-    safe_js_name = _esc(json.dumps(u['username']))
     
     return f"""
-    <details class="user-item" data-uid="{uid}">
-      <summary class="user-row">
+    <div class="user-item account-row" data-uid="{uid}">
+      <div class="user-row">
         <div class="user-info">{portrait}
           <span class="user-name">{name}</span>
           <span class="chip chip-low">Пользователь</span>
@@ -75,12 +74,31 @@ def _render_user_row(u) -> str:
           {activity}
         </div>
         <div class="user-actions">{profile}
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" aria-label="Пароль" title="Пароль">{ICONS["key"]}<span class="phone-action">Пароль</span></button>
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}<span class="phone-action">Удалить</span></button>
+          <button type="button" class="aBtn open-rights" aria-haspopup="dialog" aria-controls="rights-{uid}">Права</button>
         </div>
-      </summary>
-      <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-save-perms disabled onclick="savePerms({uid})">Сохранить права</button> <small data-perm-status></small></div></div>
-    </details>"""
+      </div>
+      <dialog id="rights-{uid}" class="editor-sheet rights-sheet" aria-labelledby="rights-title-{uid}">
+        <div class="sheet-heading">
+          <h3 id="rights-title-{uid}">{name}<small>Права · <span data-role-label></span></small></h3>
+          <button class="sheet-x" type="button" aria-label="Закрыть" autofocus>×</button>
+        </div>
+        <input type="search" class="input permission-filter" placeholder="Найти разрешение" aria-label="Найти разрешение">
+        <div class="sheet-scroll">
+          <div class="account-tools">
+            <button type="button" class="aBtn" data-account-action="password">{ICONS["key"]} Пароль</button>
+            <button type="button" class="aBtn" data-account-action="delete">{ICONS["trash"]} Удалить</button>
+          </div>
+          <small class="access-help">Выберите доступные разделы. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль и временно приостанавливает остальные права.</small>
+          <div class="perm-checks">{checks_html}</div>
+          <p data-empty-perms hidden>Разрешений не найдено</p>
+        </div>
+        <small data-perm-status role="status"></small>
+        <div class="modal-btns">
+          <button type="button" class="btn btn-ghost">Отмена</button>
+          <button type="button" class="btn btn-primary" data-save-perms disabled onclick="savePerms({uid})">Сохранить права</button>
+        </div>
+      </dialog>
+    </div>"""
 
 ENTITY_LABELS = {"document":"Документы", "task":"Задача", "info":"База знаний", "administration":"Управление", "user": "Пользователь", "model": "3D-модель", "battery": "АКБ", "warehouse": "Склад", "warehouse_item": "Склад (архив)", "tech_warehouse": "Склад ТЭЧ", "item": "Закупка", "user_session": "Сессия"}
 ACTION_LABELS = {
@@ -201,14 +219,6 @@ h1{font-size:15px;font-weight:600;letter-spacing:-.02em;}
 .admin-lists label{min-height:38px}
 .user-form [hidden]{display:none!important}
 .user-list{display:flex;flex-direction:column;gap:8px;}
-details.user-item{background:var(--surface-1);border-radius:var(--radius-sm);border:1px solid var(--border-color);overflow:hidden;}
-details.user-item summary{list-style:none;display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;cursor:pointer;padding:12px 16px;user-select:none;}
-details.user-item summary::-webkit-details-marker{display:none;}
-details.user-item summary::after{content:'▾';font-size:12px;color:var(--text-muted);transition:.2s;margin-left:4px;}
-details.user-item[open] summary::after{transform:rotate(180deg);}
-details.user-item summary:hover{background:var(--surface-2);}
-details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1px solid var(--border-color);}
-
 .user-item:not(details){padding:12px 16px;}
 .user-row{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;flex:1;}
 .user-info{display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;flex:1}
@@ -286,7 +296,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .user-form-row{flex-direction:column;align-items:stretch}
   .user-form-row .input,.user-form-row .select{width:100%}
   .user-form-row .btn{min-height:44px}
-  details.user-item summary{padding:12px;}
+
   .audit-table{display:none}
   .audit-cards{display:flex}
   .toasts{top:10px;right:10px;left:10px}
@@ -296,7 +306,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js?v=52"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js?v=53"></script></head>
 <body class="admin3" data-more="__MORE__" data-report-zone="__REPORT_ZONE__" data-admin-id="__ADMIN_ID__">
 __DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
@@ -384,13 +394,15 @@ __DRAWER_HTML__
   </div>
 </div>
 
-<div id="pwdModal" class="modal-overlay" onclick="if(event.target===this)closePwdModal()">
-  <div class="modal">
-    <h3>Пароль для <span id="pwdName"></span></h3>
-    <div class="modal-body">
-      <input type="password" id="pwdInput" class="input" placeholder="Новый пароль" autocomplete="new-password">
-      <input type="password" id="pwdConfirm" class="input" placeholder="Повторите пароль" autocomplete="new-password">
-      <p class="modal-hint">Оставьте пустым чтобы запретить вход</p>
+<div id="pwdModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closePwdModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="pwdModalTitle">
+    <div class="sheet-heading"><h3 id="pwdModalTitle">Пароль для <span id="pwdName"></span></h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
+    <div class="sheet-scroll">
+      <div class="modal-body">
+        <input type="password" id="pwdInput" class="input" placeholder="Новый пароль" autocomplete="new-password">
+        <input type="password" id="pwdConfirm" class="input" placeholder="Повторите пароль" autocomplete="new-password">
+        <p class="modal-hint">Оставьте пустым чтобы запретить вход</p>
+      </div>
     </div>
     <div class="modal-btns">
       <button class="btn btn-ghost" onclick="closePwdModal()">Отмена</button>
@@ -444,9 +456,12 @@ function applyKioskMode(root) {
     if(el!==box)el.disabled=box.checked || role?.value==='admin';
   });
   const badge=root.querySelector('.user-info .chip');
-  if(badge)badge.textContent=box.checked?'Киоск':'Пользователь';
+  if(badge){
+    badge.textContent=box.defaultChecked?'Киоск':'Пользователь';
+    root.querySelector('[data-role-label]').textContent=box.checked?'Киоск':'Пользователь';
+  }
 }
-document.querySelectorAll('details.user-item,form.user-form').forEach(root=>{
+document.querySelectorAll('.account-row,form.user-form').forEach(root=>{
   applyKioskMode(root);
   if(root.matches('form'))root.addEventListener('change',()=>applyKioskMode(root));
 });
@@ -468,45 +483,58 @@ document.querySelectorAll('.admin-row input[data-list]').forEach(box=>{
     }finally{box.disabled=false;}
   };
 });
-function permSignature(item, initial=false) {
-  return JSON.stringify([...item.querySelectorAll('input[data-perm]')].filter(c=>initial?c.defaultChecked:c.checked).map(c=>c.dataset.perm).sort());
-}
 function togglePerm(uid) {
-  const item=document.querySelector(`[data-uid="${uid}"]`);
+  const item=document.querySelector(`.account-row[data-uid="${uid}"]`);
   if(!item)return;
   applyKioskMode(item);
-  const dirty=permSignature(item)!==permSignature(item,true);
-  item.querySelector('[data-save-perms]').disabled=!dirty;
-  item.querySelector('[data-perm-status]').textContent=dirty?'Есть несохранённые изменения':'';
+  const changes=[...item.querySelectorAll('input[data-perm]')].filter(c=>c.checked!==c.defaultChecked);
+  item.querySelector('[data-save-perms]').disabled=!changes.length;
+  item.querySelector('[data-perm-status]').textContent=changes.length?'Несохранённых изменений · '+changes.length:'';
 }
+
 async function savePerms(uid) {
-  const item=document.querySelector(`[data-uid="${uid}"]`);
+  const item=document.querySelector(`.account-row[data-uid="${uid}"]`);
   if(!item)return;
   const btn=item.querySelector('[data-save-perms]');
   if(btn.disabled)return;
-  const checks=[...item.querySelectorAll('input[data-perm]')];
-  const perms=checks.filter(c=>c.checked).map(c=>c.dataset.perm);
-  btn.disabled=true;checks.forEach(c=>c.disabled=true);
+  const root=item.querySelector('.perm-checks');
+  const release=workUI.start(root,btn);
+  if(!release)return;
   try {
+    // Поиск и режим киоска меняют только представление. Передаём также скрытые отметки.
+    const checks=[...root.querySelectorAll('input[data-perm]')];
+    const perms=checks.filter(c=>c.checked).map(c=>c.dataset.perm);
     const r=await fetch('/api/admin/users/'+uid+'/permissions',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({permissions:perms})});
-    if(!r.ok)throw Error((await r.json()).detail||'Ошибка');
+    if(!r.ok)throw Error((await r.json()).detail||'Не удалось сохранить права');
     checks.forEach(c=>c.defaultChecked=c.checked);
+    workUI.clean(root);
+    item.querySelector('dialog').close();
     toast('Права сохранены','success');
-  }catch(e){toast(e.message,'error');}
-  finally{checks.forEach(c=>c.disabled=false);togglePerm(uid);}
+  }catch(e){
+    item.querySelector('[data-perm-status]').textContent=e.message+' · Изменения не сохранены';
+  }finally{
+    release();
+    if(!workUI.dirty(root))togglePerm(uid);
+  }
 }
 async function deleteUser(uid, name) {
   if (!await workUI.ask(`Удалить пользователя "${name}"?`, "Удалить", true)) return;
   try { const r = await fetch(`/api/admin/users/${uid}`, {method: 'DELETE'}); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast('Удалено', 'success'); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
 }
 let pwdUserId = null;
-function openPwdModal(uid, name) { pwdUserId = uid; document.getElementById('pwdName').textContent = name; document.getElementById('pwdInput').value = ''; document.getElementById('pwdConfirm').value = ''; document.getElementById('pwdModal').classList.add('show'); }
-function closePwdModal() { document.getElementById('pwdModal').classList.remove('show'); pwdUserId = null; }
+function openPwdModal(uid, name) { pwdUserId = uid; document.getElementById('pwdName').textContent = name; document.getElementById('pwdInput').value = ''; document.getElementById('pwdConfirm').value = ''; workUI.track(document.getElementById('pwdModal')); document.getElementById('pwdModal').classList.add('show'); }
+async function closePwdModal(saved=false) {
+  const box=document.getElementById('pwdModal');
+  if(!saved&&!await workUI.discard(box))return;
+  workUI.clean(box);box.classList.remove('show');pwdUserId=null;
+  document.getElementById('pwdInput').value=document.getElementById('pwdConfirm').value='';
+}
 async function savePwd() {
   const pwd = document.getElementById('pwdInput').value; const conf = document.getElementById('pwdConfirm').value;
   if (pwd !== conf) { toast('Пароли не совпадают', 'error'); return; }
   if (pwd && pwd.length < 4) { toast('Минимум 4 символа', 'error'); return; }
-  try { const r = await fetch(`/api/admin/users/${pwdUserId}/password`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pwd}) }); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast(pwd ? 'Пароль установлен' : 'Вход отключён', 'success'); closePwdModal(); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); }
+  const release=workUI.start(document.getElementById('pwdModal'));if(!release)return;
+  try { const r = await fetch(`/api/admin/users/${pwdUserId}/password`, { method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({password: pwd}) }); if (!r.ok) { toast((await r.json()).detail||'Ошибка', 'error'); return; } toast(pwd ? 'Пароль установлен' : 'Вход отключён', 'success'); closePwdModal(true); setTimeout(() => location.reload(), 400); } catch(e) { toast('Ошибка', 'error'); } finally {release();}
 }
 
 // Умный поиск и фильтры для истории

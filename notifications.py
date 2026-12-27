@@ -71,6 +71,15 @@ def migrate_notifications(db):
                 INSERT INTO purchase_owners(item_id,uid)
                 SELECT NEW.id,id FROM users WHERE username=NEW.created_by;
             END""")
+    if not db.connection.in_transaction:
+        db.execute("BEGIN IMMEDIATE")
+    # Заменяем только прежние определения ссылок в триггерах в транзакции init_db.
+    # Уже записанные события, настройки и отметки о прочтении не меняем.
+    for name, old_link in (("notice_task_insert", "/tasks"), ("notice_task_reassign", "/tasks"),
+                           ("notice_purchase", "/registry"), ("notice_print", "/printers")):
+        old = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()
+        if old and f"'{old_link}'" in old[0]:
+            db.execute(f"DROP TRIGGER {name}")
     for sql in (
         """CREATE TABLE IF NOT EXISTS notification_events (
             id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT NOT NULL, section TEXT NOT NULL,
@@ -87,12 +96,12 @@ def migrate_notifications(db):
         """CREATE INDEX IF NOT EXISTS notification_scope ON notification_events(section,kind,id)""",
         """CREATE TRIGGER IF NOT EXISTS notice_task_insert AFTER INSERT ON tasks
           BEGIN INSERT INTO notification_events(kind,section,target_uid,title,body,href)
-            SELECT 'task_assigned','tasks',id,'Вам назначена задача',NEW.title,'/tasks'
+            SELECT 'task_assigned','tasks',id,'Вам назначена задача',NEW.title,'/tasks#task-' || NEW.id
             FROM users WHERE username=NEW.assigned_to; END""",
         """CREATE TRIGGER IF NOT EXISTS notice_task_reassign AFTER UPDATE OF assigned_to ON tasks
           WHEN OLD.assigned_to IS NOT NEW.assigned_to
           BEGIN INSERT INTO notification_events(kind,section,target_uid,title,body,href)
-            SELECT 'task_assigned','tasks',id,'Вам назначена задача',NEW.title,'/tasks'
+            SELECT 'task_assigned','tasks',id,'Вам назначена задача',NEW.title,'/tasks#task-' || NEW.id
             FROM users WHERE username=NEW.assigned_to; END""",
         """CREATE TRIGGER IF NOT EXISTS notice_purchase AFTER UPDATE OF status ON items
           WHEN OLD.status IS NOT NEW.status AND COALESCE(NEW.is_deleted,0)=0
@@ -100,7 +109,7 @@ def migrate_notifications(db):
             SELECT 'purchase_status','registry',u.id,'Статус закупки изменён',
               NEW.title || ' · ' || CASE NEW.status WHEN 'active' THEN 'В ожидании'
               WHEN 'purchased' THEN 'Куплено' WHEN 'archived' THEN 'Архив' ELSE NEW.status END,
-              '/registry' FROM purchase_owners o JOIN users u ON u.id=o.uid
+              '/registry#item-' || NEW.id FROM purchase_owners o JOIN users u ON u.id=o.uid
               WHERE o.item_id=NEW.id; END""",
         """CREATE TRIGGER IF NOT EXISTS notice_print AFTER UPDATE OF status ON farm_print_history
           WHEN OLD.status IS NOT NEW.status AND NEW.status IN ('finished','failed')
@@ -108,7 +117,7 @@ def migrate_notifications(db):
             SELECT CASE NEW.status WHEN 'finished' THEN 'print_finished' ELSE 'print_error' END,
             'printers', CASE NEW.status WHEN 'finished' THEN 'Печать завершена' ELSE 'Ошибка печати' END,
             name || ' · ' || COALESCE(NULLIF(NEW.task_name,''),NULLIF(NEW.filename,''),'Задание печати'),
-            '/printers' FROM farm_printers WHERE id=NEW.printer_id; END""",
+            '/printers#printer-' || NEW.printer_id FROM farm_printers WHERE id=NEW.printer_id; END""",
     ):
         db.execute(sql)
     for store in (UNIT, TECH):
@@ -166,7 +175,7 @@ def observe_printer_errors(db, states, seen):
             continue
         if code and states[pid].get("gcode_state") != "FAILED":
             db.execute("""INSERT INTO notification_events(kind,section,title,body,href)
-                SELECT 'print_error','printers','Ошибка принтера',name || ' · Код: ' || ?, '/printers'
+                SELECT 'print_error','printers','Ошибка принтера',name || ' · Код: ' || ?, '/printers#printer-' || id
                 FROM farm_printers WHERE id=?""", (code,pid))
         db.execute("INSERT OR REPLACE INTO notification_printer_state VALUES(?,?)", (pid,code))
 

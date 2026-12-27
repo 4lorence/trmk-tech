@@ -33,6 +33,14 @@ def inbox(request: Request, unread: bool = False, before: int = Query(0, ge=0), 
         params.append(before)
     rows = [] if summary else [dict(r) for r in db.execute("SELECT e.id,e.kind,e.title,e.body,e.href,e.created,"
             "r.event_id IS NOT NULL AS read" + join + where + " ORDER BY e.id DESC LIMIT 51", params)]
+    # У старых событий нет ID. При неоднозначном или изменившемся имени оставляем переход на ферму.
+    legacy = [r for r in rows[:50] if r["href"] == "/printers" and r["kind"] in ("print_finished", "print_error")]
+    if legacy:
+        printers = list(db.execute("SELECT id,name FROM farm_printers"))
+        for r in legacy:
+            matches = [pid for pid, name in printers if r["body"].startswith(name + " · ")]
+            if len(matches) == 1:
+                r["href"] += f"#printer-{matches[0]}"
     return {"items": rows[:50], "unread": count, "latest": latest, "more": len(rows)>50,
             "settings": {"toast": toast, "kinds": [{"kind": k, "label": v[0], "enabled": k not in disabled}
                                                  for k,v in allowed(user).items()]}}

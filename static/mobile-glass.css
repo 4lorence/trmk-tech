@@ -265,6 +265,7 @@ body #glassSettings {
   }
   /* Неподвижная микросетка под стеклом. На ферме не добавляем фильтры к видео. */
   html[data-glass=liquid]:not([data-lite]) body:is(:has(#drawer),.kiosk) {
+    min-height:100vh;min-height:100dvh;
     --grain:#a5dafa1c;--aqua:#20c6b827;--sky:#527dff29;
     background-image:
       radial-gradient(circle,var(--grain) .8px,transparent 1.15px),

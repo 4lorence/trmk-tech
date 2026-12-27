@@ -241,7 +241,7 @@ UI_ASSETS = {
     for name in (
         "fonts/fonts.css", "workspace.css", "mobile.css", "design-system.css",
         "notifications.css", "mobile-glass.css", "js/workspace.js", "js/app.js",
-        "js/activity.js", "js/notifications.js", "js/mobile-glass.js",
+        "js/activity.js", "js/notifications.js", "js/mobile-glass.js", "js/sheets.js", "interaction.css",
     )
 }
 
@@ -295,13 +295,16 @@ SEARCH_MODAL_HTML = """
 <div id="searchModal" class="modal-overlay" onclick="if(event.target===this)closeSearch()">
   <div class="modal search-modal-content" role="dialog" aria-modal="true" aria-label="Поиск по сайту">
     <div class="search-header">
-      <span style="color:var(--text-muted); display:flex;">""" + ICONS['search'] + """</span>
-      <input type="search" enterkeyhint="search" id="globalSearchInput" aria-label="Поиск по сайту" placeholder="Поиск по сайту" autocomplete="off">
+      <label class="find-field">""" + ICONS['search'] + """
+        <input type="search" enterkeyhint="search" id="globalSearchInput" aria-label="Поиск по сайту" placeholder="Поиск по сайту" autocomplete="off">
+      </label>
       <button type="button" class="search-cancel" aria-label="Закрыть поиск" onclick="closeSearch()">Отмена</button>
     </div>
-    <div class="search-results" id="searchResults" aria-live="polite">
-      <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Введите хотя бы 2 символа для поиска</div>
+    <div class="find-filters">
+      <select id="searchScopes" aria-label="Где искать"></select>
+      <a class="search-all" hidden>Все результаты →</a>
     </div>
+    <div class="search-results" id="searchResults" aria-live="polite"></div>
   </div>
 </div>
 """

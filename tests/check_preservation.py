@@ -384,7 +384,8 @@ def browser_checks(admin, editor, db):
         left.click(".doc-delete")
         left.click("#workAccept")
         left.wait_for_selector("#emptyDoc")
-        left.select_option("#docSection","row-trash")
+        left.click("#treeToggle")
+        left.click('#sectionPicker a[href="#row-trash"]')
         item = left.locator("article.due-link").filter(has_text="Заполнено")
         with left.expect_response("**/api/documents/row-trash/*/restore"):
             item.get_by_text("Вернуть строку").click()

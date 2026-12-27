@@ -102,40 +102,42 @@ __DRAWER_HTML__
   </div>
   <footer id="akbTotal" aria-live="polite"></footer>
 </div>
-<div id="addBatModal" class="modal-overlay" onclick="if(event.target===this)closeAddBatModal()">
-  <div class="modal">
-    <h3>Добавить АКБ</h3>
+<div id="addBatModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeAddBatModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addBatModalTitle">
+    <div class="sheet-heading"><h3 id="addBatModalTitle">Добавить АКБ</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
     <form id="addBatForm">
-      <div class="modal-field">
-        <label>Ёмкость, мАч *</label>
-        <input type="number" inputmode="numeric" id="newCapacity" class="input" required min="1">
-      </div>
-      <div class="modal-row-2">
+      <div class="sheet-scroll">
         <div class="modal-field">
-          <label>Химия</label>
-          <select id="newChem" class="select">
-            __CHEM_OPTIONS__
+          <label>Ёмкость, мАч *</label>
+          <input type="number" inputmode="numeric" id="newCapacity" class="input" required min="1">
+        </div>
+        <div class="modal-row-2">
+          <div class="modal-field">
+            <label>Химия</label>
+            <select id="newChem" class="select">
+              __CHEM_OPTIONS__
+            </select>
+          </div>
+          <div class="modal-field">
+            <label>Количество, шт *</label>
+            <input type="number" inputmode="numeric" id="newQty" class="input" required min="0" value="0">
+          </div>
+        </div>
+        <div class="modal-field">
+          <label>Категория</label>
+          <select id="newCat" class="select">
+            <option value="regular">Обычный</option>
+            <option value="gum">Гуманитарная помощь</option>
+            <option value="dop">Дополнительный</option>
+            <option value="exchange">На обмен</option>
+            <option value="not_bg">Не боеготов</option>
+            <option value="not_bg_dop">Не боеготов · Дополнительный</option>
           </select>
         </div>
         <div class="modal-field">
-          <label>Количество, шт *</label>
-          <input type="number" inputmode="numeric" id="newQty" class="input" required min="0" value="0">
+          <label>Примечание</label>
+          <input type="text" id="newNote" class="input" maxlength="200" placeholder="Примечание">
         </div>
-      </div>
-      <div class="modal-field">
-        <label>Категория</label>
-        <select id="newCat" class="select">
-          <option value="regular">Обычный</option>
-          <option value="gum">Гуманитарная помощь</option>
-          <option value="dop">Дополнительный</option>
-          <option value="exchange">На обмен</option>
-          <option value="not_bg">Не боеготов</option>
-          <option value="not_bg_dop">Не боеготов · Дополнительный</option>
-        </select>
-      </div>
-      <div class="modal-field">
-        <label>Примечание</label>
-        <input type="text" id="newNote" class="input" maxlength="200" placeholder="Примечание">
       </div>
       <div class="modal-btns">
         <button type="button" class="btn btn-ghost" onclick="closeAddBatModal()">Отмена</button>

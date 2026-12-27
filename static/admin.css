@@ -119,14 +119,49 @@ body.admin3 .wrap{max-width:none;gap:14px}
   .admin3 .list-toggle{align-items:center;gap:6px}
   .admin3 .list-toggle::after{content:"⌄"}
   .admin3 .list-toggle[aria-expanded=true]::after{transform:rotate(180deg)}
-  .admin3 .admin-row:has(.list-toggle[aria-expanded=false]) .list-settings,
-  .admin3 details.user-item:not([open]) .user-actions .btn {display:none}
+  .admin3 .admin-row:has(.list-toggle[aria-expanded=false]) .list-settings {display:none}
   .admin3 .list-settings{padding:4px 10px 10px;border-top:1px solid var(--border-color)}
   .admin3 .list-settings .perm-check{min-height:44px}
-  .admin3 details.user-item .user-actions .btn {min-height:44px;padding-inline:8px;font-size:13px}
-  .admin3 details.user-item summary::after {
-    content:"Права ⌄";margin:0;align-self:start;display:flex;align-items:center;min-height:44px;
-    color:var(--accent);font-size:13px;font-weight:600;transform:none
+
+}
+.admin3 .user-list .account-row {
+  background:var(--surface-1);border:1px solid var(--border-color);border-radius:var(--radius-sm)
+}
+.admin3 .rights-sheet {
+  width:min(580px,96vw);padding:0;max-height:min(90dvh,var(--sheet-height,90dvh));
+  height:min(730px,90dvh);margin:auto;overflow:hidden;
+  color:var(--text-primary);background:var(--surface-0);border:1px solid var(--border-color)
+}
+.admin3 .rights-sheet[open]{display:flex;flex-direction:column}
+.admin3 .rights-sheet [hidden] {display:none!important}
+.admin3 .rights-sheet .sheet-heading {padding:14px 16px 8px;margin:0}
+.admin3 .rights-sheet h3 {line-height:1.25;font-size:18px;overflow:auto;max-height:3.85em}
+.admin3 .rights-sheet h3 small{display:block;color:var(--text-secondary);font-size:13px;font-weight:450;margin-top:3px}
+.admin3 .rights-sheet .permission-filter{margin:8px 16px;width:calc(100% - 32px);flex:none}
+.admin3 .rights-sheet .sheet-scroll {overflow:auto;flex:1;min-height:0;padding:0 16px;overscroll-behavior:contain}
+.admin3 .rights-sheet .perm-checks {gap:6px;padding:8px 0}
+.admin3 .rights-sheet .account-tools {display:flex;justify-content:space-between;margin:6px 0 10px}
+.admin3 .rights-sheet [data-account-action=delete] {color:var(--danger)}
+.admin3 .rights-sheet .access-help {display:block;color:var(--text-secondary);line-height:1.4;font-size:13px}
+.admin3 .rights-sheet [data-perm-status] {padding:6px 16px;font-size:13px;color:var(--text-secondary)}
+.admin3 .rights-sheet [data-perm-status]:empty {padding:0}
+.admin3 .rights-sheet .modal-btns {padding:10px 16px max(10px,env(safe-area-inset-bottom));margin:0;border-top:1px solid var(--border-color)}
+.admin3 .rights-sheet .modal-btns .btn {flex:0 1 auto;width:auto;white-space:normal}
+.admin3 .permission-group {border-radius:12px;background:var(--surface-1);padding:0 12px}
+.admin3 .permission-group summary {font-size:14px;font-weight:600;cursor:pointer;padding:14px 0}
+.admin3 .permission-group .perm-group-checks {gap:4px 12px;padding-bottom:10px}
+.admin3 .permission-group .perm-check {min-height:42px}
+.admin3 .permission-group input {flex:none}
+@media (max-width:760px), (max-width:1099px) and (max-height:500px){
+  .admin3 .wrap .user-list .account-row {padding:0}
+  .admin3 .account-row .user-actions {grid-column:1/-1;justify-content:space-between}
+  .admin3 .account-row .open-rights {color:var(--accent)}
+  body.admin3:has(#drawer) .rights-sheet {
+    inset:calc(var(--sheet-top,0px) + var(--sheet-height,100dvh) - min(92dvh,var(--sheet-height,100dvh))) 0 auto;
+    margin:0 auto;width:min(100%,600px);max-width:100%;
+    height:min(92dvh,var(--sheet-height,100dvh));max-height:none;border-radius:22px 22px 0 0
   }
-  .admin3 details.user-item[open] summary::after{content:"Скрыть ⌃"}
+  .admin3 .rights-sheet .modal-btns .btn-primary {flex:1}
+  .admin3 .rights-sheet .permission-filter {font-size:16px;min-height:44px}
+  .admin3 .permission-group .perm-group-checks {grid-template-columns:1fr}
 }

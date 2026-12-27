@@ -106,14 +106,14 @@ __DRAWER_HTML__
 
   <div>
     <div class="tabs">
-      <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">""" + ICONS["tasks"] + r""" Список задач</button>
-      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')">""" + ICONS["stats"] + r""" Сводка по бойцам</button>
+      <button class="tab-btn active" id="tabBtnTasks" onclick="switchTab('tasks')">""" + ICONS["tasks"] + r""" Мои задачи</button>
+      <button class="tab-btn" id="tabBtnStats" onclick="switchTab('stats')">""" + ICONS["stats"] + r""" Сводка по сотрудникам</button>
     </div>
     
     <div id="tab-tasks" class="tab-content active">
       <div class="ux-tools">
         <input id="taskSearch" type="search" class="search" placeholder="Поиск задач…" aria-label="Поиск задач">
-        <select id="taskFilter" class="select" aria-label="Статус задачи"><option value="">Все задачи</option><option value="todo">К выполнению</option><option value="progress">В работе</option><option value="done">Выполнено</option></select>
+        <select id="taskFilter" class="select" aria-label="Статус задачи"><option value="">Все статусы</option><option value="todo">К выполнению</option><option value="progress">В работе</option><option value="done">Выполнено</option></select>
         <button id="taskReset" class="btn btn-ghost" hidden>Сбросить</button>
         <span id="taskCount" role="status"></span>
       </div>
@@ -134,27 +134,29 @@ __DRAWER_HTML__
 
 <button class="fab" onclick="openTaskModal()" title="Новая задача" aria-label="Новая задача">+</button>
 
-<div id="taskModal" class="modal-overlay" onclick="if(event.target===this)closeTaskModal()">
-  <div class="modal">
-    <h3>Новая задача</h3>
-    <div class="modal-field">
-      <label>Заголовок *</label>
-      <input type="text" id="taskTitle" class="input" placeholder="Что нужно сделать?" required>
-    </div>
-    <div class="modal-field">
-      <label>Описание</label>
-      <textarea id="taskDesc" class="input" rows="3" placeholder="Детали задачи..."></textarea>
-    </div>
-    <div id="assignBox" style="display:none">
-      <div class="modal-row-2">
-        <div class="modal-field">
-          <label>Кому назначить?</label>
-          <select id="taskAssign" class="select"></select>
-          <small id="assignError" role="alert" style="color:var(--danger)"></small>
-        </div>
-        <div class="modal-field">
-          <label>Срок выполнения</label>
-          <input type="date" id="taskDue" class="input">
+<div id="taskModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeTaskModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="taskModalTitle">
+    <div class="sheet-heading"><h3 id="taskModalTitle">Новая задача</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
+    <div class="sheet-scroll">
+      <div class="modal-field">
+        <label>Заголовок *</label>
+        <input type="text" id="taskTitle" class="input" placeholder="Что нужно сделать?" required>
+      </div>
+      <div class="modal-field">
+        <label>Описание</label>
+        <textarea id="taskDesc" class="input" rows="3" placeholder="Детали задачи..."></textarea>
+      </div>
+      <div id="assignBox" style="display:none">
+        <div class="modal-row-2">
+          <div class="modal-field">
+            <label>Кому назначить?</label>
+            <select id="taskAssign" class="select"></select>
+            <small id="assignError" role="alert" style="color:var(--danger)"></small>
+          </div>
+          <div class="modal-field">
+            <label>Срок выполнения</label>
+            <input type="date" id="taskDue" class="input">
+          </div>
         </div>
       </div>
     </div>
@@ -242,7 +244,9 @@ async function loadTasks() {
     displayedNotes.clear();
     for(const t of tasks)displayedNotes.set(t.id,t.user_note||'');
     if (tasks.length === 0) {
-      container.innerHTML = `<div class="empty-state">Задач пока нет. Нажмите «+», чтобы создать задачу.</div>`;
+      container.innerHTML = `<div class="ui-empty"><strong>У вас пока нет задач</strong>
+        <span>${CAN_ASSIGN?'Здесь будут задачи, которые вы создали или получили.':'Здесь будут назначенные вам задачи.'}</span>
+        <button type="button" class="btn btn-primary" onclick="openTaskModal()">Создать задачу</button></div>`;
       filterTasks();
       return;
     }
@@ -358,7 +362,7 @@ async function loadStats() {
     const stats = await r.json();
     
     if (stats.length === 0) {
-      container.innerHTML = `<div class="empty-state">Нет данных для отображения</div>`;
+      container.innerHTML = `<div class="empty-state">Сотрудникам пока не назначали задач</div>`;
       return;
     }
     
@@ -368,6 +372,7 @@ async function loadStats() {
           <tr>
             <th>Сотрудник</th>
             <th style="text-align:center">Всего</th>
+            <th style="text-align:center">Новые</th>
             <th style="text-align:center">В работе</th>
             <th style="text-align:center">Выполнено</th>
             <th style="text-align:center">Просрочено</th>
@@ -378,14 +383,15 @@ async function loadStats() {
     stats.forEach(s => {
       html += `<tr>
         <td style="font-weight:600;">${esc(s.username)}</td>
-        <td class="num">${s.total}</td>
-        <td class="num text-warning">${s.progress + s.todo}</td>
-        <td class="num text-success">${s.done}</td>
-        <td class="num text-danger">${s.overdue > 0 ? s.overdue : '—'}</td>
+        <td class="num" data-label="Всего">${s.total}</td>
+        <td class="num" data-label="Новые">${s.todo}</td>
+        <td class="num text-warning" data-label="В работе">${s.progress}</td>
+        <td class="num text-success" data-label="Выполнено">${s.done}</td>
+        <td class="num ${s.overdue?'text-danger':''}" data-label="Просрочено">${s.overdue}</td>
       </tr>`;
     });
     
-    html += `</tbody></table></div>`;
+    html += `</tbody></table></div><p class="stats-caption">Просроченные уже учтены в новых задачах и задачах в работе.</p>`;
     container.innerHTML = html;
   } catch(e) {
     retryTasks(container,"Не удалось загрузить статистику.",loadStats);
@@ -521,8 +527,25 @@ document.addEventListener('DOMContentLoaded', async () => {
     filterTasks();toast('Фильтры сброшены','info',()=>{workUI.apply(taskFields,previous);filterTasks();});
   };
   workUI.remember(()=>({stats:document.getElementById('tab-stats').classList.contains('active'),...workUI.values(taskFields)}),null,d=>({stats:d.stats,taskFilter:d.taskFilter}));
-  await switchTab(CAN_ASSIGN&&saved.stats?'stats':'tasks');
-  workUI.restore(saved.pos);
+  async function revealTask(){
+    const match=location.hash.match(/^#task-(\d+)$/);
+    if(!match)return false;
+    workUI.apply(taskFields,{taskSearch:'',taskFilter:''});
+    await switchTab('tasks');
+    const card=document.querySelector('[data-task-id="'+match[1]+'"]');
+    if(card){
+      card.classList.add('result-focus');
+      card.scrollIntoView({block:'center'});
+    }else if(!document.querySelector('#taskList .empty-state')){
+      toast('Задача больше недоступна','info');
+    }
+    return true;
+  }
+  window.addEventListener('hashchange',revealTask);
+  if(!await revealTask()){
+    await switchTab(CAN_ASSIGN&&saved.stats?'stats':'tasks');
+    workUI.restore(saved.pos);
+  }
 });
 </script>
 </body></html>"""
