@@ -391,3 +391,19 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
     display:block;overflow:visible;white-space:normal;overflow-wrap:anywhere;line-height:1.35;
   }
 }
+
+/* Сохраняем высоту строк без фиктивных показаний до первой телеметрии. */
+.farm-telemetry[aria-busy] .farm-quick > * {
+  color:transparent;background:var(--surface-2);border-radius:5px
+}
+.farm-telemetry[aria-busy] .farm-quick > * > * {visibility:hidden}
+.farm-telemetry[aria-busy] .farm-quick-task {width:78%}
+.farm-telemetry[aria-busy] .farm-expanded-telemetry {
+  min-height:134px;border-radius:8px;
+  background:linear-gradient(var(--surface-2) 12px,transparent 12px) 0 0/100% 30px
+}
+.farm[data-view=detail] .farm-telemetry[aria-busy] .farm-expanded-telemetry {min-height:250px}
+@media (max-width:760px) {
+  .farm[data-view=compact] .farm-quick-task {min-height:2lh}
+  .farm[data-view=compact] .farm-quick-ams {min-height:23px}
+}

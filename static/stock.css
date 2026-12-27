@@ -198,5 +198,35 @@ body.stock-page .wrap>.header{margin:0}
 @media screen and (max-width:760px) {
   /* При разборе страницы сводка и выбор раздела уже зарезервированы под меню. */
   html:is([data-glass],[data-solid]) .stock-page .wrap > #stockSummary,
-  html:is([data-glass],[data-solid]) .stock-page[data-list] #stockSearch > [name=category] {display:none}
+  html:is([data-glass],[data-solid]) .stock-page #stockSearch > [name=category] {display:none}
+}
+
+/* Сведения о завершённой сверке идут после переключателя, текущая сессия остаётся в шапке. */
+.stock-page #stockTools.history-tools {display:none}
+.stock-page .wrap > .count-stamp.panel {
+  display:flex;align-items:flex-start;gap:8px;padding:4px 8px;
+  background:var(--surface-0);border:1px solid var(--border-color);
+  border-left:3px solid var(--success);border-radius:var(--radius-sm);font-size:14px
+}
+.stock-page .wrap > .count-stamp.panel.warning {border-left-color:var(--warning)}
+.count-stamp details {flex:1;min-width:0;align-self:center;overflow-wrap:anywhere}
+.count-stamp p {margin:0;line-height:1.45}
+.count-stamp summary {display:flex;align-items:center;gap:6px;min-height:44px;font-weight:600}
+.count-stamp summary::after {
+  content:"";width:6px;height:6px;flex:none;margin:0 6px 3px auto;
+  border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)
+}
+.count-stamp details[open] summary::after {transform:rotate(225deg)}
+@media (min-width:761px) {
+  .count-stamp details[open] summary {display:none}
+}
+@media (max-width:760px) {
+  .stock-page #stockTools.history-tools {display:flex}
+  .stock-page .stock-bar #stockTools {width:clamp(110px,30vw,124px)}
+  .stock-page .stock-bar #stockFilters {flex:1}
+  .stock-page .stock-bar #stockFilters summary {justify-content:center}
+  .stock-page .stock-bar .stock-tabs .tab {min-height:44px}
+  .stock-page .wrap > .count-stamp.panel {font-size:13px;padding-block:0;gap:4px}
+  .stock-page .count-stamp .btn {padding:4px 6px;min-height:44px;font-size:12px}
+  .count-stamp p {color:var(--text-secondary);padding:0 0 10px}
 }

@@ -264,3 +264,18 @@ body.opening-page::after{content:'';position:fixed;top:0;left:0;width:100%;heigh
   body.admin3 .analytics-nav button{min-width:0;min-height:var(--touch);padding:5px}
   body.admin3 .analytics-compact>.aGrid .aRecord{min-width:0;padding:10px;overflow-wrap:anywhere}
 }
+
+.search-cancel {
+  flex:none;min-height:44px;background:transparent;color:var(--accent);border:0;
+  font:inherit;font-weight:600;cursor:pointer;padding:0 6px
+}
+body:has(#searchModal.show) {overflow:hidden}
+body:has(#drawer) #searchModal .search-header {width:100%;flex:none}
+#searchModal .search-results {width:100%;overscroll-behavior:contain}
+#searchModal .search-result-item {min-height:48px}
+button[data-waiting] {cursor:progress;box-shadow:inset 0 0 0 2px var(--accent)}
+.startup-note {
+  position:fixed;inset:auto 12px calc(88px + env(safe-area-inset-bottom)) 12px;z-index:2100;
+  margin:auto;max-width:430px;border-radius:14px;padding:12px 16px;
+  background:var(--text-primary);color:var(--bg-base);text-align:center
+}

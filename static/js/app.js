@@ -84,7 +84,7 @@ function toggleDrawer(){
 }
 
 // ГЛОБАЛЬНЫЙ ПОИСК
-let globalSearchTimer, searchTrigger;
+let globalSearchTimer, searchTrigger, searchRequest, searchViewport;
 let searchVersion = 0;
 const searchHint = '<div class="search-hint">Введите хотя бы 2 символа для поиска</div>';
 
@@ -94,13 +94,26 @@ function openSearch() {
   searchTrigger = document.activeElement;
   if (document.body.classList.contains('drawer-open')) {
     toggleDrawer();
-    searchTrigger = document.querySelector('.header .burger');
+    searchTrigger = [...document.querySelectorAll('.bottom-nav button, .header .burger, .rail-edge')]
+      .find(button => button.getClientRects().length);
   }
   modal.classList.add('show');
+  const viewport = window.visualViewport;
+  if (viewport) {
+    // Клавиатура и масштаб могут менять высоту и начало видимой области независимо от 100dvh.
+    searchViewport = new AbortController();
+    const fit = () => {
+      modal.style.setProperty('--search-height', viewport.height + 'px');
+      modal.style.setProperty('--search-top', viewport.offsetTop + 'px');
+    };
+    for (const type of ['resize','scroll'])
+      viewport.addEventListener(type, fit, {passive:true, signal:searchViewport.signal});
+    fit();
+  }
   const input = document.getElementById('globalSearchInput');
   input.value = '';
   document.getElementById('searchResults').innerHTML = searchHint;
-  input.focus();
+  input.focus({preventScroll:true});
 }
 
 function closeSearch() {
@@ -108,8 +121,10 @@ function closeSearch() {
   if (!modal?.classList.contains('show')) return;
   clearTimeout(globalSearchTimer);
   searchVersion++;
+  searchRequest?.abort();
+  searchViewport?.abort();
   modal.classList.remove('show');
-  searchTrigger?.focus();
+  searchTrigger?.focus({preventScroll:true});
 }
 
 async function performSearch(val, version) {
@@ -121,7 +136,8 @@ async function performSearch(val, version) {
 
   resultsDiv.innerHTML='<div class="search-hint" role="status">Ищем…</div>';
   try {
-    const r = await fetch(`/api/global_search?q=${encodeURIComponent(val)}`);
+    searchRequest = new AbortController();
+    const r = await fetch(`/api/global_search?q=${encodeURIComponent(val)}`, {signal:searchRequest.signal});
     if (!r.ok) throw new Error();
     const data = await r.json();
     if (version !== searchVersion) return;
@@ -168,7 +184,14 @@ document.addEventListener('keydown', e => {
     if (document.body.classList.contains('drawer-open')) toggleDrawer();
     closeSearch();
   }
-  if (e.target.id !== 'globalSearchInput') return;
+  if (e.key === 'Tab' && e.target.closest('#searchModal.show')) {
+    const targets = [...document.querySelectorAll('#searchModal input, #searchModal button, #searchResults a')];
+    if (e.target === (e.shiftKey ? targets[0] : targets.at(-1))) {
+      e.preventDefault();
+      (e.shiftKey ? targets.at(-1) : targets[0]).focus();
+    }
+  }
+  if (e.target.id !== 'globalSearchInput' || e.isComposing) return;
   const items = Array.from(document.querySelectorAll('#searchResults a'));
   if (!items.length) return;
   const index = items.findIndex(el => el.classList.contains('chosen'));
@@ -188,6 +211,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('input', e => {
   if (e.target.id !== 'globalSearchInput') return;
   clearTimeout(globalSearchTimer);
+  searchRequest?.abort();
   const version = ++searchVersion;
   const value = e.target.value.trim();
   document.getElementById('searchResults').innerHTML = value.length < 2 ?
@@ -213,7 +237,7 @@ function setupRail() {
   }
   const compact = panel.querySelector('.rail-compact');
   panel.querySelectorAll('.drawer-link, .logout').forEach(el => {
-    el.title = el.textContent.trim();
+    el.title = el.getAttribute('aria-label') || el.textContent.trim();
     el.setAttribute('aria-label', el.title);
   });
   compact.onclick = () => {
@@ -293,7 +317,11 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   if (stock && /^#count-\d+$/.test(hash)) {
     history.replaceState(null, '', location.pathname + location.search);
-    if (hash === '#count-' + window.activeCountId) document.getElementById('openInventory')?.click();
+    const resume = () => {
+      if (hash === '#count-' + window.activeCountId) document.getElementById('openInventory')?.click();
+    };
+    if (window.openCount) resume();
+    else document.getElementById('inventoryScript')?.addEventListener('load',resume,{once:true});
   }
   const status = document.getElementById('connection');
   if (!status || area !== 'dashboard') return;

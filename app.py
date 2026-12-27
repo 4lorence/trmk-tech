@@ -21,7 +21,7 @@ import database
 from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
-from templates.shared import UI_ASSETS
+from templates.shared import CACHED_ASSETS
 from routers.pwa import PUBLIC as PWA_ASSETS, router as pwa_router
 from routers.auth import router as auth_router
 from routers.dashboard import router as dashboard_router
@@ -249,8 +249,8 @@ async def access_control(request: Request, call_next):
     if not path.startswith("/static/") or path.startswith("/static/uploads/"):
         response.headers["Cache-Control"] = "private, no-store"
     elif (request.method in ("GET", "HEAD") and response.status_code == 200
-          and request.url.query == UI_ASSETS.get(request.url.path)):
-        # После проверки доступа. Только неизменяемые версии общих стилей и скриптов.
+          and request.url.query == CACHED_ASSETS.get(request.url.path)):
+        # После проверки доступа. Только неизменяемые версии стилей и общих скриптов.
         response.headers["Cache-Control"] = "private, max-age=86400, immutable"
     return response
 

@@ -114,12 +114,22 @@ def render_tech_warehouse_page(
         return "".join(f'<option value="{cat}" {"selected" if cat==current else ""}>{category_label(cat)}</option>' for cat in store.categories)
 
     inventory_ui = PANEL.replace("STORE_TITLE", store.title).replace("STORE_PATH", path).replace("STORE_SIZE-count", "techCountSize" if store == TECH else "warehouseCountSize").replace("COUNT_OPTIONS",options(category)).replace("ALLOW_DELETE", "true" if can_delete else "false") if can_count or can_delete else ""
-    inventory_btn = '<button class="btn btn-primary" id="openInventory" onclick="openCount()">Инвентаризация</button>' if can_count else ""
+    inventory_btn = '<button class="btn btn-primary" id="openInventory" disabled onclick="openCount()">Инвентаризация</button>' if can_count else ""
     reports_btn = f'<a class="btn btn-ghost" href="{path}/reports">Ведомости</a>' if can_report and count_date else ""
-    latest = f'<a class="btn btn-ghost" href="{path}/reports">Открыть ведомость</a>' if reports_btn else ""
-    caption = count_caption or "Данные склада актуальны на " + count_date
-    tone = "warning" if count_caption else "success"
-    stamp = f'<div class="panel" style="border-left:3px solid var(--{tone})">{_esc(caption)} {latest}</div>' if count_date and tab=="moves" else ""
+    stamp = ""
+    if count_date and tab == "moves":
+        caption = count_caption or "Данные склада актуальны на " + count_date
+        # Сохраняем вид сверки и дату даже в свёрнутой строке.
+        label = count_caption.partition(" · ")[0] if count_caption else "Полная сверка"
+        tone = "warning" if count_caption else "success"
+        report = f'<a class="btn btn-ghost" href="{path}/reports" aria-label="Открыть ведомость">Ведомость</a>' if reports_btn else ""
+        stamp = f"""<div class="panel count-stamp {tone}">
+          <details>
+            <summary>{_esc(label)} · {_esc(count_date[:10])}</summary>
+            <p>{_esc(caption)}</p>
+          </details>
+          {report}
+        </div>"""
     archive_link = '<a class="btn btn-ghost" href="/uchet/warehouse/legacy">Архив до перехода</a>' if store == UNIT else ""
     first_count = ""
     if store == UNIT and not count_date and not active_count:
@@ -389,6 +399,8 @@ def render_tech_warehouse_page(
     if page < pages:
         nav += link("›", "page-next", page=page+1)
     filters = tools(state,sort,preferences,store,can_order,can_edit) if tab=="stock" else (
+        '<div id="stockTools" class="history-tools"><details id="stockFilters">'
+        '<summary class="btn btn-ghost">Раздел</summary><div></div></details></div>'
         f'<input form="stockSearch" type="hidden" name="level" value="{state}">'
         f'<input form="stockSearch" type="hidden" name="sort" value="{sort}">'
     )
@@ -473,56 +485,13 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 .note-editor textarea{{display:block;width:100%;margin-bottom:6px;resize:vertical;height:auto}}
 .note-editor [role=alert]{{color:var(--danger)}}
 </style>
-<link rel="stylesheet" href="/static/stock.css?v=49">
+<link rel="stylesheet" href="/static/stock.css">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=49" defer></script>
+<script src="/static/js/stock.js?v=51" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>
 {drawer_html}
 {inventory_ui}
-<div class="toasts" id="toasts"></div>
-<div class="wrap">
-  <div class="header">
-    <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
-    <h1>{store.title}</h1>
-    <div class="header-actions stock-actions">{inventory_btn}
-      {'<button type="button" class="btn btn-ghost mobile-add" onclick="openAddModal()">+ Позиция</button>' if can_create else ""}
-      <details class="stock-more"><summary class="btn btn-ghost">Ещё ⋯</summary>
-      <div><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{reports_btn}{archive_link}</div></details></div>
-    {status_banner(active_count, path)}
-  </div>
-  {first_count}
-  <details id="stockSummary" open>
-    <summary aria-label="Сводка по складу" title="Показать или скрыть сводку"></summary>
-    <div class="stock-metrics">{summary}</div>
-  </details>
-  {import_box}
-  {stamp}
-  <div class="stock-bar">
-    <nav class="stock-tabs" aria-label="Режим склада">{stock_tab}{history_tab}</nav>
-    <form method="get" action="{path}" id="stockSearch">
-      <select class="select" aria-label="Раздел склада" name="category" onchange="this.form.requestSubmit()">
-        <option value="all">Все разделы</option>{options(category)}
-      </select>
-      <input type="hidden" name="tab" value="{_esc(tab)}">
-      {search_box(q)}
-      <button type="submit" class="btn btn-ghost">Найти</button>
-      {reset_btn}
-    </form>
-    {filters}
-    <button class="btn btn-ghost" id="stockFocus" aria-pressed="false" aria-label="Развернуть таблицу" title="Развернуть таблицу">
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
-    </button>
-  </div>
-    {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
-  <div class="table-wrap">{table_html}</div>
-  <footer class="stock-footer">
-    <span role="status">{shown}</span>
-    <label>На странице <select class="select" form="stockSearch" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
-    <nav aria-label="Страницы">{nav}</nav>
-  </footer>
-</div>
-
 {_totals_dialog(unit_totals)}
 {fab_and_modal}
 
@@ -542,7 +511,7 @@ async function saveStockNote(event,form) {{
     if(!response.ok)throw Error(result.detail||'Не удалось сохранить комментарий');
     field.defaultValue=field.value=output.textContent=result.note;
     editor.querySelector('summary').textContent=result.note?'Изменить комментарий':'+ Комментарий';
-    workUI.clean(form);editor.open=false;toast('Комментарий сохранён','success');
+    workUI.clean(form);editor.open=false;window.toast?.('Комментарий сохранён','success');
     editor.closest('tr').classList.add('changed');
   }} catch(e) {{ msg.textContent=e.message; }}
   finally {{ form.inert=false;release(); }}
@@ -562,9 +531,9 @@ function toggleRowMenu(btn, idx) {{
 }}
 function openAddModal() {{
   const m = document.getElementById('addModal');
-  if (m) {{
+  if (m && !m.classList.contains('show')) {{
     workUI.track(m.querySelector('form'));m.classList.add('show');
-    setTimeout(() => document.getElementById('modalName')?.focus(), 60);
+    document.getElementById('modalName')?.focus({{preventScroll:true}});
   }}
 }}
 async function closeAddModal() {{
@@ -575,6 +544,51 @@ async function closeAddModal() {{
 document.addEventListener('keydown', e => {{
   if (e.key === 'Escape') closeAddModal();
 }});
+</script>
+<div class="toasts" id="toasts"></div>
+<div class="wrap">
+  <div class="header">
+    <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
+    <h1>{store.title}</h1>
+    <div class="header-actions stock-actions">{inventory_btn}
+      {'<button type="button" class="btn btn-ghost mobile-add" onclick="openAddModal()">+ Позиция</button>' if can_create else ""}
+      <details class="stock-more"><summary class="btn btn-ghost">Действия</summary>
+      <div><a href="/api/export/{store.code.replace("_","-")}" class="btn btn-ghost">{ICONS["download"]} Excel</a>{import_btn}{reports_btn}{archive_link}</div></details></div>
+    {status_banner(active_count, path)}
+  </div>
+  {first_count}
+  <details id="stockSummary" open>
+    <summary aria-label="Сводка по складу" title="Показать или скрыть сводку"></summary>
+    <div class="stock-metrics">{summary}</div>
+  </details>
+  {import_box}
+  <div class="stock-bar">
+    <nav class="stock-tabs" aria-label="Режим склада">{stock_tab}{history_tab}</nav>
+    <form method="get" action="{path}" id="stockSearch">
+      <select class="select" aria-label="Раздел склада" name="category" onchange="this.form.requestSubmit()">
+        <option value="all">Все разделы</option>{options(category)}
+      </select>
+      <input type="hidden" name="tab" value="{_esc(tab)}">
+      {search_box(q)}
+      <button type="submit" class="btn btn-ghost">Найти</button>
+      {reset_btn}
+    </form>
+    {filters}
+    <button class="btn btn-ghost" id="stockFocus" aria-pressed="false" aria-label="Развернуть таблицу" title="Развернуть таблицу">
+      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
+    </button>
+  </div>
+  {stamp}
+    {'<small class="filter-hint">Для найденных выдач показан весь состав корзины.</small>' if tab=="moves" and (q or category!="all") and any(g[0]["issue_id"] for g in moves) else ""}
+  <div class="table-wrap">{table_html}</div>
+  <footer class="stock-footer">
+    <span role="status">{shown}</span>
+    <label>На странице <select class="select" form="stockSearch" name="size" onchange="this.form.requestSubmit()">{sizes}</select></label>
+    <nav aria-label="Страницы">{nav}</nav>
+  </footer>
+</div>
+
+<script>
 {theme_js}
 {drawer_js}
 </script>

@@ -21,9 +21,9 @@ PAGE = """<!doctype html>
 <title>Ферма 3D-печати · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css?v=50">
-<script defer src="/static/js/printers.js?v=50"></script>
-<link rel="stylesheet" href="/static/printers.css?v=50">
+<link rel="stylesheet" href="/static/models.css">
+<script defer src="/static/js/printers.js?v=51"></script>
+<link rel="stylesheet" href="/static/printers.css">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">

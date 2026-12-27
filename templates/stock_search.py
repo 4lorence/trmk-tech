@@ -55,6 +55,7 @@ def search_box(q):
    field.addEventListener('focus',suggest);
    field.addEventListener('input',suggest);
    field.addEventListener('blur',modal.stop);
+   if(document.activeElement===field)suggest();
  });
  let pos=-1;
  function close(){

@@ -119,9 +119,27 @@ def run():
         page.wait_for_function('sockets.size === 8')
         assert page.input_value('#farmPreviewLimit')=='all'
         page.set_viewport_size(dict(width=390,height=844))
+        # Список пришёл, первый ответ со статусами задержан.
+        page.add_init_script("""if (innerWidth===390 && !sessionStorage.testedDelay) {
+          sessionStorage.testedDelay='1';
+          const request=window.fetch;
+          window.fetch=(url,...args)=>url==='/api/printers/status' && !window.resumeStatus
+            ? new Promise(resolve=>{window.resumeStatus=()=>resolve(request(url,...args))})
+            : request(url,...args);
+        }""")
         page.reload()
+        page.wait_for_selector('.farm-telemetry[aria-busy]')
+        page.evaluate("document.fonts.ready")
+        assert page.evaluate('sockets.size===0')
+        labels=page.locator('.farm-camera-label')
+        assert labels.all_text_contents()==['Проверяем связь…']*8
+        tops="cards=>cards.map(c=>c.getBoundingClientRect().top)"
+        pos=page.locator('.farm-card').evaluate_all(tops)
+        page.evaluate('resumeStatus()')
         page.wait_for_selector('.farm-card[data-status="printing"]')
         page.wait_for_function('sockets.size===8')
+        assert labels.all_text_contents()==['Подключаем камеру…']*8
+        assert page.locator('.farm-card').evaluate_all(tops)==pos
         assert page.locator('.farm-camera-frame:visible').count()==8
         page.wait_for_selector('html[data-glass=liquid]')
         assert page.eval_on_selector('.bottom-nav', 'e=>getComputedStyle(e).backdropFilter') == 'none'
@@ -176,6 +194,9 @@ def run():
         page.select_option('#farmView','cameras')
         page.wait_for_function('sockets.size===8')
         page.click('#farmOptions summary')
+        page.select_option('#farmPreviewLimit','0')
+        page.wait_for_function('sockets.size===0')
+        assert labels.all_text_contents()==['Камера выключена']*8
         page.select_option('#farmPreviewLimit','1')
         page.wait_for_function('sockets.size<=1')
         page.select_option('#farmPreviewLimit','2')
@@ -197,6 +218,7 @@ def run():
         states['1']['status']='offline'
         states['1'].pop('gcode_state')
         page.wait_for_selector('.farm-card[data-printer-id="1"][data-status="offline"]',timeout=8000)
+        assert page.locator('.farm-card[data-printer-id="1"] .farm-camera-label').text_content()=='Камера недоступна'
         assert ids()==order
         page.select_option('#farmSort','problem')
         page.click('#farmOptions summary')
@@ -212,6 +234,7 @@ def run():
         page.wait_for_selector('#farmConnection[data-ok=false]',timeout=8000)
         page.wait_for_function('sockets.size===0')
         assert page.locator('.farm-card[data-status=unknown]').count()==8
+        assert labels.all_text_contents()==['Нет связи с сервером']*8
         failing=False
         page.evaluate("window.dispatchEvent(new Event('online'))")
         page.wait_for_selector('#farmConnection[data-ok=true]',timeout=8000)

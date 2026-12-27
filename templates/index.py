@@ -56,7 +56,7 @@ __DRAWER_CSS__
 #editConflicts button{width:100%;height:auto;min-height:44px;white-space:normal;overflow-wrap:anywhere;justify-content:flex-start;text-align:left}
 #editConflicts button+button{margin-top:6px}
 </style>
-<link rel="stylesheet" href="/static/registry.css?v=38">
+<link rel="stylesheet" href="/static/registry.css">
 </head>
 <body class="registry" data-account="__REGISTRY_USER__">
 __DRAWER_HTML__

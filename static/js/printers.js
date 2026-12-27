@@ -308,13 +308,13 @@
     let shown=0;
     for(const [id,el] of cards){
       const card=el.parentElement;
-      card.hidden=prefs.view==='problems'&&!problemStates.has(stateOf(readings.get(id)||{}));
+      card.hidden=prefs.view==='problems' && (!readings.has(id) || !problemStates.has(stateOf(readings.get(id))));
       card.querySelector('.farm-order').hidden=prefs.sort!=='manual';
       card.querySelector('.farm-grip').draggable=prefs.sort==='manual';
       if(!card.hidden)shown++;
     }
     const empty=$('farmEmpty');
-    if(empty){empty.hidden=shown>0;empty.textContent=cards.size?'Нет принтеров, требующих внимания':'Принтеры пока не добавлены';}
+    if(empty){empty.hidden=shown>0;empty.textContent=!cards.size?'Принтеры пока не добавлены':!readings.size?'Проверяем связь…':'Нет принтеров, требующих внимания';}
     $('farmShown').hidden=shown===cards.size;
     $('farmShown').textContent=shown+' из '+cards.size;
     updateOrderButtons();syncPreviews();scheduleFit();
@@ -372,8 +372,9 @@
     players.set(v,p);v.src=url;v.title='Подключение камеры…';
     const active=()=>players.get(v)===p;
     const fail=()=>{if(active()){v.title='Нет связи · повторное подключение';v.dispatchEvent(new Event('error'));}};
-    v.onplaying=()=>{
+    v.onloadeddata=v.onplaying=()=>{
       if(!active())return;
+      p.hasFrame=true;
       v.title='Прямой эфир';
       const preview=previews.get(v);
       if(preview)preview.label.textContent='● Эфир';
@@ -407,11 +408,25 @@
     };
     ws.onerror=fail;ws.onclose=fail;
   }
+  const noCamera = new Set(['disabled','not_configured','offline','connection_error','configuration_error']);
   function eligible(v,p){
+    const state=stateOf(readings.get(p.id)||{});
     return feedOK&&!document.hidden&&(prefs.limit==='all'||p.visible)&&!v.closest('[hidden]')&&
       ['compact','detail','cameras','problems'].includes(prefs.view)&&
       !document.querySelector('dialog[open]')&&
-      !['disabled','not_configured','offline','connection_error','configuration_error','unknown'].includes(stateOf(readings.get(p.id)||{}));
+      state!=='unknown' && !noCamera.has(state);
+  }
+  function previewLabel(v,p,wanted,now){
+    if(prefs.limit===0)return 'Камера выключена';
+    if(!readings.has(p.id))return 'Проверяем связь…';
+    if(!feedOK)return 'Нет связи с сервером';
+    const state=stateOf(readings.get(p.id));
+    if(noCamera.has(state))return 'Камера недоступна';
+    if(state==='unknown')return 'Нет данных о принтере';
+    if(wanted.has(v))return players.get(v)?.hasFrame?'● Эфир':'Подключаем камеру…';
+    if(!eligible(v,p))return 'Пауза';
+    if(p.retryAt>now)return p.retryAt===Infinity?'Видео не поддерживается':'Переподключение…';
+    return 'Ожидание';
   }
   function syncPreviews(){
     const now=Date.now();
@@ -421,10 +436,7 @@
     const wanted=new Set(prefs.limit==='all'?eligibleVideos:eligibleVideos.slice(0,prefs.limit));
     for(const [v,p] of previews){
       if(!wanted.has(v)&&v.hasAttribute('src'))stopVideo(v);
-      let label=prefs.limit===0?'Камера выключена':wanted.has(v)?'Подключение…':eligible(v,p)?'Ожидание':'Пауза';
-      if(wanted.has(v)&&v.hasAttribute('src'))label=v.readyState>=2?'● Эфир':'Подключение…';
-      if(p.retryAt>now&&eligible(v,p))label=p.retryAt===Infinity?'Видео не поддерживается':'Переподключение…';
-      if(['offline','connection_error','configuration_error','unknown','disabled','not_configured'].includes(stateOf(readings.get(p.id)||{})))label='Камера недоступна';
+      const label=previewLabel(v,p,wanted,now);
       if(p.label.textContent!==label)p.label.textContent=label;
     }
     for(const v of wanted)if(!v.hasAttribute('src')){
@@ -588,10 +600,14 @@
         }
         order.prepend(grip);body.append(order);
         const header = node('div','','farm-card-head');
-        header.append(node('strong',p.name,'farm-card-title'),node('strong','Ожидание','farm-status'));
-        body.append(header,node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta farm-detail'),node('small',p.serial,'farm-detail'),node('p',p.enabled?'Ожидает подключения':'Мониторинг отключён'));
+        header.append(node('strong',p.name,'farm-card-title'),node('strong','Проверяем…','farm-status'));
+        body.append(header,node('p',(p.model.toUpperCase()==='O1S'?'H2S':p.model)+' · '+p.host,'farm-card-meta farm-detail'),node('small',p.serial,'farm-detail'));
         const telemetry = node('div','','farm-telemetry');
-        body.lastChild.remove();
+        // До первого ответа статуса занимаем те же строки, что и при печати.
+        telemetry.setAttribute('aria-busy','true');
+        drawQuick(telemetry,{},'pending');
+        telemetry.firstElementChild.setAttribute('aria-hidden','true');
+        telemetry.append(node('div','','farm-expanded-telemetry'));
         body.append(telemetry);
         body.append(node('small','Ожидает данных','farm-last-seen'));
         cards.set(String(p.id), telemetry);
@@ -601,7 +617,7 @@
             v.className='farm-preview-video';
             v.muted=true; v.autoplay=true; v.playsInline=true;
             v.style.cssText='width:100%;aspect-ratio:16/9;object-fit:contain;background:#111827;border-radius:10px';
-            const frame=node('div','','farm-camera-frame'), label=node('small','Предпросмотр приостановлен','farm-camera-label');
+            const frame=node('div','','farm-camera-frame'), label=node('small','Проверяем связь…','farm-camera-label');
             frame.append(v,label);
             previews.set(v,{id,label,visible:false,lastProgress:Date.now(),url:'/api/printers/'+p.id+'/camera/ws?preview=true'});
             v.addEventListener('error',()=>retryPreview(v));
@@ -817,6 +833,7 @@
       if(end&&number(s.last_seen)!==null&&end.textContent!==endText())end.textContent=endText();
       return;
     }
+    el.removeAttribute('aria-busy');
     el.dataset.fingerprint=fingerprint;el.replaceChildren();
     drawQuick(el,s,state);
     const expanded=node('div','','farm-expanded-telemetry');el.append(expanded);el=expanded;

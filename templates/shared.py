@@ -246,6 +246,19 @@ UI_ASSETS = {
 }
 
 
+# Подсказка браузеру при касании разрешённой ссылки. Только стили, без данных страницы.
+SECTION_CSS = {
+    'dashboard': 'overview', 'registry': 'registry', 'tech_warehouse': 'stock',
+    'warehouse': 'stock', 'akb': 'akb', 'documents': 'documents',
+    'models': 'models', 'printers': 'printers', 'admin': 'admin',
+}
+STYLE_VERSIONS = {
+    "/static/" + name + ".css": "v=" + sha256((STATIC / (name + ".css")).read_bytes()).hexdigest()[:16]
+    for name in set(SECTION_CSS.values())
+}
+CACHED_ASSETS = {**UI_ASSETS, **STYLE_VERSIONS}
+
+
 def _asset_tag(path: str, version: str) -> str:
     if path.endswith(".css"):
         media = ' media="screen"' if path.endswith("/mobile-glass.css") else ""
@@ -280,11 +293,11 @@ GLASS_SETTINGS_HTML = """
 
 SEARCH_MODAL_HTML = """
 <div id="searchModal" class="modal-overlay" onclick="if(event.target===this)closeSearch()">
-  <div class="modal search-modal-content">
+  <div class="modal search-modal-content" role="dialog" aria-modal="true" aria-label="Поиск по сайту">
     <div class="search-header">
       <span style="color:var(--text-muted); display:flex;">""" + ICONS['search'] + """</span>
-      <input type="text" id="globalSearchInput" aria-label="Поиск по сайту" placeholder="Поиск по закупкам, складу, задачам..." autocomplete="off">
-      <button class="burger" aria-label="Закрыть поиск" onclick="closeSearch()">✕</button>
+      <input type="search" enterkeyhint="search" id="globalSearchInput" aria-label="Поиск по сайту" placeholder="Поиск по сайту" autocomplete="off">
+      <button type="button" class="search-cancel" aria-label="Закрыть поиск" onclick="closeSearch()">Отмена</button>
     </div>
     <div class="search-results" id="searchResults" aria-live="polite">
       <div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Введите хотя бы 2 символа для поиска</div>
@@ -303,7 +316,11 @@ def inject_pwa(html: str) -> str:
                 tag += f' {key}="{value}"'
         return tag + ">" + ICONS["menu"]
     html = re.sub(r'(<button[^>]*onclick="toggleDrawer\(\)"[^>]*)>☰', menu_button, html)
-    html = html.replace("</head>", PWA_HEAD + "</head>")
+    # Сканируем только заголовок, даже когда запрошена вся таблица склада.
+    head, sep, body = html.partition("</head>")
+    for path, version in STYLE_VERSIONS.items():
+        head = head.replace(f'href="{path}"', f'href="{path}?{version}"', 1)
+    html = head + PWA_HEAD + sep + body
     html = html.replace("</body>", SEARCH_MODAL_HTML + GLASS_SETTINGS_HTML + "</body>")
     return html
 
@@ -408,6 +425,14 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         active = "active" if section == active_page else ""
         bottom += f'<a href="{href}" class="bottom-nav-item {active}"><span class="bottom-nav-icon">{ICONS[icon]}</span>{label}</a>'
     more = "active" if slot == len(allowed) else ""
+    for section, href in [(key, url) for key, url, *_ in shortcuts] + [('printers','/printers'), ('admin','/admin')]:
+        if section not in SECTION_CSS:
+            continue
+        path = "/static/" + SECTION_CSS[section] + ".css"
+        anchor = f'<a href="{href}"'
+        hint = f'{anchor} data-style="{path}?{STYLE_VERSIONS[path]}"'
+        draw = draw.replace(anchor, hint)
+        bottom = bottom.replace(anchor, hint)
     draw = draw.replace('class="drawer-link active"', 'class="drawer-link active" aria-current="page"')
     bottom = bottom.replace('class="bottom-nav-item active"', 'class="bottom-nav-item active" aria-current="page"')
     return draw + f"""<nav class="bottom-nav" aria-label="Быстрый доступ" style="--slots:{len(allowed) + 1};--slot:{slot}">
