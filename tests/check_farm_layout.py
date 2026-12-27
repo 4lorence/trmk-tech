@@ -115,6 +115,14 @@ def run():
         page.set_viewport_size(dict(width=390,height=844))
         page.wait_for_function('sockets.size===8')
         assert page.locator('.farm-camera-frame:visible').count()==8
+        page.wait_for_selector('html[data-glass=liquid]')
+        assert page.eval_on_selector('.bottom-nav', 'e=>getComputedStyle(e).backdropFilter') == 'none'
+        page.click('.bottom-nav button')
+        page.click('.glass-picker')
+        page.wait_for_function('sockets.size===0',timeout=2000)
+        page.click('#glassSettings button')
+        page.wait_for_function('sockets.size===8',timeout=2000)
+        page.click('.drawer-close')
         page.locator('.farm-preview-video').first.click()
         page.wait_for_function('sockets.size===1 && [...sockets][0].path.endsWith("/camera/ws")')
         page.click('#cameraClose')

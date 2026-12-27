@@ -12,6 +12,55 @@ from playwright.sync_api import sync_playwright
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def check_glass(page, visit):
+    visit('/uchet/tech-warehouse')
+    assert page.get_attribute('html', 'data-glass') == 'liquid'
+    assert page.locator('html[data-still]').count()  # system reduced motion
+    assert page.is_disabled('#glassSettings [name=motion]')
+    assert page.locator('.bottom-nav .active').get_attribute('href') == '/uchet/tech-warehouse'
+    page.locator('.show-card').first.tap()
+    page.fill('#cardName', 'Черновик названия')
+    sheet = page.locator('#stockCard').bounding_box()
+    assert abs(sheet['y'] + sheet['height'] - page.viewport_size['height']) < 1
+    # A real touch drag must use the same discard confirmation as the close button.
+    head = page.locator('#stockCard header').bounding_box()
+    touch = page.context.new_cdp_session(page)
+    for event, dy in [('touchStart', 0), ('touchMove', 32), ('touchMove', 86), ('touchEnd', 86)]:
+        points = [] if event == 'touchEnd' else [dict(x=head['x'] + head['width']/2, y=head['y'] + 10 + dy)]
+        touch.send('Input.dispatchTouchEvent', dict(type=event, touchPoints=points))
+    touch.detach()
+    page.tap('#workConfirm [value=cancel]')
+    assert page.is_visible('#stockCard') and page.input_value('#cardName') == 'Черновик названия'
+    page.tap('#closeCard')
+    page.tap('#workAccept')
+    page.wait_for_selector('#stockCard', state='hidden')
+    assert page.locator('.show-card').first.inner_text() == 'Бумага'
+
+    page.emulate_media(reduced_motion='no-preference')
+    page.tap('.bottom-nav button')
+    page.tap('.glass-picker')
+    page.uncheck('#glassSettings [name=motion]')
+    page.check('#glassSettings [value=matte]')
+    page.tap('#glassSettings button')
+    visit('/')
+    assert page.locator('html[data-glass=matte][data-still]').count()
+    page.emulate_media(forced_colors='active')
+    page.wait_for_selector('html[data-solid]:not([data-glass])')
+    assert page.eval_on_selector('.bottom-nav', 'e=>getComputedStyle(e).backdropFilter') == 'none'
+    page.emulate_media(forced_colors='none')
+    page.wait_for_selector('html[data-glass=matte]')
+    page.tap('.bottom-nav button')
+    page.tap('.glass-picker')
+    page.check('#glassSettings [value=classic]')
+    page.keyboard.press('Escape')
+    assert not page.is_visible('#glassSettings') and page.is_visible('.glass-picker')
+    visit('/registry')
+    assert page.locator('html[data-solid]:not([data-glass])').count()
+    page.set_viewport_size(dict(width=1280, height=800))
+    page.wait_for_selector('html:not([data-glass],[data-still],[data-solid])')
+    assert not page.is_visible('.glass-picker')
+
+
 def run():
     from app import app
     import database
@@ -126,6 +175,7 @@ def run():
         assert not page.is_visible('#sidebar')
         page.tap('#tab-articles')
         assert page.is_visible('#sidebar')
+        check_glass(page, visit)
         assert not errors, errors
         browser.close()
     db.close()
