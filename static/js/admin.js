@@ -154,7 +154,52 @@
   }
   let labels;
   // Формы, локальный фильтр и навигация не зависят от загрузки профилей.
+  function setupRights(row){
+    const dialog=$('.rights-sheet',row), checks=$('.perm-checks',dialog);
+    const filter=$('.permission-filter',dialog), groups=[...checks.children];
+    const fold=text=>text.trim().toLowerCase().replaceAll('ё','е');
+    const uid=Number(row.dataset.uid);
+    const refresh=()=>{
+      const q=fold(filter.value);
+      let count=0;
+      for(const group of groups){
+        const heading=$('summary',group).textContent;
+        const labels=[...group.querySelectorAll('.perm-check')];
+        for(const label of labels)label.hidden=!fold(heading+' '+label.textContent).includes(q);
+        group.hidden=labels.every(n=>n.hidden);
+        if(!group.hidden)count++;
+        group.open=q?!group.hidden:group.dataset.expanded==='true';
+      }
+      $('[data-empty-perms]',dialog).hidden=!!count;
+      $('.account-tools',dialog).hidden=$('.access-help',dialog).hidden=!!q;
+      $('.sheet-scroll',dialog).scrollTop=0;
+    };
+    filter.oninput=refresh;
+    for(const group of groups)group.ontoggle=()=>{
+      if(!filter.value.trim())group.dataset.expanded=String(group.open);
+    };
+    $('.open-rights',row).onclick=()=>{
+      filter.value='';
+      for(const [index,group] of groups.entries())group.dataset.expanded=String(index===0);
+      refresh();togglePerm(uid);workUI.track(checks);dialog.showModal();
+    };
+    async function close(){
+      if(!await workUI.discard(checks))return false;
+      for(const input of checks.querySelectorAll('input'))input.checked=input.defaultChecked;
+      togglePerm(uid);dialog.close();return true;
+    }
+    $('.modal-btns .btn-ghost',dialog).onclick=close;
+    dialog.oncancel=e=>{e.preventDefault();close();};
+    dialog.onclick=async e=>{
+      const action=e.target.closest('[data-account-action]')?.dataset.accountAction;
+      if(!action||!await close())return;
+      const name=$('.user-name',row).textContent;
+      if(action==='password')openPwdModal(uid,name);
+      if(action==='delete')deleteUser(uid,name);
+    };
+  }
   function setupUsers(){
+    document.querySelectorAll(".account-row").forEach(setupRights);
     const form=$('form.user-form');
     const preset=presets();
     preset.options[0].text='Выбрать шаблон прав';

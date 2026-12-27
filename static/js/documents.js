@@ -69,9 +69,23 @@ document.addEventListener('DOMContentLoaded', () => {
     el('docCount').textContent = (['table','row-trash'].includes(schema.type) ? 'Строк' : 'Файлов') + ': ' + count + ' из ' + entries.length;
     workUI.filters(docFields,el('docReset'),!!(q||type.value||el('searchColumn').value||folder),el('docCount'));
     el('emptyDoc').hidden = count > 0;
-    el('emptyDoc').textContent = entries.length ? 'Ничего не найдено. Измените поиск или сбросьте фильтры.' :
-      schema.type === 'row-trash' ? 'В корзине нет удалённых строк' :
-      schema.type === 'table' ? (edit?'В таблице пока нет строк. Добавьте первую строку кнопкой «＋» вверху.':'В таблице пока нет строк') : 'Файлы ещё не загружены';
+    if(!count){
+      const empty=el('emptyDoc');
+      const filtered=!!(q||type.value||folder||el('searchColumn').value);
+      const label=filtered?'Ничего не найдено':schema.type==='row-trash'?'Нет удалённых строк':
+        schema.type==='deadlines'?'Нет записей с такими сроками':schema.type==='table'?'В таблице пока нет строк':
+        key==='trash'?'Корзина файлов пуста':key==='favorites'?'В избранном пока нет файлов':
+        key==='recent'?'Вы ещё не открывали файлы':'В этом разделе пока нет файлов';
+      const title=document.createElement('strong');
+      title.textContent=label;empty.replaceChildren(title);
+      if(filtered||!el('addRow').hidden){
+        const button=document.createElement('button');
+        button.className='btn btn-ghost';
+        button.textContent=filtered?'Сбросить фильтры':'Добавить строку';
+        button.onclick=()=>el(filtered?'docReset':'addRow').click();
+        empty.append(button);
+      }
+    }
     if (reset) content.scrollTop = 0;
   }
   search.oninput = type.onchange = () => applyFilter();
@@ -111,6 +125,7 @@ document.addEventListener('DOMContentLoaded', () => {
     const group = section.selectedOptions[0].parentElement.label;
     el('docGroup').textContent = group + ' / ' + section.selectedOptions[0].textContent;
     section.title = group + ' · ' + section.selectedOptions[0].textContent;
+    updatePickerTitle();
     if (!keep) search.value = type.value = '';
     el('searchColumn').value='';el('docReset').hidden=true;
     entries = [];
@@ -139,7 +154,7 @@ document.addEventListener('DOMContentLoaded', () => {
       else if (due) showDeadlines(data);
       else if (table) showTable(data);
       else showFiles(data);
-      content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="empty-state"></div>');
+      content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="ui-empty"></div>');
       if(savedDocs?.key===key){
         workUI.apply(docFields,savedDocs);
         const i=schema.cols?.findIndex(c=>c.name===savedDocs.sortName);
@@ -423,6 +438,16 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       setName(file.original_name);
       decorateFile(entry, src);
+      const actions=node.querySelector('.file-actions');
+      const more=document.createElement('button');
+      more.className='btn btn-ghost file-more';
+      more.textContent='•••';
+      more.setAttribute('aria-label','Действия с файлом');
+      more.setAttribute('aria-expanded','false');
+      more.onclick=()=>more.setAttribute('aria-expanded',String(more.getAttribute('aria-expanded')!=='true'));
+      actions.append(more);
+      const del=actions.querySelector('.doc-delete');
+      if(del)del.setAttribute('aria-label','Удалить файл');
       if (upload && !file.trashed_at) node.querySelector('.rename').onclick = async () => {
         const name = prompt('Введите новое имя файла', file.original_name)?.trim();
         if (!name || name === file.original_name) return;
@@ -487,10 +512,13 @@ document.addEventListener('DOMContentLoaded', () => {
     if (blocked()) return;
     el('schemaCols').replaceChildren();
     schema.cols.forEach(c => column(c.name, c.width));
+    workUI.track(el('schemaModal'));
     el('schemaModal').classList.add('show');
   };
   el('newColumn').onclick = () => column().firstChild.focus();
-  el('cancelSchema').onclick = () => el('schemaModal').classList.remove('show');
+  el('cancelSchema').onclick = async () => {
+    if(!busy && await workUI.discard(el('schemaModal')))el('schemaModal').classList.remove('show');
+  };
   el('saveSchema').onclick = async () => {
     const cols = [...el('schemaCols').children].map(row => ({
       originalName:row.dataset.original, name:row.children[0].value.trim(),
@@ -507,7 +535,8 @@ document.addEventListener('DOMContentLoaded', () => {
     const deleted = schema.cols.filter(c => !cols.some(v => v.originalName === c.name));
     if (deleted.length && !await workUI.ask('Удалить столбцы со всеми их данными?\n' + deleted.map(c => c.name).join(', '),'Удалить',true)) return;
     if (await action(() => api(key + '/schema', 'POST', {schema:cols, previous:schema.cols}))) {
-      el('cancelSchema').click();
+      workUI.clean(el('schemaModal'));
+      el('schemaModal').classList.remove('show');
       remember(widthsKey(), {});
       await load(key, true);
     }
@@ -521,7 +550,7 @@ document.addEventListener('DOMContentLoaded', () => {
     focus.setAttribute('aria-label', focus.title);
   };
   document.addEventListener('keydown', e => {
-    if (e.key !== 'Escape' || busy) return;
+    if (e.key !== 'Escape' || busy || document.querySelector('dialog[open]')) return;
     if (el('schemaModal').classList.contains('show')) el('cancelSchema').click();
     else if (!e.target.matches('input,select') && document.body.classList.contains('doc-focus')) focus.click();
   });
@@ -536,6 +565,7 @@ document.addEventListener('DOMContentLoaded', () => {
       link.href = '#' + option.value;
       link.onclick = event => {
         event.preventDefault();
+        if (picker.open) closePicker();
         if (matchMedia('(max-width:1100px)').matches) tree.hidden = true;
         load(option.value);
       };
@@ -553,6 +583,49 @@ document.addEventListener('DOMContentLoaded', () => {
       if (current) link.parentElement.open = true;
     }
   }
+  const phone=matchMedia('(max-width:760px)');
+  const picker=el('sectionPicker'), query=el('sectionFilter');
+  function updatePickerTitle(){
+    const toggle=el('treeToggle');
+    toggle.textContent=phone.matches?section.selectedOptions[0].textContent+'  ⌄':'☰ Разделы';
+    toggle.setAttribute('aria-label',phone.matches?'Выбрать раздел · '+section.title:'Разделы');
+  }
+  function filterSections(){
+    const value=fold(query.value.trim());
+    let visible=0;
+    for(const group of tree.querySelectorAll('details')){
+      const heading=group.querySelector('summary').textContent;
+      let count=0;
+      for(const row of group.querySelectorAll('a,button')){
+        row.hidden=!fold(heading+' '+row.textContent).includes(value);
+        if(!row.hidden)count++;
+      }
+      group.hidden=!count;
+      group.open=value?!!count:group.dataset.wasOpen==='true';
+      visible+=count;
+    }
+    el('noSection').hidden=!!visible;
+    tree.scrollTop=0;
+  }
+  function closePicker(){
+    if(!picker.contains(tree))return;
+    query.value='';filterSections();
+    tree.hidden=true;el('docWorkspace').prepend(tree);
+    picker.close();
+  }
+  function arrangePicker(){
+    closePicker();
+    const host=phone.matches?el('phoneUploads'):el('docActions');
+    host.append(el('camera'),el('upload'));
+    section.hidden=phone.matches;
+    updatePickerTitle();
+  }
+  picker.querySelector('button').onclick=closePicker;
+  picker.oncancel=e=>{e.preventDefault();closePicker();};
+  picker.onclick=e=>{if(e.target===picker&&e.clientY<picker.getBoundingClientRect().top)closePicker();};
+  query.oninput=filterSections;
+  phone.addEventListener('change',arrangePicker);
+  arrangePicker();
   tree.hidden = innerWidth <= 1100 || setting('.hideTree', false);
   matchMedia('(max-width:1100px)').addEventListener('change', e => {
     tree.hidden = e.matches || setting('.hideTree',false);
@@ -560,12 +633,18 @@ document.addEventListener('DOMContentLoaded', () => {
   });
   el('treeToggle').onclick = () => {
     if (document.body.classList.contains('doc-focus')) focus.click();
+    if(phone.matches){
+      for(const d of tree.querySelectorAll('details'))d.dataset.wasOpen=String(d.open);
+      picker.append(tree);tree.hidden=false;picker.showModal();
+      tree.querySelector('.current')?.scrollIntoView({block:'nearest'});
+      return;
+    }
     tree.hidden = !tree.hidden;
     if (innerWidth > 1100) remember('.hideTree',tree.hidden);
     pinColumns();
   };
   document.addEventListener('click', event => {
-    if (innerWidth <= 1100 && !tree.contains(event.target) && !el('treeToggle').contains(event.target)) tree.hidden = true;
+    if (!picker.open && innerWidth <= 1100 && !tree.contains(event.target) && !el('treeToggle').contains(event.target)) tree.hidden = true;
   });
   const info = el('docInfo'), bodyInfo = el('infoBody');
   el('closeInfo').onclick = () => { info.hidden = true; pinColumns(); };
@@ -827,7 +906,7 @@ document.addEventListener('DOMContentLoaded', () => {
         link.textContent = '↳ ' + parts.at(-1);
         link.style.paddingLeft = Math.min(60, parts.length * 12) + 'px';
         link.title = path;
-        link.onclick = () => button.click();
+        link.onclick = () => {if(picker.open)closePicker();button.click();};
         branches.append(link);
       }
     }

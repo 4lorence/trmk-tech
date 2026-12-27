@@ -86,7 +86,44 @@ function toggleDrawer(){
 // ГЛОБАЛЬНЫЙ ПОИСК
 let globalSearchTimer, searchTrigger, searchRequest, searchViewport;
 let searchVersion = 0;
-const searchHint = '<div class="search-hint">Введите хотя бы 2 символа для поиска</div>';
+let searchScope = '';
+const searchSections = {
+  registry:'/registry', warehouse:'/uchet/warehouse', tech_warehouse:'/uchet/tech-warehouse',
+  akb:'/uchet/akb', tasks:'/tasks', models:'/models'
+};
+
+function searchScopes() {
+  const box = document.getElementById('searchScopes');
+  box.replaceChildren();
+  searchScope = '';
+  box.add(new Option('Все разделы',''));
+  const sections=[...document.querySelectorAll('#drawer a.drawer-link')];
+  for(const [key,path] of Object.entries(searchSections)){
+    const link=sections.find(a=>a.pathname===path);
+    if(link)box.add(new Option(key==='tasks'?'Мои задачи':link.getAttribute('aria-label'),key));
+  }
+  box.hidden=box.options.length<=1;
+  box.onchange=()=>{
+    searchScope=box.value;
+    const field=document.getElementById('globalSearchInput');
+    field.focus({preventScroll:true});
+    field.dispatchEvent(new Event('input',{bubbles:true}));
+  };
+  document.querySelector('#searchModal .search-all').hidden=true;
+}
+
+function searchHint(value) {
+  return '<div class="ui-empty">'+(value?'Введите ещё один символ':'Введите хотя бы 2 символа')+'</div>';
+}
+
+function markMatch(node, value) {
+  const fold=s=>s.toLowerCase().replaceAll('ё','е');
+  const title=node.textContent, at=fold(title).indexOf(fold(value));
+  if(at<0||!value)return;
+  const mark=document.createElement('mark');
+  mark.textContent=title.slice(at,at+value.length);
+  node.replaceChildren(title.slice(0,at),mark,title.slice(at+value.length));
+}
 
 function openSearch() {
   const modal = document.getElementById('searchModal');
@@ -112,7 +149,8 @@ function openSearch() {
   }
   const input = document.getElementById('globalSearchInput');
   input.value = '';
-  document.getElementById('searchResults').innerHTML = searchHint;
+  searchScopes();
+  document.getElementById('searchResults').innerHTML = searchHint('');
   input.focus({preventScroll:true});
 }
 
@@ -130,44 +168,71 @@ function closeSearch() {
 async function performSearch(val, version) {
   const resultsDiv = document.getElementById('searchResults');
   if (val.length < 2) {
-    resultsDiv.innerHTML = searchHint;
+    resultsDiv.innerHTML = searchHint(val);
     return;
   }
 
   resultsDiv.innerHTML='<div class="search-hint" role="status">Ищем…</div>';
   try {
     searchRequest = new AbortController();
-    const r = await fetch(`/api/global_search?q=${encodeURIComponent(val)}`, {signal:searchRequest.signal});
+    const r = await fetch('/api/global_search?'+new URLSearchParams({q:val,section:searchScope}), {signal:searchRequest.signal});
     if (!r.ok) throw new Error();
     const data = await r.json();
     if (version !== searchVersion) return;
 
-    if (data.length === 0) {
-      resultsDiv.innerHTML = `<div style="padding: 20px; text-align: center; color: var(--text-muted); font-size: 13px;">Ничего не найдено. Попробуйте изменить запрос.</div>`;
+    resultsDiv.replaceChildren();
+    resultsDiv.scrollTop=0;
+    if (!data.length) {
+      resultsDiv.innerHTML = '<div class="ui-empty"><strong>Ничего не найдено</strong><button class="btn btn-ghost">Сбросить поиск</button></div>';
+      resultsDiv.querySelector('button').onclick=()=>{
+        const input=document.getElementById('globalSearchInput');
+        input.value='';searchScopes();input.focus();
+        input.dispatchEvent(new Event('input',{bubbles:true}));
+      };
       return;
     }
-
-    let html = '';
-    data.forEach(item => {
-      html += `
-        <a href="${esc(item.link)}" class="search-result-item" onclick="closeSearch()">
-          <div style="display:flex;align-items:center;gap:12px">
-            <div style="font-size:18px">${item.icon}</div>
-            <div>
-              <div style="font-size:14px;font-weight:500;color:var(--text-primary)">${esc(item.title)}</div>
-              <div style="font-size:11px;color:var(--text-muted)">${esc(item.type)}</div>
-            </div>
-          </div>
-          <div style="color:var(--text-muted);font-size:12px">↵</div>
-        </a>
-      `;
-    });
-    resultsDiv.innerHTML = html;
-  } catch(e) {
-    if (version === searchVersion) {
-      resultsDiv.innerHTML = '<div class="search-hint">Поиск временно недоступен. Попробуйте ещё раз.</div>';
+    let previous;
+    for(const item of data) {
+      if(previous!==item.section) {
+        const heading=document.createElement('h3');
+        heading.className='result-heading';
+        const icon=document.querySelector('#drawer a[href^="'+searchSections[item.section]+'"] svg');
+        if(icon)heading.append(icon.cloneNode(true));
+        heading.append(item.label);
+        resultsDiv.append(heading);
+        previous=item.section;
+      }
+      const a=document.createElement('a');
+      a.className='search-result-item';
+      a.href=item.link;
+      a.innerHTML='<div><strong></strong><small></small></div><span aria-hidden="true">›</span>';
+      a.querySelector('strong').textContent=item.title;
+      a.querySelector('small').textContent=item.meta;
+      markMatch(a.querySelector('strong'),val);
+      resultsDiv.append(a);
     }
+    const full=document.querySelector('#searchModal .search-all');
+    full.href='/search?'+new URLSearchParams({q:val,section:searchScope});
+    full.hidden=false;
+  } catch(e) {
+    if (version !== searchVersion) return;
+    resultsDiv.innerHTML='<div class="ui-empty">Поиск временно недоступен<button class="btn btn-ghost">Повторить</button></div>';
+    resultsDiv.querySelector('button').onclick=()=>performSearch(val,version);
   }
+}
+
+document.getElementById('searchModal')?.addEventListener('click',e=>{
+  const link=e.target.closest('a');
+  if(!link)return;
+  closeSearch();
+  if(link.href===location.href&&link.hash&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&!e.altKey){
+    e.preventDefault();
+    window.dispatchEvent(new Event('hashchange'));
+  }
+});
+if(document.body.classList.contains('search-page')){
+  const q=document.querySelector('.search-input').value;
+  document.querySelectorAll('.result-item strong').forEach(n=>markMatch(n,q));
 }
 
 // Глобальные обработчики
@@ -175,7 +240,7 @@ document.addEventListener('DOMContentLoaded', initThemeLabel);
 
 document.addEventListener('keydown', e => {
   // Открытие поиска по Ctrl+K или Cmd+K
-  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && document.querySelector('#drawer button[onclick="openSearch()"], .find-all') && !document.querySelector('.modal-overlay.show')) {
+  if ((e.ctrlKey || e.metaKey) && e.code === 'KeyK' && document.querySelector('#drawer button[onclick="openSearch()"], .find-all') && !document.querySelector('.modal-overlay.show,dialog[open]')) {
     e.preventDefault();
     openSearch();
   }
@@ -185,7 +250,7 @@ document.addEventListener('keydown', e => {
     closeSearch();
   }
   if (e.key === 'Tab' && e.target.closest('#searchModal.show')) {
-    const targets = [...document.querySelectorAll('#searchModal input, #searchModal button, #searchResults a')];
+    const targets = [...document.querySelectorAll('#searchModal input, #searchModal button, #searchModal select, #searchModal a')].filter(n=>n.getClientRects().length);
     if (e.target === (e.shiftKey ? targets[0] : targets.at(-1))) {
       e.preventDefault();
       (e.shiftKey ? targets.at(-1) : targets[0]).focus();
@@ -213,9 +278,10 @@ document.addEventListener('input', e => {
   clearTimeout(globalSearchTimer);
   searchRequest?.abort();
   const version = ++searchVersion;
+  document.querySelector('#searchModal .search-all').hidden=true;
   const value = e.target.value.trim();
   document.getElementById('searchResults').innerHTML = value.length < 2 ?
-      searchHint : '<div class="search-hint">Идёт поиск…</div>';
+      searchHint(value) : '<div class="search-hint">Идёт поиск…</div>';
   if (value.length >= 2) globalSearchTimer = setTimeout(() => performSearch(value, version), 250);
 });
 

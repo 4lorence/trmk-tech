@@ -48,11 +48,11 @@ def build_section_menu(can_delete=False) -> str:
     html += '</optgroup>'
 
     html += '<optgroup label="Быстрый доступ">'
-    for key, label in (("favorites", "Избранное"), ("recent", "Недавние"), ("trash", "Корзина"),
+    for key, label in (("favorites", "Избранное"), ("recent", "Недавние"), ("trash", "Корзина файлов"),
                        ("due-late", "Просрочено"), ("due-soon", "Ближайшие 3 дня")):
         html += opt(key, label)
         if key == "trash" and can_delete:
-            html += opt("row-trash", "Корзина строк · 30 дней")
+            html += opt("row-trash", "Удалённые строки · 30 дней")
     html += '</optgroup></select>'
     return html
 
@@ -67,7 +67,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/documents.css">
-<script src="/static/js/documents.js?v=49" defer></script>
+<script src="/static/js/documents.js?v=53" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
 __DRAWER_HTML__
@@ -80,8 +80,8 @@ __DRAWER_HTML__
     <div class="doc-buttons" id="docActions" data-actions="Документы">
       <button class="btn btn-primary" id="addRow" hidden><span class="wide-label">＋ Добавить строку</span><span class="phone-label">＋ Строка</span></button>
       <button class="btn btn-ghost" id="editSchema" data-secondary hidden>Столбцы</button>
-      <button class="btn btn-primary" id="upload" hidden><span class="wide-label">↑ Загрузить файлы</span><span class="phone-label">↑ Файлы</span></button>
-      <button class="btn btn-ghost" id="camera" data-secondary hidden>Сделать фото</button>
+      <button class="btn btn-primary" id="upload" hidden><span class="wide-label">↑ Загрузить файлы</span><span class="phone-label">Загрузить файл</span></button>
+      <button class="btn btn-ghost" id="camera" hidden>Сделать фото</button>
       <input id="fileInput" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx" hidden>
       <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
     </div>
@@ -100,6 +100,13 @@ __DRAWER_HTML__
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg>
     </button>
   </div>
+  <div id="phoneUploads"></div>
+  <dialog class="editor-sheet" id="sectionPicker" aria-labelledby="sectionPickerTitle">
+    <div class="sheet-heading"><h3 id="sectionPickerTitle">Разделы документов</h3>
+      <button class="sheet-x" aria-label="Закрыть" autofocus>×</button></div>
+    <input type="search" class="input" id="sectionFilter" aria-label="Поиск раздела" placeholder="Найти раздел или папку">
+    <p id="noSection" role="status" hidden>Ничего не найдено</p>
+  </dialog>
   <div id="docWorkspace">
     <nav id="docTree" aria-label="Разделы документов" hidden></nav>
     <div id="docCenter">
@@ -138,12 +145,15 @@ __DRAWER_HTML__
   </footer>
 </div>
 
-<div id="schemaModal" class="modal-overlay">
+<div id="schemaModal" class="modal-overlay editor-sheet">
   <div class="modal" role="dialog" aria-modal="true" aria-labelledby="schemaTitle">
-    <h3 id="schemaTitle">Настройка столбцов</h3>
+    <div class="sheet-heading"><h3 id="schemaTitle">Настройка столбцов</h3>
+      <button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
+    <div class="sheet-scroll">
     <p>Изменения применятся для всех пользователей. Ширину можно указать в пикселях или процентах.</p>
     <div id="schemaCols"></div>
     <button class="btn btn-ghost" id="newColumn">＋ Добавить столбец</button>
+    </div>
     <div class="modal-btns">
       <button class="btn btn-ghost" id="cancelSchema">Отмена</button>
       <button class="btn btn-primary" id="saveSchema">Сохранить</button>

@@ -50,6 +50,10 @@ def run():
         db.execute("INSERT INTO tasks(title,created_by,assigned_to) VALUES('Откат','admin','Alice')")
         db.rollback()
         assert not db.execute("SELECT 1 FROM notification_events WHERE body='Откат'").fetchone()
+        links = dict(db.execute('SELECT kind,href FROM notification_events'))
+        assert links['print_error'] == links['print_finished'] == '/printers#printer-1'
+        assert links['task_assigned'].startswith('/tasks#task-')
+        assert links['purchase_status'].startswith('/registry#item-')
     def client(name):
         c=TestClient(app,follow_redirects=False)
         assert c.post('/login',data=dict(username=name,password='test-only')).status_code==303
@@ -78,6 +82,12 @@ def run():
     assert a.get(path).json()['unread']==0
     with sqlite3.connect(DB_NAME) as db:
         db.execute("UPDATE users SET permissions='[\"menu.tasks\",\"menu.registry\",\"menu.tech_warehouse\"]' WHERE username='Alice'")
+    with sqlite3.connect(DB_NAME) as db:
+        legacy_id=db.execute("""INSERT INTO notification_events(kind,section,title,body,href)
+            VALUES('print_error','printers','Ошибка принтера','Тест · Код: 42','/printers')""").lastrowid
+    assert client('admin').get(path).json()['items'][0]['href']=='/printers#printer-1'
+    with sqlite3.connect(DB_NAME) as db:
+        assert db.execute('SELECT href FROM notification_events WHERE id=?',(legacy_id,)).fetchone()[0]=='/printers'
     def serve(route):
         req=route.request;url=urlsplit(req.url)
         if url.hostname!='notice.test':return route.abort()
@@ -94,6 +104,10 @@ def run():
         page.wait_for_selector('#notificationCenter .notice-entry')
         assert page.locator('#notificationCenter').is_visible()
         assert 'Новая задача' in page.inner_text('#notificationCenter')
+        assert page.locator('.notice-entry a[href^="/tasks#task-"]').count()==2
+        assert not page.locator('.notice-entry a[href^="/printers"]').count()
+        page.click('.notice-group details summary')
+        assert page.locator('.notice-group details .notice-entry:visible').count()==1
         assert page.locator('#notificationCenter').evaluate('(e)=>e.scrollWidth<=e.clientWidth')
         page.set_viewport_size(dict(width=320,height=700))
         assert page.locator('#notificationCenter').evaluate('(e)=>e.getBoundingClientRect().right<=innerWidth')

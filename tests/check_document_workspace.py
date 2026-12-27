@@ -106,8 +106,23 @@ def run():
             files.append(dict(name=color+".png",mimeType="image/png",buffer=buf.getvalue()))
         page.set_input_files("#fileInput",files)
         page.wait_for_selector(".merge-pick")
+        desktop = page.viewport_size
+        page.set_viewport_size(dict(width=320, height=740))
+        card = page.locator(".file-card").first
+        assert card.evaluate("""el => {
+            const box = el.getBoundingClientRect();
+            const check = el.querySelector('.merge-pick').getBoundingClientRect();
+            const star = el.querySelector('.favorite').getBoundingClientRect();
+            return check.left >= box.left && check.top >= box.top && check.right < star.left;
+        }""")
+        assert not card.locator('.doc-delete').is_visible()
+        card.locator('.file-more').click()
+        assert card.locator('.doc-delete').bounding_box()['width'] > 140
+        card.locator('.file-more').click()
         page.locator(".merge-pick").first.check()
         page.locator(".merge-pick").last.check()
+        assert page.is_visible('#folderBar .btn-primary')
+        page.set_viewport_size(desktop)
         page.click("#folderBar .btn-primary")
         page.wait_for_selector(".file-card:nth-child(3)")
         pdf = client.get(api+"avans/files").json()[0]

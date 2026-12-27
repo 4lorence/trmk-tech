@@ -181,20 +181,22 @@ __DRAWER_HTML__
 </div>
 
 <!-- Модалка загрузки видео -->
-<div id="uploadVideoModal" class="modal-overlay" onclick="if(event.target===this)closeUploadVideoModal()">
-  <div class="modal">
-    <h3>Загрузить видео</h3>
-    <div class="modal-field">
-      <label>Название видео *</label>
-      <input type="text" id="newVideoTitle" class="input" placeholder="Например, Настройка передатчика" required>
-    </div>
-    <div class="modal-field">
-      <label>Описание</label>
-      <textarea id="newVideoDesc" class="input" rows="3" placeholder="Краткое описание видео..."></textarea>
-    </div>
-    <div class="modal-field">
-      <label>Файл видео *</label>
-      <input type="file" id="newVideoFile" class="input" accept="video/*" required>
+<div id="uploadVideoModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeUploadVideoModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="uploadVideoModalTitle">
+    <div class="sheet-heading"><h3 id="uploadVideoModalTitle">Загрузить видео</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
+    <div class="sheet-scroll">
+      <div class="modal-field">
+        <label>Название видео *</label>
+        <input type="text" id="newVideoTitle" class="input" placeholder="Например, Настройка передатчика" required>
+      </div>
+      <div class="modal-field">
+        <label>Описание</label>
+        <textarea id="newVideoDesc" class="input" rows="3" placeholder="Краткое описание видео..."></textarea>
+      </div>
+      <div class="modal-field">
+        <label>Файл видео *</label>
+        <input type="file" id="newVideoFile" class="input" accept="video/*" required>
+      </div>
     </div>
     <div class="modal-btns">
       <button class="btn btn-ghost" onclick="closeUploadVideoModal()">Отмена</button>
@@ -354,6 +356,8 @@ function closeVideoModal() {
 // --- ЗАГРУЗКА СТАТЕЙ ---
 async function loadArticles(q = "") {
   const token=++listToken;
+  const list=document.getElementById('articlesList');
+  if(!list.querySelector('.sidebar-link'))list.innerHTML='<div class="mobile-loading" role="status">Загружаем статьи…</div>';
   workUI.filters(['searchInput'],document.getElementById('articleReset'),!!q,document.getElementById('articleCount'));
   try {
     const r = await fetch(`/api/info/articles?q=${encodeURIComponent(q)}`);
@@ -362,15 +366,33 @@ async function loadArticles(q = "") {
     if(token!==listToken)return;
     articlesData = data;
     renderSidebar(data);
-  } catch(e) { if(token===listToken)toast('Не удалось загрузить список. Повторите поиск.', 'error'); }
+  } catch(e) {
+    if(token!==listToken)return;
+    const retry=document.createElement('div');
+    retry.className='ui-empty';
+    retry.innerHTML='Не удалось загрузить статьи<button class="btn btn-ghost">Повторить</button>';
+    retry.querySelector('button').onclick=()=>loadArticles(document.getElementById('searchInput').value.trim());
+    list.querySelector('.ui-empty')?.remove();
+    if(!list.querySelector('.sidebar-link'))list.replaceChildren();
+    list.prepend(retry);
+  }
 }
 
 function renderSidebar(articles) {
   const container = document.getElementById('articlesList');
   articles=articles.filter(a=>a.category!=='video');
-  document.getElementById('articleCount').textContent='Найдено: '+articles.length;
-  if (articles.length === 0) {
-    container.innerHTML = '<div class="empty">Нет статей. Измените запрос или сбросьте поиск.</div>';
+  const filtered=!!document.getElementById('searchInput').value.trim();
+  document.getElementById('articleCount').textContent=articles.length?'Найдено '+articles.length:'';
+  if (!articles.length) {
+    const title=filtered?'Ничего не найдено':'База знаний пока пуста';
+    container.innerHTML='<div class="ui-empty"><strong>'+title+'</strong></div>';
+    if(filtered||CAN_CREATE){
+      const action=document.createElement('button');
+      action.className='btn btn-ghost';
+      action.textContent=filtered?'Сбросить поиск':'Создать статью';
+      action.onclick=()=>document.getElementById(filtered?'articleReset':'btnNewArticle').click();
+      container.firstChild.append(action);
+    }
     return;
   }
   

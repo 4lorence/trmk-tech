@@ -1,89 +1,61 @@
-"""Страница глобального поиска."""
-SEARCH_HTML = r"""<!DOCTYPE html>
+"""Полная выдача с адресуемыми фильтрами и обычной GET-формой."""
+from itertools import groupby
+from urllib.parse import urlencode
+
+from templates.shared import DRAWER_CSS, DRAWER_JS, THEME_INIT_SCRIPT, THEME_JS, build_drawer, ICONS
+from utils import _esc
+
+
+def search_html(user, query, section, choices, rows):
+    chips = []
+    for key, label in {"": "Все", **choices}.items():
+        target = _esc(urlencode({"q": query, "section": key}))
+        current = ' aria-current="true"' if key == section else ''
+        chips.append(f'<a href="/search?{target}"{current}>{label}</a>')
+    groups = []
+    for title, matches in groupby(rows, key=lambda r: r["label"]):
+        links = [
+            f'<a class="result-item" href="{_esc(r["link"])}"><div><strong>{_esc(r["title"])}</strong>'
+            f'<div class="result-meta">{_esc(r["meta"])}</div></div><span aria-hidden="true">›</span></a>'
+            for r in matches
+        ]
+        groups.append(f'<section class="result-group"><h2>{title} · {len(links)}</h2>{"".join(links)}</section>')
+    if not groups:
+        hint = "Введите хотя бы два символа" if len(query) < 2 else "Ничего не найдено"
+        reset = '<a class="btn btn-ghost" href="/search">Сбросить поиск</a>' if query else ""
+        groups.append(f'<div class="ui-empty"><strong>{hint}</strong>{reset}</div>')
+    focus = '' if query else ' autofocus'
+    return f"""<!DOCTYPE html>
 <html lang="ru"><head>
 <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta name="theme-color" content="#060913"><title>Поиск · TRMK TECH</title>
-<script>__THEME_INIT__</script>
+<script>{THEME_INIT_SCRIPT}</script>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{font-family:'Inter',system-ui,sans-serif;color:var(--text-primary);background:var(--bg-base);
-  padding:20px 14px 80px}
-.wrap{max-width:800px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-.glass{background:var(--surface-0);border:1px solid var(--border-color);backdrop-filter:blur(14px) saturate(150%);border-radius:16px}
-.header{display:flex;align-items:center;gap:12px;padding:12px 16px}
-.logo{width:40px;height:40px;border-radius:11px;flex-shrink:0;background:linear-gradient(135deg,#6366f1,#8b5cf6);display:flex;align-items:center;justify-content:center;font-size:20px;color:#fff}
-h1{font-size:15px;font-weight:700;color:var(--text-primary)}
-
-.search-bar{padding:12px;display:flex;gap:10px}
-.search-input{flex:1;background:var(--surface-0);border:1px solid var(--border-focus);color:var(--text-primary);border-radius:12px;padding:14px 18px 14px 46px;font-size:16px;outline:none;transition:all .15s;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='20' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Ccircle cx='11' cy='11' r='8'/%3E%3Cpath d='m21 21-4.35-4.35'/%3E%3C/svg%3E");background-repeat:no-repeat;background-position:16px center}
-.search-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px rgba(99,102,241,.15)}
-
-.section-title{font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:var(--text-muted);padding:16px 20px 8px}
-.result-group{background:var(--surface-0);border:1px solid var(--border-color);border-radius:16px;overflow:hidden;margin-bottom:16px}
-.result-group.empty{display:none}
-.result-item{display:flex;justify-content:space-between;align-items:center;padding:14px 20px;border-bottom:1px solid var(--border-color);text-decoration:none;color:var(--text-primary);transition:background .15s}
-.result-item:last-child{border-bottom:none}
-.result-item:hover{background:var(--surface-1)}
-.result-title{font-weight:600;font-size:14px;color:var(--text-primary)}
-.result-meta{font-size:12px;color:var(--text-secondary);margin-top:4px}
-
-.no-results{padding:40px 20px;text-align:center;color:var(--text-muted)}
-.no-results span{font-size:40px;display:block;margin-bottom:10px;opacity:.4}
-
-@media(max-width:760px){body{padding:10px 10px calc(80px + env(safe-area-inset-bottom, 0px))}}
-
-__DRAWER_CSS__
-</style>
-</head><body class="search-page">
-__DRAWER_HTML__
-<div class="wrap" role="main">
-  <div class="glass header">
-    <button class="burger" onclick="toggleDrawer()">☰</button>
-    <div class="logo">🔍</div>
-    <div><h1>Глобальный поиск</h1></div>
-  </div>
-
-  <form action="/search" method="GET" class="glass search-bar">
-    <input type="text" aria-label="Глобальный поиск" name="q" class="search-input" placeholder="Название, имя или ёмкость…" value="__QUERY__" autofocus>
+*{{box-sizing:border-box;margin:0;padding:0}}
+body{{font-family:Inter,system-ui,sans-serif;color:var(--text-primary);background:var(--bg-base);padding:20px 14px 80px}}
+.wrap{{margin:auto;display:grid;grid-template-columns:minmax(0,1fr);gap:12px}}
+.header,.search-bar,.result-item{{display:flex;align-items:center;gap:10px}}
+.search-bar,.result-group{{background:var(--surface-0);border:1px solid var(--border-color);border-radius:16px;padding:10px}}
+.search-input{{font:inherit;padding:12px}}
+.result-group{{margin-bottom:14px;overflow:hidden;padding:0}}
+.result-group h2{{font-size:14px;padding:12px 16px;color:var(--text-secondary);background:var(--surface-1)}}
+.result-item{{justify-content:space-between;padding:14px 16px;color:var(--text-primary);text-decoration:none;font-size:15px;border-top:1px solid var(--border-color)}}
+.result-meta{{font-size:13px;color:var(--text-secondary);margin-top:4px}}
+{DRAWER_CSS}
+</style></head>
+<body class="search-page">{build_drawer(user, "search")}
+<main class="wrap">
+  <div class="header"><button class="burger" onclick="toggleDrawer()">☰</button><h1>Поиск по сайту</h1></div>
+  <form action="/search" method="GET" class="search-bar">
+    <label class="find-field">{ICONS["search"]}
+      <input type="search" aria-label="Глобальный поиск" name="q" class="search-input" placeholder="Поиск по сайту" value="{_esc(query)}"{focus}>
+    </label>
+    <input type="hidden" name="section" value="{section}">
     <button class="btn btn-primary" type="submit">Найти</button>
   </form>
-
-  <div id="results">
-    <div class="result-group">
-      <div class="section-title">Реестр закупок</div>
-      __RESULTS_ITEMS__
-    </div>
-    
-    <div class="result-group">
-      <div class="section-title">Склад</div>
-      __RESULTS_WAREHOUSE__
-    </div>
-
-    <div class="result-group">
-      <div class="section-title">АКБ</div>
-      __RESULTS_BATTERIES__
-    </div>
-    <div class="result-group">
-      <div class="section-title">3D-модели</div>
-      __RESULTS_MODELS__
-    </div>
-  </div>
-  
-  <div id="empty" class="no-results" style="display:none">
-    <span>🔍</span>
-    <div>Ничего не найдено по запросу «__QUERY__»</div>
-  </div>
-</div>
-
-<script>
-__DRAWER_JS__
-__THEME_JS__
-document.querySelectorAll('.result-group').forEach(g => {
-  const items = g.querySelectorAll('.result-item');
-  if (items.length === 0) g.style.display = 'none';
-});
-if (document.querySelectorAll('.result-item').length === 0 && "__QUERY__" !== "") {
-  document.getElementById('empty').style.display = 'block';
-}
-</script>
+  <nav class="search-scopes" aria-label="Где искать">{"".join(chips)}</nav>
+  <div id="results">{"".join(groups)}</div>
+</main>
+<script>{DRAWER_JS}
+{THEME_JS}</script>
 </body></html>"""

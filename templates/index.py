@@ -155,38 +155,40 @@ __DRAWER_HTML__
 
 <button class="fab" onclick="openAddModal()" title="Новая заявка" aria-label="Новая заявка">+</button>
 
-<div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
-  <div class="modal">
-    <h3>Новая заявка</h3>
+<div id="addModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeAddModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+    <div class="sheet-heading"><h3 id="addModalTitle">Новая заявка</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
     <form id="addForm">
-      <div class="modal-field">
-        <label>Кто заказывает? *</label>
-        <select id="userSelect" class="select" required>__USER_OPTIONS__</select>
-      </div>
-      <div class="modal-field">
-        <label>Наименование *</label>
-        <input type="text" id="itemTitle" class="input" placeholder="Например, Кабель КВК" required maxlength="200">
-      </div>
-      <div class="modal-row-2">
+      <div class="sheet-scroll">
         <div class="modal-field">
-          <label>Количество *</label>
-          <input type="text" id="itemQuantity" class="input" placeholder="50м" required maxlength="50">
+          <label>Кто заказывает? *</label>
+          <select id="userSelect" class="select" required>__USER_OPTIONS__</select>
         </div>
         <div class="modal-field">
-          <label>Приоритет</label>
-          <select id="itemUrgency" class="select">
-            <option value="Низкая">Низкий</option><option value="Средняя" selected>Средний</option>
-            <option value="Срочно">Срочно ⚡</option><option value="Критично">Критично 🔥</option>
-          </select>
+          <label>Наименование *</label>
+          <input type="text" id="itemTitle" class="input" placeholder="Например, Кабель КВК" required maxlength="200">
         </div>
-      </div>
-      <div class="modal-field">
-        <label>Комментарий</label>
-        <input type="text" id="itemComment" class="input" placeholder="Примечание" maxlength="300">
-      </div>
-      <div class="modal-field">
-        <label>Ссылка на товар <span style="color:var(--text-muted);font-weight:400">(необязательно)</span></label>
-        <input type="url" id="itemUrl" class="input" placeholder="https://..." maxlength="500">
+        <div class="modal-row-2">
+          <div class="modal-field">
+            <label>Количество *</label>
+            <input type="text" id="itemQuantity" class="input" placeholder="50м" required maxlength="50">
+          </div>
+          <div class="modal-field">
+            <label>Приоритет</label>
+            <select id="itemUrgency" class="select">
+              <option value="Низкая">Низкий</option><option value="Средняя" selected>Средний</option>
+              <option value="Срочно">Срочно ⚡</option><option value="Критично">Критично 🔥</option>
+            </select>
+          </div>
+        </div>
+        <div class="modal-field">
+          <label>Комментарий</label>
+          <input type="text" id="itemComment" class="input" placeholder="Примечание" maxlength="300">
+        </div>
+        <div class="modal-field">
+          <label>Ссылка на товар <span style="color:var(--text-muted);font-weight:400">(необязательно)</span></label>
+          <input type="url" id="itemUrl" class="input" placeholder="https://..." maxlength="500">
+        </div>
       </div>
       <div class="modal-btns">
         <button type="button" class="btn btn-ghost" onclick="closeAddModal()">Отмена</button>
@@ -197,38 +199,40 @@ __DRAWER_HTML__
 </div>
 
 <!-- Модалка редактирования -->
-<div id="editModal" class="modal-overlay" onclick="if(event.target===this)closeEditModal()">
-  <div class="modal">
-    <h3>Редактировать заявку</h3>
+<div id="editModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeEditModal()">
+  <div class="modal" role="dialog" aria-modal="true" aria-labelledby="editModalTitle">
+    <div class="sheet-heading"><h3 id="editModalTitle">Редактировать заявку</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
     <form id="editForm">
-      <input type="hidden" id="editId">
-      <div class="modal-field">
-        <label>Наименование *</label>
-        <input type="text" id="editTitle" class="input" required maxlength="200">
-      </div>
-      <div class="modal-row-2">
+      <div class="sheet-scroll">
+        <input type="hidden" id="editId">
         <div class="modal-field">
-          <label>Количество *</label>
-          <input type="text" id="editQuantity" class="input" required maxlength="50">
+          <label>Наименование *</label>
+          <input type="text" id="editTitle" class="input" required maxlength="200">
+        </div>
+        <div class="modal-row-2">
+          <div class="modal-field">
+            <label>Количество *</label>
+            <input type="text" id="editQuantity" class="input" required maxlength="50">
+          </div>
+          <div class="modal-field">
+            <label>Приоритет</label>
+            <select id="editUrgency" class="select">
+              <option value="Низкая">Низкий</option><option value="Средняя">Средний</option>
+              <option value="Срочно">Срочно ⚡</option><option value="Критично">Критично 🔥</option>
+            </select>
+          </div>
         </div>
         <div class="modal-field">
-          <label>Приоритет</label>
-          <select id="editUrgency" class="select">
-            <option value="Низкая">Низкий</option><option value="Средняя">Средний</option>
-            <option value="Срочно">Срочно ⚡</option><option value="Критично">Критично 🔥</option>
-          </select>
+          <label>Комментарий</label>
+          <input type="text" id="editComment" class="input" maxlength="300">
         </div>
+        <div class="modal-field">
+          <label>Ссылка на товар</label>
+          <input type="url" id="editUrl" class="input" maxlength="500">
+        </div>
+        <div id="editError" role="alert"></div>
+        <div id="editConflicts"></div>
       </div>
-      <div class="modal-field">
-        <label>Комментарий</label>
-        <input type="text" id="editComment" class="input" maxlength="300">
-      </div>
-      <div class="modal-field">
-        <label>Ссылка на товар</label>
-        <input type="url" id="editUrl" class="input" maxlength="500">
-      </div>
-      <div id="editError" role="alert"></div>
-      <div id="editConflicts"></div>
       <div class="modal-btns">
         <button type="button" class="btn btn-ghost" onclick="closeEditModal()">Отмена</button>
         <button type="submit" class="btn btn-primary" id="editSubmitBtn">Сохранить</button>

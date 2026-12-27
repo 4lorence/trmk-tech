@@ -263,57 +263,62 @@ def render_tech_warehouse_page(
     fab_and_modal = f"""
     <button class="fab" onclick="openAddModal()" title="Добавить позицию" aria-label="Добавить позицию">+</button>
 
-    <div id="addModal" class="modal-overlay" onclick="if(event.target===this)closeAddModal()">
-      <div class="modal">
-        <h3>Новая операция ({store.title})</h3>
+    <div id="addModal" class="modal-overlay editor-sheet" onclick="if(event.target===this)closeAddModal()">
+      <div class="modal" role="dialog" aria-modal="true" aria-labelledby="addModalTitle">
+        <div class="sheet-heading"><h3 id="addModalTitle">Новая операция ({store.title})</h3><button type="button" class="sheet-x" aria-label="Закрыть">×</button></div>
         <form action="{path}/move" method="post" data-ux-editor>
-          <div class="modal-field">
-            <label>Наименование *</label>
-            <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
-            <datalist id="tech-items"></datalist>
-          </div>
-          <div class="modal-row-2">
+          <div class="sheet-scroll">
             <div class="modal-field">
-              <label>Раздел</label>
-              <select name="category" class="select">
-                {options(category)}
-              </select>
+              <label>Наименование *</label>
+              <input list="tech-items" id="modalName" name="name" class="input" placeholder="Начните вводить или выберите..." required>
+              <datalist id="tech-items"></datalist>
+            </div>
+            <div class="modal-row-2">
+              <div class="modal-field">
+                <label>Раздел</label>
+                <select name="category" class="select">
+                  {options(category)}
+                </select>
+              </div>
+              <div class="modal-field">
+                <label>Операция</label>
+                <select name="operation" class="select">
+                  <option value="in">Приход (+)</option>
+                  <option value="out">Расход (-)</option>
+                </select>
+              </div>
+            </div>
+            <div class="modal-row-2">
+              <div class="modal-field">
+                <label>Количество *</label>
+                <input type="number" step="0.01" min="0.01" name="qty" class="input" placeholder="1" required>
+              </div>
+              <div class="modal-field">
+                <label>Ед. изм.</label>
+                <input type="text" name="unit" value="шт." class="input">
+              </div>
+            </div>
+            <details class="sheet-extra" open>
+              <summary>Подробнее · накладная и комментарии</summary>
+              <div class="modal-row-2">
+              <div class="modal-field">
+                <label>Накладная / дата</label>
+                <input type="text" name="invoice" class="input" placeholder="—">
+              </div>
+              <div class="modal-field">
+                <label>Серийный номер</label>
+                <input type="text" name="serial_number" class="input" placeholder="—">
+              </div>
             </div>
             <div class="modal-field">
-              <label>Операция</label>
-              <select name="operation" class="select">
-                <option value="in">Приход (+)</option>
-                <option value="out">Расход (-)</option>
-              </select>
-            </div>
-          </div>
-          <div class="modal-row-2">
-            <div class="modal-field">
-              <label>Количество *</label>
-              <input type="number" step="0.01" min="0.01" name="qty" class="input" placeholder="1" required>
+              <label>Комментарий к новой позиции</label>
+              <textarea name="item_note" class="input" maxlength="1000" rows="2" placeholder="Например, стеллаж 3, полка 2"></textarea>
             </div>
             <div class="modal-field">
-              <label>Ед. изм.</label>
-              <input type="text" name="unit" value="шт." class="input">
+              <label>Кому выдано / примечание к движению</label>
+              <input type="text" name="comment" class="input" placeholder="—">
             </div>
-          </div>
-          <div class="modal-row-2">
-            <div class="modal-field">
-              <label>Накладная / дата</label>
-              <input type="text" name="invoice" class="input" placeholder="—">
-            </div>
-            <div class="modal-field">
-              <label>Серийный номер</label>
-              <input type="text" name="serial_number" class="input" placeholder="—">
-            </div>
-          </div>
-          <div class="modal-field">
-            <label>Комментарий к новой позиции</label>
-            <textarea name="item_note" class="input" maxlength="1000" rows="2" placeholder="Например, стеллаж 3, полка 2"></textarea>
-          </div>
-          <div class="modal-field">
-            <label>Кому выдано / примечание к движению</label>
-            <input type="text" name="comment" class="input" placeholder="—">
+            </details>
           </div>
           <div class="modal-btns">
             <button type="button" class="btn btn-ghost" onclick="closeAddModal()">Отмена</button>

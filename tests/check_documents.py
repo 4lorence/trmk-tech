@@ -86,6 +86,7 @@ def run():
         assert page.is_visible("#schemaModal")
         assert not db.execute("SELECT * FROM document_schemas").fetchall()
         page.click("#cancelSchema")
+        page.click("#workAccept")
         page.click("#editSchema")
         page.locator(".col-name").nth(2).fill("Название")
         page.click("#saveSchema")
@@ -119,7 +120,14 @@ def run():
         page.wait_for_selector(".file-card")
         assert not page.is_visible("#upload")
         assert not page.locator(".rename,.file-card .doc-delete").count()
-        page.select_option("#docSection", "vto_8")
+        page.click("#treeToggle")
+        page.fill("#sectionFilter", "форма № 8")
+        page.evaluate("""() => {
+            Object.defineProperty(visualViewport,'height',{value:325});
+            visualViewport.dispatchEvent(new Event('resize'));
+        }""")
+        page.wait_for_function("document.getElementById('sectionPicker').getBoundingClientRect().bottom<=325")
+        page.click('#sectionPicker a[href="#vto_8"]')
         page.wait_for_selector("#mainTable")
         assert "Тестовая запись" in page.inner_text("#mainTable")
         assert not page.locator(".cell-input,#mainTable .doc-delete").count()

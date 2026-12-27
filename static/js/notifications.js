@@ -37,20 +37,62 @@
     el('[data-read-all]').disabled=busy||!snapshot?.unread;
     status.textContent=snapshot?snapshot.unread+' непрочитанных':'';
   }
+  const groups=new Map();
+  function noticeEntry(n){
+    const row=document.createElement('article');
+    row.className='notice-entry'+(n.read?'':' unread');
+    row.dataset.tone=['print_error','stock_critical'].includes(n.kind)?'error':n.kind==='print_finished'?'success':'info';
+    const link=document.createElement('a');
+    link.href=n.href;
+    const title=document.createElement('strong');title.textContent=n.title;
+    const body=document.createElement('p');body.textContent=n.body;
+    const time=document.createElement('time');
+    const date=new Date(n.created*1000);
+    time.dateTime=date.toISOString();
+    time.textContent=date.toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
+    link.append(title,body);
+    link.addEventListener('click',e=>{
+      if(e.defaultPrevented)return;
+      if(!n.read)fetch('/api/notifications/read',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({id:n.id}),keepalive:true}).then(r=>{
+          if(r.ok){n.read=true;row.classList.remove('unread');row.querySelector('button')?.remove();refresh(true);}
+        }).catch(()=>{});
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+      dialog.close();
+      if(link.href===location.href&&link.hash){
+        e.preventDefault();
+        window.dispatchEvent(new Event('hashchange'));
+      }
+    });
+    row.append(link,time);
+    if(!n.read)row.append(button('Прочитано',()=>mutate('/read','POST',{id:n.id})));
+    return row;
+  }
   function renderItems(data, append=false){
-    if(!append){content.replaceChildren();cursor=0;}
+    if(!append){content.replaceChildren();cursor=0;groups.clear();}
     content.querySelector('.notice-more')?.remove();
     if(!data.items.length&&!append){message(view==='unread'?'Все уведомления прочитаны':'Пока нет уведомлений');return;}
     for(const n of data.items){
-      const row=document.createElement('article');row.className='notice-entry'+(n.read?'':' unread');
-      const title=document.createElement('strong');title.textContent=n.title;
-      const body=document.createElement('p');body.textContent=n.body;
-      const time=document.createElement('time');time.dateTime=new Date(n.created*1000).toISOString();time.textContent=new Date(n.created*1000).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
-      const link=document.createElement('a');link.textContent='Перейти в раздел';link.href=n.href;
-      if(!n.read)link.addEventListener('click',()=>{fetch('/api/notifications/read',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:n.id}),keepalive:true}).catch(()=>{});});
-      row.append(title,body,time);
-      if(!n.read)row.append(button('Прочитано',()=>mutate('/read','POST',{id:n.id})));
-      row.append(link);content.append(row);cursor=n.id;
+      // Одинаковое событие за один день. Каждая запись сохраняет собственную ссылку и отметку.
+      const key=JSON.stringify([n.kind,n.title,n.body,n.href,new Date(n.created*1000).toDateString()]);
+      const row=noticeEntry(n);
+      let group=groups.get(key);
+      if(!group){
+        const box=document.createElement('div');
+        box.className='notice-group';
+        box.append(row);content.append(box);
+        group={box,count:1,details:null};groups.set(key,group);
+      }else{
+        if(!group.details){
+          group.details=document.createElement('details');
+          group.details.append(document.createElement('summary'));
+          group.box.append(group.details);
+        }
+        group.details.append(row);
+        group.details.firstElementChild.textContent='Ещё таких событий · '+group.count;
+        group.count++;
+      }
+      cursor=n.id;
     }
     more=data.more;
     if(more){const box=document.createElement('div');box.className='notice-more';box.append(button('Показать ещё',()=>refresh(true,true)));content.append(box);}
@@ -82,7 +124,7 @@
         else if(force||!content.querySelector('.notice-entry')||(!append&&cursor===0))renderItems(data,append);
         else if(!append&&changed&&content.scrollTop<5)renderItems(data);
       }
-    }catch(e){if(token!==seq)return;status.textContent='Не удалось обновить';el('[data-retry]').hidden=false;if(!snapshot&&dialog.open)message('Нет связи с сервером. Попробуйте ещё раз.');}
+    }catch(e){if(token!==seq)return;status.textContent='Не удалось обновить';el('[data-retry]').hidden=false;if(dialog.open&&!content.querySelector('.notice-entry,.notice-settings'))message('Нет связи с сервером. Попробуйте ещё раз.');}
     finally{if(token===seq)loading=false;}
   }
   async function mutate(path,method,payload){
