@@ -222,11 +222,28 @@ body.stock-page .wrap>.header{margin:0}
 }
 @media (max-width:760px) {
   .stock-page #stockTools.history-tools {display:flex}
-  .stock-page .stock-bar #stockTools {width:clamp(110px,30vw,124px)}
-  .stock-page .stock-bar #stockFilters {flex:1}
+  .stock-page .stock-bar #stockTools {width:clamp(112px,30vw,124px);flex-wrap:nowrap;gap:4px}
+  .stock-page .stock-bar #stockFilters {flex:1;min-width:0}
+  .stock-page .stock-bar #stockTools #stockFilters summary {padding-inline:3px}
   .stock-page .stock-bar #stockFilters summary {justify-content:center}
   .stock-page .stock-bar .stock-tabs .tab {min-height:44px}
   .stock-page .wrap > .count-stamp.panel {font-size:13px;padding-block:0;gap:4px}
   .stock-page .count-stamp .btn {padding:4px 6px;min-height:44px;font-size:12px}
   .count-stamp p {color:var(--text-secondary);padding:0 0 10px}
+  body.stock-page .wrap>.table-wrap:has(#stockTable) {
+    background:transparent;border:none;box-shadow:none
+  }
+  #stockTable .stock-line {
+    cursor:pointer;margin-top:6px;border:1px solid var(--border-color);border-radius:15px;
+    background:var(--surface-0)
+  }
+  #stockTable .stock-line .balance-cell strong {font-variant-numeric:tabular-nums}
+  #stockTable .stock-line .stock-key .show-card {font-weight:600;letter-spacing:-.01em}
+  #stockTable .stock-line:has(:checked) td {background:transparent}
+  #stockTable .stock-line:has(:checked) {border-color:var(--accent)}
+  #stockTable .stock-line :is(.row-del,.row-arrow-btn) {min-height:44px}
+}
+@media screen and (max-width:359px) {
+  .stock-page #stockTable .stock-line {column-gap:5px;padding-inline:7px}
+  .stock-page #stockTable .stock-line td.tabular {font-size:12px}
 }

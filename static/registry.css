@@ -114,3 +114,21 @@ body.registry .wrap>.header{margin:0}
   .registry .wrap #tgBar .btn{font-size:12px;padding:6px 8px}
   .registry .wrap .reg-status{min-height:40px}
 }
+
+@media (max-width:760px) {
+  .registry #mobileCards {background:none;border:none;gap:7px;overflow:visible}
+  .registry #mobileCards .card {
+    border:1px solid var(--border-color);border-radius:15px;background:var(--surface-0);
+    padding:10px;overflow-wrap:anywhere;cursor:pointer
+  }
+  .registry #mobileCards .req-meta {gap:6px;margin-top:5px;font-size:12px}
+  .registry #mobileCards .req-qty {font-variant-numeric:tabular-nums;text-align:right}
+  .registry #mobileCards .req-buttons {margin-top:5px;justify-content:space-between;font-size:13px}
+  .registry #mobileCards .req-more {font-size:16px;flex:none;letter-spacing:1px;white-space:nowrap;padding:0}
+  .registry #mobileCards .reg-status {min-height:44px}
+  .registry #mobileCards :is(.req-comment,.request-name) {
+    display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden
+  }
+  .registry #mobileCards .req-comment {-webkit-line-clamp:2}
+  .registry #requestBody .btn-danger {color:var(--danger)}
+}

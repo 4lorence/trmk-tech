@@ -368,7 +368,7 @@ document.addEventListener('DOMContentLoaded', () => {
   }
   const tools = document.querySelector('.akb-tools, .reg-tools');
   if (!tools) return;
-  const filters = [...tools.querySelectorAll(':scope > select')];
+  const filters = [...tools.querySelectorAll(':scope > select:not(#akbCategory)')];
   const button = tools.querySelector('.mobile-filters');
   button.setAttribute('aria-controls', filters.map(el => el.id).join(' '));
   const refresh = () => {

@@ -20,9 +20,25 @@ PAGE = """<!doctype html>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Ферма 3D-печати · TRMK TECH</title>
 <script>__THEME__</script>
+<script>
+// Только при открытии самой фермы. Два обычных GET идут одновременно с загрузкой
+// стилей и скриптов. Решение о запуске камер по-прежнему принимает printers.js.
+if (matchMedia('(max-width:760px)').matches) {
+  const first = async path => {
+    const controller = new AbortController();
+    const timeout = setTimeout(()=>controller.abort(),15000);
+    try {
+      const response = await fetch('/api/printers'+path,{signal:controller.signal,cache:'no-store'});
+      return response.ok ? await response.json() : null;
+    } catch { return null; }
+    finally { clearTimeout(timeout); }
+  };
+  window.trmkFarmBoot = {list:first(''), status:first('/status')};
+}
+</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=51"></script>
+<script defer src="/static/js/printers.js?v=52"></script>
 <link rel="stylesheet" href="/static/printers.css">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__

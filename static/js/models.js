@@ -27,7 +27,7 @@ function counters(m) {
   return `<span class="print-counts" data-counts="${m.id}">
     <span>Изготовлено<b>${m.made} ${unit(m)}</b></span>
     <span>Выдано<b>${m.issued} ${unit(m)}</b></span>
-    <span>Остаток<b>${left} ${unit(m)}</b></span>${pack}</span>`;
+    <span class="model-balance" data-empty="${left<=0}">Остаток<b>${left} ${unit(m)}</b></span>${pack}</span>`;
 }
 function applyCounts(m){
   for(const item of [current,...items.filter(x=>x.id===m.id)]){

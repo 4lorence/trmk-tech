@@ -42,9 +42,12 @@ def _render_user_row(u) -> str:
               {'<span class="chip chip-low" style="color:var(--success)">Вход</span>' if has_login else ''}
               {activity}
             </div>
-            {profile}
+            <div class="user-actions">{profile}
+              <button type="button" class="aBtn list-toggle" aria-expanded="false"
+                aria-controls="lists-{uid}">В списках</button>
+            </div>
           </div>
-          {_admin_lists(u)}
+          <div class="list-settings" id="lists-{uid}">{_admin_lists(u)}</div>
         </div>"""
         
     try: perms = set(json.loads(u.get("permissions") or "[]"))
@@ -72,8 +75,8 @@ def _render_user_row(u) -> str:
           {activity}
         </div>
         <div class="user-actions">{profile}
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" aria-label="Пароль" title="Пароль">{ICONS["key"]}</button>
-          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}</button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();openPwdModal({uid}, {safe_js_name})" aria-label="Пароль" title="Пароль">{ICONS["key"]}<span class="phone-action">Пароль</span></button>
+          <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();deleteUser({uid}, {safe_js_name})" aria-label="Удалить" title="Удалить" style="color:var(--danger)">{ICONS["trash"]}<span class="phone-action">Удалить</span></button>
         </div>
       </summary>
       <div class="perm-checks"><small>Без выбранных разделов меню доступ к сайту закрыт. Для документов и базы знаний также нужно право просмотра. Киоск требует пароль. Остальные права приостанавливаются до отключения режима.</small>{checks_html}<div style="margin-top:12px"><button type="button" class="btn btn-primary btn-sm" data-save-perms disabled onclick="savePerms({uid})">Сохранить права</button> <small data-perm-status></small></div></div>
@@ -293,7 +296,7 @@ details.user-item .perm-checks{margin:0 16px 16px;padding-top:12px;border-top:1p
   .btn-download { width: 100%; }
 }
 __DRAWER_CSS__
-</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js?v=51"></script></head>
+</style><link rel="stylesheet" href="/static/admin.css"><script defer src="/static/js/admin.js?v=52"></script></head>
 <body class="admin3" data-more="__MORE__" data-report-zone="__REPORT_ZONE__" data-admin-id="__ADMIN_ID__">
 __DRAWER_HTML__
 <div class="toasts" id="toasts"></div>

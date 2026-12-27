@@ -84,6 +84,13 @@ def check_navigation(page, client, db):
 
     before = snapshot()
     assert all(len(rows) == 1 for rows in before)
+    page.goto(base + '/')
+    assert 'radial-gradient' in page.evaluate("getComputedStyle(document.body).backgroundImage")
+    for store, _ in drafts:
+        note = page.locator(f'.metric[href="{store.path}"] .metric-note').inner_text()
+        assert 'Идёт инвентаризация' in note and 'Проверено' in note, note
+        assert page.locator(f'a[href^="{store.path}#count-"]').count()
+    assert snapshot() == before
     # interactive наступает до выполнения defer-скриптов, которые раньше перестраивали весь экран.
     page.add_init_script("""document.addEventListener('readystatechange', () => {
       if (document.readyState !== 'interactive') return;
@@ -150,6 +157,7 @@ def check_navigation(page, client, db):
         sessionStorage.setItem('test.slot', nav.style.getPropertyValue('--target'));
         const overlay = document.querySelector('.page-arrival');
         sessionStorage.setItem('test.transition', overlay?.innerText || '');
+        sessionStorage.setItem('test.noCover', String(overlay?.offsetHeight <= 1));
         // Даже при повторном касании допускается только один переход.
         window.addEventListener('click',event=>{
           sessionStorage.setItem('test.repeated',String(event.defaultPrevented));
@@ -168,6 +176,7 @@ def check_navigation(page, client, db):
     switch(TECH.path)
     assert page.evaluate("sessionStorage.getItem('test.slot')") == '2'
     assert 'Загрузка' in page.evaluate("sessionStorage.getItem('test.transition')")
+    assert page.evaluate("sessionStorage.getItem('test.noCover')") == 'true'
     assert page.evaluate("sessionStorage.getItem('test.repeated')") == 'true'
     assert page.evaluate('firstBadge') == '7'
     assert page.locator('.bottom-nav').evaluate("e => getComputedStyle(e).viewTransitionName") == 'none'
@@ -186,8 +195,24 @@ def check_navigation(page, client, db):
         page.wait_for_selector('#countRows .count-row:has-text("Черновик")')
         assert page.inner_text('#countRows .count-row strong') == f'{qty} шт.'
         page.tap('#countClose')
+        # Нажатие на остаток открывает карточку. Вложенные кнопки не должны его повторять.
+        pick = page.locator('.stock-line .pick').first
+        pick.tap()
+        assert pick.is_checked() and not page.is_visible('#stockCard')
+        pick.tap()
+        page.locator('.stock-line .balance-cell').first.tap()
+        page.wait_for_selector('#stockCard[open]')
+        page.tap('#closeCard')
+        bar = page.locator('.bottom-nav')
+        top = bar.bounding_box()['y']
+        page.evaluate('window.scrollTo(0, 460)')
+        page.wait_for_function("""document.querySelector('.wrap>.header').getBoundingClientRect().bottom <= 0
+            && document.getElementById('stock-q').getBoundingClientRect().top < 25""")
+        assert page.locator('#stock-q').bounding_box()['y'] >= 0
+        assert bar.bounding_box()['y'] == top
+        page.evaluate('window.scrollTo(0, 360)')
+        page.wait_for_function("document.querySelector('.wrap>.header').getBoundingClientRect().top >= 0")
         if store == TECH:
-            page.evaluate('window.scrollTo(0, 360)')
             switch('/tasks')
             switch(TECH.path)
             page.wait_for_function('Math.abs(window.scrollY-360) <= 1')

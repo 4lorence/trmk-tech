@@ -94,3 +94,39 @@ body.admin3 .wrap{max-width:none;gap:14px}
 @media(max-width:370px) {
   .admin3 .header .status {min-height:2lh}
 }
+
+.admin3 .list-toggle,.admin3 .phone-action{display:none}
+@media (max-width:760px) {
+  .admin3 #tab-users>.panel {padding:8px}
+  .admin3 #tab-users .ux-tools {display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px}
+  .admin3 #tab-users .ux-tools #findUser{width:100%;margin:0;min-height:44px}
+  .admin3 #tab-users .ux-tools:not(:has(#userReset:not([hidden]))) #findUser{grid-column:1/-1}
+  .admin3 #userFound{grid-column:1/-1;font-size:12px}
+  .admin3 #tab-users #userReset[hidden]+#userFound{display:none}
+  .admin3 #tab-users h2{margin:8px 0}
+  .admin3 .wrap .user-list .user-item{border-radius:15px}
+  .admin3 .wrap .user-list .user-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 8px;padding:8px 10px}
+  .admin3 .wrap .user-list .admin-row{padding:0}
+  .admin3 .user-row .user-info{grid-column:1/-1}
+  .admin3 .user-info .portrait{width:26px;height:26px}
+  .admin3 .user-info .muted{margin:0}
+  .admin3 .user-item.login-blocked{border-color:var(--danger)}
+  .admin3 .login-blocked .user-info .chip-low:last-of-type{display:none}
+  .admin3 .login-blocked .user-info .muted{color:var(--danger);font-weight:600}
+  .admin3 .user-list .user-actions{display:flex;flex-wrap:wrap;gap:6px;max-width:100%}
+  .admin3 .admin-row .user-actions{grid-column:1/-1}
+  .admin3 .list-toggle,.admin3 .phone-action{display:inline-flex}
+  .admin3 .list-toggle{align-items:center;gap:6px}
+  .admin3 .list-toggle::after{content:"⌄"}
+  .admin3 .list-toggle[aria-expanded=true]::after{transform:rotate(180deg)}
+  .admin3 .admin-row:has(.list-toggle[aria-expanded=false]) .list-settings,
+  .admin3 details.user-item:not([open]) .user-actions .btn {display:none}
+  .admin3 .list-settings{padding:4px 10px 10px;border-top:1px solid var(--border-color)}
+  .admin3 .list-settings .perm-check{min-height:44px}
+  .admin3 details.user-item .user-actions .btn {min-height:44px;padding-inline:8px;font-size:13px}
+  .admin3 details.user-item summary::after {
+    content:"Права ⌄";margin:0;align-self:start;display:flex;align-items:center;min-height:44px;
+    color:var(--accent);font-size:13px;font-weight:600;transform:none
+  }
+  .admin3 details.user-item[open] summary::after{content:"Скрыть ⌃"}
+}

@@ -32,6 +32,10 @@ let sortKey = 'capacity';
 let direction = -1;
 
 
+// В системном списке на телефоне показываем те же итоги, что на кнопках ПК.
+const categoryLabels = [...category.options].map(option => option.textContent);
+const phoneCategories = matchMedia('(max-width:760px)');
+phoneCategories.addEventListener('change', totals);
 function totals() {
   const sums = new Map([['', 0]]);
   for (const {dataset: d} of rows) {
@@ -41,6 +45,11 @@ function totals() {
   }
   for (const button of akb('akbStats').children) {
     button.querySelector('b').textContent = number(sums.get(button.value) || 0);
+  }
+  for (const [index, label] of categoryLabels.entries()) {
+    const option = category.options[index];
+    option.textContent = phoneCategories.matches
+      ? label + ' · ' + number(sums.get(option.value) || 0) + ' шт.' : label;
   }
 }
 

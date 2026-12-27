@@ -3,7 +3,7 @@ from templates.shared import ICONS, DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer
 from utils import _esc
 
 
-def metric(label, number, detail, href, icon, tone, series=None, caption=""):
+def metric(label, number, detail, href, icon, tone, series=None, caption="", *, note=""):
     spark = ""
     if series:
         peak = max(1, max(value for _, value in series))
@@ -11,9 +11,10 @@ def metric(label, number, detail, href, icon, tone, series=None, caption=""):
         bars = "".join(f'<i style="height:{max(2,round(value*32/peak))}px"></i>' for _, value in series)
         spark = f'<span class="spark" role="img" aria-label="{text}" title="{text}">{bars}</span>'
     formatted = f"{number:,}".replace(",", " ")
+    extra = f'<small class="metric-note">{_esc(note)}</small>' if note else ""
     return f"""<a class="metric {tone}" href="{href}">
     <span class="metric-label"><i>{ICONS[icon]}</i>{label}{ICONS['arrow']}</span>
-    <div class="reading"><strong>{formatted}</strong>{spark}</div><small>{detail}</small></a>"""
+    <div class="reading"><strong>{formatted}</strong>{spark}</div><small>{detail}</small>{extra}</a>"""
 
 
 def distribution(title, href, data, empty):

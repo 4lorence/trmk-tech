@@ -291,7 +291,12 @@
     } catch(e) {if(token===revision)message.textContent=e.message;}
   }
   table.addEventListener('click',e=>{
-    if(e.target.closest('.show-card')) open(e.target.closest('tr'));
+    const row=e.target.closest('.stock-line');
+    if(!row)return;
+    if(e.target.closest('.show-card'))return open(row);
+    if(!small.matches || e.target.closest('button,a,input,select,textarea,details,form,label,.stock-extras') ||
+       window.getSelection()?.toString())return;
+    open(row);
   });
   form.onsubmit=async e=>{
     e.preventDefault();

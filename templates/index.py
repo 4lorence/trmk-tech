@@ -610,12 +610,17 @@ function renderAll() {
       <div class="req-meta"><span>${esc(it.created_by)} · ${esc(it.created_at)}</span>${badgeFor(it.urgency)}</div>
       <div class="req-buttons">
           ${statusOptions(it.id, it.status)}
-          ${CAN_EDIT_ITEMS ? `<button class="btn btn-ghost" onclick="openEditModal(${it.id})" style="padding:4px;color:var(--text-secondary);border-color:transparent" title="Редактировать">""" + ICONS["edit"] + r"""</button>` : ''}
-          ${CAN_DELETE_ITEMS ? `<button class="btn btn-ghost" title="Удалить" onclick="deleteItem(${it.id})" style="padding:4px;color:var(--danger);border-color:transparent">""" + ICONS["trash"] + r"""</button>` : ''}
+          <button type="button" class="btn btn-ghost req-more" aria-haspopup="dialog"
+            aria-label="Подробности и действия по заявке №${it.id}" onclick="showRequest(${it.id})">•••</button>
       </div>
-    `; mobile.appendChild(card);
+    `;
+    card.addEventListener('click', event => {
+      if (!event.target.closest('button,a,input,select,label,option') && !window.getSelection()?.toString())
+        showRequest(it.id);
+    });
+    mobile.appendChild(card);
   });
 }
 </script>
-<script src="/static/js/registry.js?v=43"></script>
+<script src="/static/js/registry.js?v=52"></script>
 </body></html>"""

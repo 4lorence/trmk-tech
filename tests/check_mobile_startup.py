@@ -71,9 +71,11 @@ def run():
                            [(f"Тест {i}", store.categories[0], i + 1) for i in range(24)])
     assert client.post("/login", data=dict(username="admin", password="test-only")).status_code == 303
     assert reader.post("/login", data=dict(username="Гость", password="test-only")).status_code == 303
+    sizes = {}
     for store in (TECH, UNIT):
         url = store.path + "/inventory"
         draft = client.post(url, json=dict(op="start")).json()
+        sizes[store.code] = len(draft["items"])
         mark = client.post(url, json=dict(op="mark", key=next(iter(draft["items"])),
                                         id=draft["id"], version=draft["version"])).json()
         done = client.post(url, json=dict(op="finish", id=mark["id"], version=mark["version"]))
@@ -110,6 +112,19 @@ def run():
         page.set_default_timeout(6000)
         page.route("**/*", serve)
         page.on("pageerror", lambda e: errors.append(str(e)))
+        page.goto("http://mobile.test/")
+        for store in (TECH, UNIT):
+            metric = page.locator(f'.metric[href="{store.path}"]')
+            assert "Позиций на учёте" in metric.inner_text()
+            note = metric.locator(".metric-note").inner_text()
+            assert "Частичная сверка" in note and f"Проверено 1 из {sizes[store.code]}" in note, note
+        for store in (TECH, UNIT):
+            # На записи между нижним меню и заголовком склада оставался пустой экран.
+            with stream(page, client, store.path, '<div class="wrap">'):
+                start = page.locator(".section-start")
+                assert start.is_visible() and start.inner_text().strip()
+                assert not page.locator(".page-arrival").count()
+            assert not page.is_visible(".section-start") and page.is_visible(".wrap h1")
         for store in (TECH, UNIT):
             for tab in ("", "?tab=moves"):
                 with stream(page, client, store.path + tab, '<footer class="stock-footer">'):
@@ -165,7 +180,7 @@ def run():
         rows = page.locator(".user-item")
         before = rows.evaluate_all("rows=>rows.map(r=>r.getBoundingClientRect().top)")
         page.evaluate("profiles()")
-        page.wait_for_selector(".user-item .aBtn:enabled")
+        page.wait_for_selector(".user-item .aBtn:enabled:not(.list-toggle)")
         page.wait_for_selector("#alerts.checking", state="detached")
         assert rows.evaluate_all("rows=>rows.map(r=>r.getBoundingClientRect().top)") == before
         page.tap(".bottom-nav button")

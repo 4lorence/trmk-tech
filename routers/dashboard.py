@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
-from inventory import current_count, count_summary
+from inventory import coverage, current_count, count_summary, read_draft
 from security import get_session_user, user_can
 from stock_details import needs_order
 from stock_config import TECH, UNIT
@@ -14,6 +14,19 @@ from templates.dashboard import dashboard, distribution, metric, shortcut
 from templates.shared import inject_pwa
 
 router = APIRouter()
+
+
+def _draft_progress(db, store, count_id):
+    """Читаем только действующий черновик этого склада. В карточку идут две цифры."""
+    row = db.execute(f"SELECT payload FROM {store.counts} WHERE id=? AND state='draft'",
+                     (count_id,)).fetchone()
+    if not row:
+        return ""
+    try:
+        _, checked, total = coverage(read_draft(row["payload"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return ""
+    return f"Проверено {checked} из {total}" if total else ""
 
 
 @router.get("/api/dashboard/status")
@@ -86,19 +99,27 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         stamp = summary["latest"]
         active = current_count(db, store)
         allowed = user_can(user, store.code + ".inventory")
-        detail = summary["short"] or "Позиций на учёте"
+        detail = "Позиций на учёте"
+        note = summary["short"]
         if active:
-            detail = "Идёт инвентаризация"
+            note = "Идёт инвентаризация"
             resume = allowed and (active["owner"] == user["id"] or user["role"] == "admin")
             target = store.path + (f"#count-{active['id']}" if resume else "")
             alerts.append(shortcut(f"{label} · Инвентаризация №{active['id']}", target,
                                    "warehouse", active["username"] or "Идёт"))
             if resume:
+                progress = _draft_progress(db, store, active["id"])
+                if progress:
+                    note += "\n" + progress
                 actions.insert(0, shortcut("Продолжить · " + label, target, "warehouse"))
+        elif summary["kind"] == "partial":
+            note = f"Частичная сверка · {stamp[:10]}\n{note}"
+        elif summary["kind"] == "full":
+            note = f"Полная сверка · {stamp[:10]}"
         elif not stamp and store == UNIT and allowed:
             alerts.append(shortcut("Склад · Первая инвентаризация", store.path, "warehouse", "Открыть"))
         cards.append(metric(label, count, detail, store.path, "unit" if store == UNIT else "warehouse",
-                            "mint" if store == TECH else "gold", series, "Движения"))
+                            "mint" if store == TECH else "gold", series, "Движения", note=note))
         if user_can(user, "warehouse.create" if store == UNIT else "tech_warehouse.edit"):
             actions.append(shortcut("Приход · " + label, store.path + "#new", "plus"))
         links.append(shortcut("История движений ТЭЧ" if store == TECH else "Движения склада",

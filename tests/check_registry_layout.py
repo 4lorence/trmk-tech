@@ -98,6 +98,18 @@ def run():
                 }"""), width
             else:
                 assert page.locator("#mobileCards .card").first.is_visible()
+                assert page.locator("#mobileCards .req-more").first.bounding_box()["height"] <= 48
+        before_cancel = client.get("/api/items").headers["etag"]
+        deletions = []
+        page.on("request", lambda r: deletions.append(r.url) if r.method == "DELETE" else None)
+        page.locator("#mobileCards .req-more").first.click()
+        page.click("#requestBody .btn-danger")
+        page.wait_for_selector("#workConfirm[open]")
+        page.click('#workConfirm [value="cancel"]')
+        page.wait_for_selector("#workConfirm", state="detached")
+        assert not deletions and client.get("/api/items").headers["etag"] == before_cancel
+        page.locator("#mobileCards .req-meta").first.click()
+        page.click("#requestInfo form button")
         page.set_viewport_size(dict(width=1366, height=768))
         page.fill("#searchField", "несуществующая позиция")
         assert "сбросьте фильтры" in page.inner_text("#noDataDesktop")
@@ -136,6 +148,10 @@ def run():
         page.wait_for_selector("#pcTableBody tr")
         assert page.locator("#pcTableBody tr").count() == 20
         assert not page.locator("#pcTableBody :is(select,.btn)").count()
+        page.set_viewport_size(dict(width=390, height=800))
+        page.locator("#mobileCards .req-more").first.click()
+        assert page.is_visible("#requestInfo") and not page.locator("#requestBody button").count()
+        assert not page.locator("#mobileCards select").count()
         assert not errors, errors
         browser.close()
     print("OK: registry layout, export, filters, pagination, links, permissions")

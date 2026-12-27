@@ -197,8 +197,6 @@ body #glassSettings {
     box-shadow:inset 0 1px 1px #ffffff94,inset 0 -1px 2px #3280ca45,0 2px 6px #0c264333;
   }
   html[data-glass] .bottom-nav-item .notice-badge {top:0;right:3px;box-shadow:0 0 0 2px var(--lens-base)}
-  html[data-glass] .bottom-nav.glass-compact {height:54px}
-  html[data-glass] .bottom-nav.glass-compact .bottom-nav-icon {height:20px}
   html[data-glass] body .fab,html[data-glass] .registry #tgBar,
   html[data-glass] .doc-footer:has(#retrySave:not([hidden])) {bottom:var(--above-dock)}
 
@@ -262,13 +260,26 @@ body #glassSettings {
 }
 
 @media screen and (prefers-reduced-motion:no-preference) {
-  html[data-glass]:not([data-still]) .bottom-nav {transition:height .19s var(--ease)}
   html[data-glass]:not([data-still]) .bottom-nav-item {
-    transition:transform .19s var(--ease);
+    transition:scale .16s var(--ease);
   }
-  html[data-glass]:not([data-still]) .bottom-nav-item:active {transform:scale(.93,.9)}
+  /* Неподвижная микросетка под стеклом. На ферме не добавляем фильтры к видео. */
+  html[data-glass=liquid]:not([data-lite]) body:is(:has(#drawer),.kiosk) {
+    --grain:#a5dafa1c;--aqua:#20c6b827;--sky:#527dff29;
+    background-image:
+      radial-gradient(circle,var(--grain) .8px,transparent 1.15px),
+      radial-gradient(ellipse 90% 44% at 3% 0%,var(--sky),transparent),
+      radial-gradient(ellipse 81% 46% at 99% 50%,var(--aqua),transparent),
+      radial-gradient(ellipse 90% 44% at 3% 100%,var(--sky),transparent);
+    background-size:16px 16px,100% 720px,100% 720px,100% 720px;
+    background-repeat:repeat,repeat-y,repeat-y,repeat-y;
+  }
+  html[data-glass=liquid][data-theme=light]:not([data-lite]) body:is(:has(#drawer),.kiosk) {
+    --grain:#366da320;--aqua:#29cdba22;--sky:#699fff30
+  }
+  html[data-glass]:not([data-still],[data-lite]) :is(.bottom-nav-item,.drawer-link,.btn,.burger):active {scale:.97}
   html[data-glass]:not([data-still],[data-lite]) .bottom-nav::before {
-    transition:transform .26s cubic-bezier(.23,.83,.3,1.06),scale .16s var(--ease);
+    transition:transform .29s cubic-bezier(.19,.85,.25,1),scale .16s var(--ease);
   }
   html[data-glass]:not([data-still],[data-lite]) .bottom-nav:has(a:active)::before {scale:1 .89}
   html[data-glass]:not([data-still]) :is(#glassSettings[open],#searchModal.show .search-modal-content) {
@@ -276,7 +287,7 @@ body #glassSettings {
   }
 }
 @media screen and (max-width:760px) and (prefers-reduced-motion:no-preference) {
-  html[data-glass]:not([data-still],[data-lite]) #drawer {transition:transform .22s cubic-bezier(.2,.8,.25,1)}
+  html[data-glass]:not([data-still],[data-lite]) #drawer {transition:transform .27s cubic-bezier(.18,.86,.27,1)}
   html[data-glass]:not([data-still],[data-lite]) :is(#stockCard,#requestInfo,#notificationCenter,#sectionActions,#modelFilters)[open] {
     animation:glass-in .22s var(--ease)
   }
@@ -308,7 +319,7 @@ body #glassSettings {
 }
 @keyframes mobile-arrive {from {opacity:.85}}
 
-.page-arrival {display:none}
+.page-arrival,.section-start {display:none}
 /* Верхняя строка поиска остаётся на экране, прокручиваются только результаты. */
 @media screen and (max-width:760px), screen and (max-width:1099px) and (pointer:coarse) {
   #drawer .drawer-link kbd,.find-all kbd {display:none}
@@ -327,21 +338,56 @@ body #glassSettings {
     min-height:0;max-height:none;overflow-y:auto;scroll-padding:8px
   }
   #searchModal .search-hint {padding:16px 8px}
-  .page-arrival {
-    display:block;position:fixed;z-index:59;inset:0;overflow:hidden;padding:max(20px,env(safe-area-inset-top)) 16px;
-    background:var(--bg-base);color:var(--text-secondary);font-size:14px;touch-action:pan-x pinch-zoom;
+  /* Линия и короткое объявление, без второго экрана поверх открытой страницы. */
+  body.opening-page:not(.slow-navigation)::after {content:none}
+  .page-arrival {display:block;position:fixed;overflow:hidden;width:1px;height:1px;clip-path:inset(50%)}
+  /* Разметка может прийти частями. Заголовок уступает место настоящей шапке
+     при разборе HTML, даже если скрипты или API ещё загружаются. */
+  body:not(:has(>.wrap>*))>.section-start {
+    display:flex;align-items:center;gap:12px;padding:4px 0;
+    font-size:20px;font-weight:650;letter-spacing:-.03em;color:var(--text-primary)
   }
-  .page-arrival strong {
-    display:block;color:var(--text-primary);font-size:clamp(21px,5vw,25px);
-    overflow-wrap:anywhere;letter-spacing:-.03em;margin:4px 0 8px
+  .section-start::before {
+    content:"";width:42px;height:42px;border-radius:50%;
+    background:var(--surface-1);border:1px solid var(--border-color)
   }
-  .page-arrival::after {
-    content:'';display:block;margin-top:22px;border-radius:16px;
-    height:96px;background:var(--surface-1);border:1px solid var(--border-color);
-    box-shadow:0 108px var(--surface-1),0 216px var(--surface-1);
+}
+
+/* Верхняя полоса уходит за край, поиск остаётся. У диалогов и низких
+   экранов сохраняем обычную прокрутку. Вложение фильтров не меняем. */
+@media screen and (max-width:760px) and (min-height:500px) {
+  body.phone-bars {
+    --bar-top:max(5px,env(safe-area-inset-top));
+    --bar-shift:calc(var(--bar-top) + var(--title-height) + 7px);
+    --bar-paint:var(--surface-0);
   }
-  @media (prefers-reduced-motion:no-preference) {
-    html:not([data-still],[data-lite]) .page-arrival {animation:page-in .14s ease-out both}
-    @keyframes page-in {from {opacity:0} to {opacity:1}}
+  html[data-glass]:not([data-lite]) body.phone-bars {
+    --bar-paint:var(--lens-sheen),color-mix(in srgb,var(--lens-base) 90%,transparent)
+  }
+  body.phone-bars.short-title {--bar-shift:var(--bar-top)}
+  body.phone-bars:not(.short-title):has(#drawer) .wrap>.header {
+    position:sticky;top:var(--bar-top);z-index:9;
+  }
+  body.phone-bars:not(.short-title).bars-down .wrap>.header:not(:has(.stock-more[open],:focus-visible)) {
+    translate:0 calc(-100% - var(--bar-top) - 12px)
+  }
+  body.phone-bars.bars-down:not(:has(.wrap>.header :is(.stock-more[open],:focus-visible))) {
+    --bar-shift:calc(var(--bar-top) - var(--tools-trim))
+  }
+  body.phone-bars:has(#drawer) .wrap :is(.reg-tools,.stock-bar,.library-tools,.akb-tools,#tab-users .ux-tools) {
+    position:sticky;top:var(--bar-shift);z-index:7
+  }
+  body.phone-bars.scrolled:has(#drawer) .wrap :is(.reg-tools,.stock-bar,.library-tools,.akb-tools,#tab-users .ux-tools),
+  body.phone-bars.scrolled:not(.short-title):has(#drawer) .wrap>.header {
+    background:var(--bar-paint);border-radius:15px;
+    box-shadow:0 0 0 5px var(--lens-base,var(--surface-0)),0 5px 16px #0e26421c;
+    -webkit-backdrop-filter:var(--lens-blur,none);backdrop-filter:var(--lens-blur,none)
+  }
+  body.phone-bars .wrap :is(.card,.model-card,.user-item,.stock-line,#akbTable tr) {
+    scroll-margin-top:calc(var(--tools-height) + var(--title-height) + 18px)
+  }
+  html:not([data-still],[data-lite]) body.phone-bars .wrap>.header {transition:translate .18s ease-out}
+  html:not([data-still],[data-lite]) body.phone-bars .wrap :is(.reg-tools,.stock-bar,.library-tools,.akb-tools,#tab-users .ux-tools) {
+    transition:top .18s ease-out
   }
 }

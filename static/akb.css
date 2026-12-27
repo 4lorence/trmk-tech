@@ -64,8 +64,19 @@ body.akb .wrap .table-wrap{max-height:none;overflow:auto;border:1px solid var(--
 @media(max-width:760px){
   .akb .akb-actions{width:100%;gap:5px}
   .akb .akb-actions .btn{padding:6px;font-size:12px;flex:1}
-  #akbStats{flex-shrink:0;flex-wrap:nowrap;overflow-x:auto;white-space:nowrap;scrollbar-width:thin}
-  #akbStats button{min-height:38px}
+  #akbStats{display:none}
+  .akb .wrap .akb-tools #akbCategory{display:block;order:-1;min-width:0;width:100%;font-size:14px}
+  .akb .wrap .akb-sort {order:-1}
+  body.akb .wrap .table-wrap {border:0;background:transparent;box-shadow:none}
+  #akbTable tbody tr {background:var(--surface-0);border:1px solid var(--border-color);border-radius:15px;margin-bottom:6px}
+  #akbTable tbody tr:target {border-color:var(--accent)}
+  #akbTable tbody tr:focus-within {border-color:var(--border-focus)}
+  #akbTable .quantity{font-size:16px}
+  #akbTable tr:not([data-quantity="0"]) .quantity{color:var(--success)}
+  #akbTable .quantity .row-del{width:38px;min-height:40px}
+  #akbTable .quantity input[type=number]{width:clamp(72px,18vw,82px)}
+  #akbTable td.updated{font-size:12px}
+  #akbTable td.category{font-size:13px;overflow-wrap:anywhere}
   .akb .akb-tools{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
   .akb-tools .search,.akb-tools #akbCategory,.akb-tools #akbReset{grid-column:1/-1}
   .akb-tools .select{font-size:12px;min-width:0}
@@ -73,13 +84,12 @@ body.akb .wrap .table-wrap{max-height:none;overflow:auto;border:1px solid var(--
   .akb-sort #akbSort{flex:1;min-height:42px;font-size:13px}
   #akbFocus,#akbTable thead{display:none}
   #akbTable,#akbTable tbody{display:block}
-  #akbTable tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:10px;border-bottom:1px solid var(--border-color)}
-  #akbTable td{display:block;padding:3px;border:0;min-width:0}
+  #akbTable tr{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;padding:6px 10px;border-bottom:1px solid var(--border-color)}
+  #akbTable td{display:block;padding:1px;border:0;min-width:0}
   #akbTable .quantity{grid-column:2;grid-row:1}
   #akbTable .category{grid-column:2;grid-row:2;text-align:right;max-width:145px}
   #akbTable .chemistry{max-width:90px}
   #akbTable :is(.note,.updated){grid-column:1/-1}
   #akbTable :is(input,select){min-height:38px}
   #akbTable .capacity input{width:72px}
-  #akbTable .quantity input{width:64px}
 }

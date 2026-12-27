@@ -56,6 +56,13 @@ def run():
             assert row.is_visible(), width
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
         assert page.is_visible("#akbSort")
+        assert page.is_visible("#akbCategory") and not page.is_visible("#akbStats")
+        options = page.locator("#akbCategory option").all_text_contents()
+        assert len(options) == 6 and all("шт." in name for name in options), options
+        assert "Гуманитарная помощь" in options[2]
+        page.select_option("#akbCategory", "gum")
+        assert page.locator('#akbTable tbody tr:not([data-group="gum"]):visible').count() == 0
+        page.select_option("#akbCategory", "")
         order = ["regular", "gum", "dop", "exchange", "not_bg"]
 
         def groups():
@@ -70,6 +77,8 @@ def run():
         page.select_option("#akbSort", "-group")
         assert groups() == sorted(initial, key=order.index, reverse=True)
         page.set_viewport_size(dict(width=1366, height=768))
+        page.wait_for_selector("#akbStats")
+        assert not any("шт." in name for name in page.locator("#akbCategory option").all_text_contents())
         page.click("[data-sort=group]")
         assert groups() == sorted(initial, key=order.index)
         page.set_viewport_size(dict(width=320, height=768))
