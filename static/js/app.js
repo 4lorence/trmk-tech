@@ -341,9 +341,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const tools = document.querySelector('.akb-tools, .reg-tools');
   if (!tools) return;
   const filters = [...tools.querySelectorAll(':scope > select')];
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'btn btn-ghost mobile-filters';
+  const button = tools.querySelector('.mobile-filters');
   button.setAttribute('aria-controls', filters.map(el => el.id).join(' '));
   const refresh = () => {
     const active = filters.filter(el => el.value);
@@ -354,12 +352,60 @@ document.addEventListener('DOMContentLoaded', () => {
     tools.classList.toggle('expanded');
     refresh();
   };
-  tools.querySelector('.search').after(button);
-  tools.classList.add('foldable');
   tools.addEventListener('change', refresh);
   document.addEventListener('filters-restored',refresh);
   // Сброс и категории АКБ меняют значения программно.
   tools.closest('.wrap').addEventListener('click', refresh);
   window.addEventListener('pageshow', refresh);
   refresh();
+});
+
+// «Ещё» использует те же кнопки и обработчики. При повороте экрана возвращаем
+// элементы на прежние места вместе с выбором столбца, правами и состоянием отмены.
+document.addEventListener('DOMContentLoaded', () => {
+  const host = document.querySelector('[data-actions]');
+  if (!host) return;
+  const panel = document.createElement('dialog');
+  if (!panel.showModal) return;
+  const phone = matchMedia('(max-width:760px)');
+  const controls = [...host.closest('.wrap').querySelectorAll('[data-secondary], [data-action-context]')].map(control => {
+    const place = document.createComment('action');
+    control.before(place);
+    return {control, place};
+  });
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'btn btn-ghost mobile-more';
+  button.setAttribute('aria-haspopup','dialog');
+  button.setAttribute('aria-controls','sectionActions');
+  button.setAttribute('aria-label','Ещё действия · ' + host.dataset.actions);
+  button.textContent = 'Ещё ⋯';
+  button.onclick = () => panel.showModal();
+  panel.id = 'sectionActions';
+  panel.setAttribute('aria-labelledby','actionsTitle');
+  panel.innerHTML = '<header><h2 id="actionsTitle"></h2><button type="button" class="btn btn-ghost" aria-label="Закрыть" autofocus>✕</button></header>';
+  panel.querySelector('h2').textContent = host.dataset.actions;
+  panel.addEventListener('keydown', e => {
+    if (e.key === 'Escape') e.stopPropagation();
+  });
+  panel.addEventListener('click', e => {
+    if (e.target.closest('button')) panel.close();
+    if (e.target === panel) {
+      const box = panel.getBoundingClientRect();
+      if (e.clientY < box.top || e.clientX < box.left || e.clientX > box.right) panel.close();
+    }
+  }, true);
+  function arrange() {
+    if (phone.matches) {
+      host.append(button, panel);
+      panel.append(...controls.map(item => item.control));
+    } else {
+      if (panel.open) panel.close();
+      for (const {control, place} of controls) place.after(control);
+      button.remove();
+      panel.remove();
+    }
+  }
+  phone.addEventListener('change', arrange);
+  arrange();
 });

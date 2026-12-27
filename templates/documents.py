@@ -67,20 +67,21 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/documents.css?v=19">
-<script src="/static/js/documents.js?v=47" defer></script>
+<script src="/static/js/documents.js?v=49" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
+__DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
 <div class="wrap">
   <div class="header">
     <button class="burger" onclick="toggleDrawer()">☰</button>
     <h1>Документы</h1>
-    <span id="docGroup"></span>
-    <div class="doc-buttons" id="docActions">
-      <button class="btn btn-primary" id="addRow" hidden>＋ Добавить строку</button>
-      <button class="btn btn-ghost" id="editSchema" hidden>Столбцы</button>
-      <button class="btn btn-primary" id="upload" hidden>↑ Загрузить файлы</button>
-      <button class="btn btn-ghost" id="camera" hidden>Сделать фото</button>
+    <span id="docGroup" data-action-context></span>
+    <div class="doc-buttons" id="docActions" data-actions="Документы">
+      <button class="btn btn-primary" id="addRow" hidden><span class="wide-label">＋ Добавить строку</span><span class="phone-label">＋ Строка</span></button>
+      <button class="btn btn-ghost" id="editSchema" data-secondary hidden>Столбцы</button>
+      <button class="btn btn-primary" id="upload" hidden><span class="wide-label">↑ Загрузить файлы</span><span class="phone-label">↑ Файлы</span></button>
+      <button class="btn btn-ghost" id="camera" data-secondary hidden>Сделать фото</button>
       <input id="fileInput" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.pdf,.doc,.docx,.xls,.xlsx" hidden>
       <input id="cameraInput" type="file" accept="image/*" capture="environment" hidden>
     </div>
@@ -102,7 +103,7 @@ __DRAWER_CSS__
   <div id="docWorkspace">
     <nav id="docTree" aria-label="Разделы документов" hidden></nav>
     <div id="docCenter">
-      <div id="sheetBar" hidden>
+      <div id="sheetBar" data-secondary hidden>
         <button id="undoCell" class="btn btn-ghost" disabled>↶ Отменить</button>
         <button id="cellHistory" class="btn btn-ghost">История ячейки</button>
         <button id="pinCell" class="btn btn-ghost">Закрепить</button>
@@ -112,7 +113,7 @@ __DRAWER_CSS__
         <button class="btn btn-ghost" id="printDocs">Печать</button>
       </div>
       <div id="folderBar" hidden></div>
-      <main class="table-wrap" id="mainContent" aria-label="Содержимое раздела"></main>
+      <main class="table-wrap" id="mainContent" aria-label="Содержимое раздела"><div class="mobile-loading" role="status">Загружаем документы…</div></main>
     </div>
     <aside id="docInfo" hidden><button class="btn btn-ghost" id="closeInfo" aria-label="Закрыть свойства">✕</button><div id="infoBody"></div></aside>
   </div>
@@ -133,7 +134,7 @@ __DRAWER_CSS__
     <span id="docCount" role="status"></span>
     <span id="saveState" role="status"></span>
     <button class="btn btn-ghost" id="retrySave" hidden>Повторить сохранение</button>
-    <button class="btn btn-ghost" id="resetWidths" hidden>Сбросить ширину</button>
+    <button class="btn btn-ghost" id="resetWidths" data-secondary hidden>Сбросить ширину</button>
   </footer>
 </div>
 
@@ -149,5 +150,5 @@ __DRAWER_CSS__
     </div>
   </div>
 </div>
-__DRAWER_HTML__
+
 </body></html>"""

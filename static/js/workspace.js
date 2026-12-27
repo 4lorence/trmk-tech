@@ -33,6 +33,19 @@ window.workUI = (() => {
       window.scrollTo(0,pos.y);
     });
   }
+  // Страницы без собственных фильтров запоминают только прокрутку в этой вкладке.
+  // Вызывать после появления содержимого. Глубокие ссылки имеют приоритет.
+  function rememberScroll(section=location.pathname) {
+    if (!matchMedia('(max-width:760px)').matches || location.hash) return;
+    const key = viewKey('scroll.' + section);
+    if (!window.scrollY) restore(readStore('sessionStorage',key));
+    const save = () => {
+      if (leaving || !matchMedia('(max-width:760px)').matches) return;
+      try { sessionStorage.setItem(key,JSON.stringify({y:window.scrollY})); } catch {}
+    };
+    window.addEventListener('pagehide',save);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)save();});
+  }
   // Long-lived preferences must be explicit, non-sensitive display choices.
   // Search text, names, page number, scroll and selection remain session-only.
   function remember(snapshot,box,durable=null) {
@@ -136,6 +149,7 @@ window.workUI = (() => {
         for(const key of Object.keys(sessionStorage))if(key.startsWith(scope()))sessionStorage.removeItem(key);
       }catch{}
     });
+    if (location.pathname === '/' || location.pathname === '/uchet/warehouse/legacy') rememberScroll();
     // Склады используют серверную пагинацию. Сохраняем только параметры списка.
     const paths=['/uchet/warehouse','/uchet/tech-warehouse'];
     for(const a of document.querySelectorAll('#drawer a[href],.bottom-nav a[href]')){
@@ -206,5 +220,5 @@ window.workUI = (() => {
       dialog.showModal();
     });
   }
-  return {read,values,apply,position,restore,remember,ask,compare,filters,track,clean,dirty,locked,discard,start,protectDialog};
+  return {read,values,apply,position,restore,remember,rememberScroll,ask,compare,filters,track,clean,dirty,locked,discard,start,protectDialog};
 })();

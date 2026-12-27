@@ -71,7 +71,7 @@ document.addEventListener('DOMContentLoaded', () => {
     el('emptyDoc').hidden = count > 0;
     el('emptyDoc').textContent = entries.length ? 'Ничего не найдено. Измените поиск или сбросьте фильтры.' :
       schema.type === 'row-trash' ? 'В корзине нет удалённых строк' :
-      schema.type === 'table' ? (edit?'В таблице пока нет строк. Нажмите «Добавить строку».':'В таблице пока нет строк') : 'Файлы ещё не загружены';
+      schema.type === 'table' ? (edit?'В таблице пока нет строк. Добавьте первую строку кнопкой «＋» вверху.':'В таблице пока нет строк') : 'Файлы ещё не загружены';
     if (reset) content.scrollTop = 0;
   }
   search.oninput = type.onchange = () => applyFilter();
@@ -117,7 +117,7 @@ document.addEventListener('DOMContentLoaded', () => {
     schema = null;
     status.textContent = el('docCount').textContent = '';
     for (const id of ['addRow','editSchema','upload','camera','resetWidths','docView','fileType']) el(id).hidden = true;
-    content.innerHTML = '<div class="empty-state">Загрузка…</div>';
+    content.innerHTML = '<div class="empty-state mobile-loading" role="status">Загружаем документы…</div>';
     content.scrollLeft = content.scrollTop = 0;
     try {
       const schemas = await api('schema');

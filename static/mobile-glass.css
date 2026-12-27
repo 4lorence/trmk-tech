@@ -52,11 +52,19 @@ body #glassSettings {
   }
   @supports ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))) {
     html[data-glass=liquid] {
-      --lens-fill:rgba(16,28,44,.81);
-      --lens-blur:blur(18px) saturate(155%);
+      --lens-fill:rgba(12,25,43,.70);
+      --lens-rim:#d2edff50;
+      --lens-sheen:linear-gradient(124deg,#e1faff20,transparent 35%,#6393ff08 65%,#8feeea16);
+      --lens-edge:inset 0 1px 0 #f3fcff56,inset 1px 0 1px #e6f4ff1c,inset 0 -2px 3px #01112435;
+      --lens-blur:blur(21px) saturate(175%);
       --lens-drawer:rgba(12,23,39,.88);
     }
-    html[data-glass=liquid][data-theme=light] {--lens-fill:rgba(250,252,255,.77)}
+    html[data-glass=liquid][data-theme=light] {
+      --lens-fill:rgba(249,252,255,.69);
+      --lens-rim:#94adc44a;
+      --lens-sheen:linear-gradient(123deg,#ffffffb3,transparent 38%,#b5dbff18 70%,#dbfffa55);
+      --lens-edge:inset 0 1px 0 white,inset 1px 0 2px #ffffff94,inset 0 -2px 3px #31567d0c;
+    }
     html[data-glass=matte] {
       --lens-fill:rgba(22,33,49,.95);
       --lens-blur:blur(8px) saturate(115%);
@@ -66,7 +74,7 @@ body #glassSettings {
   }
 
   /* Не пересчитываем размытие поверх потоков камер. */
-  html[data-glass] body.farm {
+  html[data-glass][data-lite] body,html[data-glass] body.farm {
     --lens-blur:none;
     --lens-fill:var(--lens-base);
     --lens-drawer:#101c2b;
@@ -149,14 +157,15 @@ body #glassSettings {
   html[data-glass] body:has(#drawer):not(.farm-fullscreen) {padding-bottom:calc(var(--above-dock) + 6px)}
   html[data-glass] body .bottom-nav {
     bottom:var(--dock-bottom);left:max(8px,env(safe-area-inset-left));right:max(8px,env(safe-area-inset-right));
-    max-width:540px;margin-inline:auto;padding:4px;
+    max-width:540px;margin-inline:auto;padding:4px;isolation:isolate;
+    -webkit-tap-highlight-color:transparent;
     height:62px;border:1px solid var(--lens-rim);border-radius:32px;
     background:var(--lens-sheen),var(--lens-fill);
     box-shadow:var(--lens-edge),var(--lens-shadow);
     -webkit-backdrop-filter:var(--lens-blur);backdrop-filter:var(--lens-blur);
   }
   html[data-glass] body .bottom-nav-item {
-    position:relative;isolation:isolate;border-radius:27px;
+    position:relative;flex:1 1 0;min-width:0;border-radius:27px;
     padding:0 1px;min-height:44px;min-width:0;
     font-size:clamp(11px,3vw,12px);font-weight:550;line-height:1.1;
     color:var(--text-primary);gap:2px;letter-spacing:-.02em;
@@ -165,10 +174,18 @@ body #glassSettings {
   html[data-glass] body .bottom-nav-icon {width:auto;height:23px;background:none}
   html[data-glass] body .bottom-nav-icon svg {width:21px;height:21px}
   html[data-glass] body .bottom-nav-item.active {color:var(--lens-ink);font-weight:700}
-  html[data-glass] .bottom-nav-item.active::before {
-    content:'';position:absolute;inset:0;z-index:-1;border-radius:inherit;
-    background:var(--lens-sheen),var(--lens-picked);
-    box-shadow:var(--lens-edge),0 1px 4px #14316e16;
+  /* Количество вкладок и выбранная позиция приходят с сервера вместе с разрешёнными ссылками. */
+  html[data-glass] .bottom-nav::before {
+    content:'';position:absolute;inset:4px auto 4px 4px;z-index:-1;pointer-events:none;
+    width:calc((100% - 8px) / var(--slots));
+    transform:translateX(calc(var(--target,var(--slot)) * 100%));border-radius:28px;
+    background:linear-gradient(145deg,#ffffff23,transparent 55%,#5fbcff14),var(--lens-picked);
+    box-shadow:inset 0 1px 1px #ffffff56,inset 0 -1px 2px #417ccb30,0 2px 5px #11295e1c;
+  }
+  html[data-glass=liquid] .bottom-nav {
+    background:radial-gradient(ellipse 75% 65% at 20% 0,#e5ffff1f,transparent),
+      var(--lens-sheen),var(--lens-fill);
+    box-shadow:var(--lens-edge),0 6px 20px #0e223c2b,0 1px 3px #0e223c1c;
   }
   html[data-glass] .bottom-nav-item .notice-badge {top:0;right:3px;box-shadow:0 0 0 2px var(--lens-base)}
   html[data-glass] .bottom-nav.glass-compact {height:54px}
@@ -232,8 +249,14 @@ body #glassSettings {
 
 @media screen and (prefers-reduced-motion:no-preference) {
   html[data-glass]:not([data-still]) .bottom-nav {transition:height .19s var(--ease)}
-  html[data-glass]:not([data-still]) .bottom-nav-item:active {transform:scale(.94);background:var(--accent-glow)}
-  html[data-glass]:not([data-still]) .bottom-nav-item.glass-arrival::before {animation:glass-slot .26s var(--ease)}
+  html[data-glass]:not([data-still]) .bottom-nav-item {
+    transition:transform .19s var(--ease);
+  }
+  html[data-glass]:not([data-still]) .bottom-nav-item:active {transform:scale(.93,.9)}
+  html[data-glass]:not([data-still]) .bottom-nav::before {
+    transition:transform .3s cubic-bezier(.2,.82,.22,1.08),scale .18s var(--ease);
+  }
+  html[data-glass]:not([data-still]) .bottom-nav:has(a:active)::before {scale:1.04 .91}
   html[data-glass]:not([data-still]) :is(#glassSettings[open],#searchModal.show .search-modal-content) {
     animation:glass-in .18s var(--ease)
   }
@@ -243,7 +266,6 @@ body #glassSettings {
     animation:glass-in .22s var(--ease)
   }
 }
-@keyframes glass-slot {from{transform:translateX(var(--from-slot)) scaleX(.9)}}
 @keyframes glass-in {from{transform:translateY(22px);opacity:.65}}
 @media screen {
   html[data-still] :is(#drawer,.drawer-overlay,.bottom-nav-item,.btn,.fab,.toast,.modal,.kiosk button,
@@ -257,3 +279,27 @@ body #glassSettings {
   }
   html[data-solid] body .bottom-nav {background:var(--surface-0)}
 }
+
+
+/* Навигация остаётся обычной многостраничной. В совместимых браузерах
+   отдельный снимок панели исключает двоение иконок при смене страницы. */
+@media screen and (max-width:760px) {
+  body:has(#drawer) :is(#gallery,.table-wrap,#mainContent,#taskList,#articlesList,.wrap) {animation:none}
+  html[data-glass]:not([data-still],[data-lite]) body:not(.farm) .bottom-nav {view-transition-name:trmk-dock}
+  ::view-transition {pointer-events:none}
+  ::view-transition-group(root) {animation-duration:.16s}
+  ::view-transition-old(root) {animation:mobile-out .14s ease-out both}
+  ::view-transition-new(root) {animation:mobile-in .16s ease-out both}
+  ::view-transition-group(trmk-dock) {animation:none;z-index:1}
+  ::view-transition-old(trmk-dock) {display:none}
+  ::view-transition-new(trmk-dock) {animation:none;mix-blend-mode:normal}
+  html:is([data-lite],[data-still]) body:has(#drawer) .skeleton {animation:none}
+  html[data-still] body.opening-page::after {animation:none}
+}
+@media screen and (max-width:760px) and (prefers-reduced-motion:no-preference) {
+  html:not([data-still]) body:has(#drawer):not(.farm)>.wrap {animation:mobile-arrive .14s ease-out}
+  html:active-view-transition body:has(#drawer)>.wrap {animation:none}
+}
+@keyframes mobile-in {from {opacity:0}}
+@keyframes mobile-out {to {opacity:0}}
+@keyframes mobile-arrive {from {opacity:.85}}

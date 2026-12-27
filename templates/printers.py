@@ -18,7 +18,7 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css?v=36">
-<script defer src="/static/js/printers.js?v=43"></script>
+<script defer src="/static/js/printers.js?v=49"></script>
 <link rel="stylesheet" href="/static/printers.css?v=41">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
@@ -57,7 +57,7 @@ __MENU__
   <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" hidden></span></div>
 </section>
 <section id="gallery" aria-label="Принтеры">
-<div class="empty-models">Загрузка…</div>
+<div class="empty-models mobile-loading" role="status">Загружаем принтеры…</div>
 </section>
 <dialog id="printerEditor"><form id="printerForm"><h2>Настройки принтера</h2><label>Название <input name="name" required maxlength="100"></label><label>Модель <input name="model" required maxlength="60" value="H2S"></label><label>IPv4-адрес <input name="host" required placeholder="192.168.1.10"></label><label>Серийный номер <input name="serial" required maxlength="64"></label><label>Access Code <input name="access_code" type="password" maxlength="8" autocomplete="new-password" placeholder="8 символов"><small id="accessHint"></small></label><label class="farm-check"><input name="enabled" type="checkbox" checked> Мониторинг включён</label><label class="farm-check"><input name="camera_preview" type="checkbox" checked> Живое видео в карточке</label><p id="editorError" role="alert"></p><div class="actions"><button type="submit" class="btn btn-primary">Сохранить</button><button type="button" class="btn" id="cancelPrinter">Отмена</button></div></form></dialog>
 <dialog id="cameraDialog"><div class="farm-camera-panel"><div class="farm-discovery-head"><h2 id="cameraTitle">Камера</h2><button class="btn" id="cameraClose">Закрыть</button></div><img id="cameraImage" alt="Кадр камеры" hidden><p id="cameraStatus" role="status"></p><button class="btn btn-primary" id="cameraLive">Прямой эфир</button><button class="btn" id="cameraFull">На весь экран</button><label><input type="checkbox" id="cameraAuto"> Автоматическое обновление кадров</label><button class="btn" id="cameraRefresh">Обновить кадр</button></div></dialog>

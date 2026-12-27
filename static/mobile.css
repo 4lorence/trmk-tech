@@ -213,3 +213,135 @@ body .wrap .mobile-filters {display:none}
   #akbTable .updated{overflow-wrap:anywhere}
   #akbTable .quantity input{font-weight:700}
 }
+
+/* TRMK Mobile. Заголовок с основной командой, второстепенные действия в нижней панели. */
+.phone-label {display:none}
+@media screen and (max-width:760px) {
+  body:has(#drawer) .wrap>.header {
+    min-height:44px;column-gap:8px;align-items:center;
+  }
+  body:has(#drawer) .wrap>.header h1 {
+    font-size:clamp(18px,5.1vw,21px);line-height:1.2;font-weight:720;
+    letter-spacing:-.03em;min-width:0;
+  }
+  body:has(#drawer) .wrap>.header .burger {
+    flex:none;width:44px;height:44px;display:grid;place-items:center;
+  }
+  body:has(#drawer) .wrap>.header .status {font-size:12px;margin:2px 0 0}
+  body:has(#drawer) .wrap :is(.btn,.tab-btn,.filter-btn,.view-tab):not(.btn-sm) {min-height:44px}
+  body:has(#drawer) .wrap :is(.btn,.search,.select,.cell-input,.tab-btn,.filter-btn) {border-radius:13px}
+  body:has(#drawer) .wrap :is(.search,.select,.cell-input):not(:focus,[data-filter-active]) {
+    border-color:var(--border-color);
+  }
+  body:has(#drawer) .wrap :is(.btn-ghost,#treeToggle):not([aria-pressed=true],.active,.btn-danger,:hover,:disabled,:focus-visible) {
+    background-color:var(--surface-1);border-color:transparent;box-shadow:none;
+  }
+  body:has(#drawer) .wrap :is(.reg-tools,.akb-tools) .mobile-filters {min-width:80px}
+  body:has(#drawer) .wrap .foldable.expanded .mobile-filters {
+    color:var(--accent);background:var(--accent-glow);border-color:var(--selected-border);
+  }
+  .phone-label {display:inline}
+  .wide-label {display:none}
+  html[data-sheets] body:is(.registry,.documents) .wrap>.header {display:flex;flex-flow:row nowrap}
+  body:is(.registry,.documents) .header h1 {flex:1}
+  html[data-sheets] body.registry .wrap .header .reg-actions,html[data-sheets] body.documents .wrap .header #docActions {
+    width:auto;flex:none;margin-left:auto;gap:6px;flex-wrap:nowrap;
+  }
+  body:is(.documents,.registry) .header [data-actions]>.btn {
+    flex:none;white-space:nowrap;padding:6px 10px;font-size:13px;
+  }
+  html[data-sheets] body.documents .wrap .header>#docGroup {display:none}
+  .documents .wrap #sectionActions #docGroup {
+    font-size:13px;white-space:normal;overflow-wrap:anywhere;line-height:1.45;margin-bottom:4px;
+  }
+  html[data-sheets] .wrap .header [data-actions] > [data-secondary],
+  html[data-sheets] .documents .wrap #docCenter>#sheetBar,
+  html[data-sheets] .documents .wrap .doc-footer>#resetWidths {display:none}
+  body.documents .wrap #docActions:not(:has([data-secondary]:not([hidden]))) .mobile-more {display:none}
+  body:has(#drawer) .wrap #sectionActions:not([open]) {display:none}
+  body:has(#drawer) #sectionActions[open] {
+    display:grid;gap:8px;position:fixed;inset:auto 0 0;margin:0 auto;
+    width:min(100%,520px);max-width:100%;max-height:90dvh;overflow-y:auto;overscroll-behavior:contain;
+    padding:12px 16px max(16px,env(safe-area-inset-bottom));text-align:start;
+    background:var(--surface-0);color:var(--text-primary);border:1px solid var(--border-color);
+    border-radius:24px 24px 0 0;box-shadow:0 -8px 48px #05142830;
+  }
+  #sectionActions::backdrop {background:#06122678}
+  #sectionActions header {display:flex;align-items:center;justify-content:space-between}
+  #sectionActions header h2 {font-size:18px;margin:0}
+  #sectionActions header .btn {width:44px;flex:none}
+  body:has(#drawer) .wrap #sectionActions #sheetBar:not([hidden]) {
+    display:grid;gap:8px;overflow:visible;margin:0;
+  }
+  body:has(#drawer) .wrap #sectionActions :is(.btn,.select):not(header *) {
+    justify-content:flex-start;width:100%;max-width:none;min-height:46px;font-size:15px;
+    padding-inline:14px;margin:0;white-space:normal;
+  }
+  #sectionActions #searchColumn {order:-1}
+  .documents .doc-tools #docSearch {grid-column:1/-1;min-width:0}
+  .documents .doc-tools #fileType {grid-column:2;grid-row:3;width:100%}
+  .documents .doc-tools #docView {grid-column:1;grid-row:3}
+  .documents #mainTable .current-cell {box-shadow:inset 3px 0 var(--accent)}
+  .documents #mainTable .current-cell::before {padding-left:8px}
+  .documents .doc-tools #docReset {grid-column:1/-1}
+  .documents .wrap #mainContent {border:none;box-shadow:none;background:transparent}
+  .documents #mainContent .doc-table tr {
+    background:var(--surface-0);border-radius:16px;margin-bottom:8px;padding:10px 12px;border:0;
+  }
+  .documents #mainContent .doc-table td::before {color:var(--text-secondary);font-size:13px}
+  .documents #mainContent .doc-table .cell-input {min-height:44px}
+  .documents #mainContent .doc-table .cell-input:not(:focus) {
+    background:var(--surface-1);border-color:transparent;
+  }
+  .documents #mainContent .doc-delete {width:44px;min-height:44px}
+  .documents .wrap .doc-footer {font-size:13px}
+  .tasks-page .wrap .tabs {margin:0 0 8px;overflow:visible}
+  .tasks-page[data-assign=false] .tabs {display:none}
+  .tasks-page .wrap .tabs .tab-btn {white-space:normal;line-height:1.2;gap:5px}
+  .tasks-page .tab-content.active {animation:none;gap:8px}
+  .tasks-page .ux-tools {
+    display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,1fr);
+    gap:6px;margin:0;align-items:center;
+  }
+  .tasks-page .wrap .ux-tools :is(.search,.select) {width:100%;min-width:0;height:44px;padding-left:9px}
+  .tasks-page .wrap .ux-tools [hidden] {display:none}
+  .tasks-page #taskCount {font-size:13px;min-height:17px}
+  .tasks-page #taskReset[hidden]+#taskCount {grid-column:1/-1}
+  .tasks-page .wrap .task-card.done {opacity:1;color:var(--text-secondary)}
+  .tasks-page .wrap .task-card .task-title {font-size:15px}
+  .tasks-page .wrap .task-card :is(.task-meta,.status-badge) {font-size:12px}
+  .tasks-page .wrap .task-card button.status-badge {min-height:44px;padding-inline:8px}
+  .tasks-page .wrap .task-card button[onclick^=deleteTask] {min-height:44px;min-width:44px}
+  .stock-page #stockTable .stock-line :is(.row-del,.row-arrow-btn) {min-height:44px;width:44px}
+  .stock-page #stockTable .stock-line .chip {font-size:12px}
+  .stock-page #stockTable .stock-line .show-card {line-height:1.38}
+  .stock-page .stock-bar #stockTools summary.btn {min-height:44px}
+  body.stock-page .stock-tabs .tab {min-height:44px}
+  #mobileCards .req-meta,.wrap #akbTable .updated {font-size:13px}
+  #mobileCards .req-buttons .btn {width:44px;min-height:44px}
+  body:has(#drawer) .wrap :is(.article-content,.task-card,.result-group,.model-card,.aPanel) {
+    box-shadow:0 1px 3px #03122509;border-radius:16px;
+  }
+  body:has(#drawer) .wrap :is(.library-tools select,.catalog-line button,.drawer-link,.sidebar-link) {
+    min-height:44px;
+  }
+
+  /* Состояние до первого ответа. При обновлении данные остаются на экране. */
+  .mobile-loading,body.registry .wrap #registrySync:not([hidden],[data-state=error]) {
+    padding:14px;display:block;font-size:13px;color:var(--text-secondary);
+    grid-column:1/-1;border-radius:16px;background:var(--surface-0);text-align:left;
+  }
+  .mobile-loading::after,#registrySync:not([hidden],[data-state=error])::after {
+    content:'';display:block;margin-top:14px;height:74px;
+    background:linear-gradient(var(--surface-2) 0 0) 0 0/71% 14px,
+      linear-gradient(var(--surface-1) 0 0) 0 24px/94% 10px,
+      linear-gradient(var(--surface-2) 0 0) 0 52px/49% 14px;
+    background-repeat:no-repeat;
+  }
+}
+@media screen and (max-width:365px) {
+  body:is(.registry,.documents):has(#drawer) .wrap>.header {column-gap:5px}
+  body:is(.registry,.documents) .header [data-actions]>.btn {padding:5px 6px;font-size:12px}
+  body.registry .wrap>.header h1 {font-size:17px}
+  .tasks-page .wrap .tabs svg {display:none}
+}

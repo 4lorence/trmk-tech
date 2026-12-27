@@ -8,23 +8,8 @@
   const panel = document.getElementById('glassSettings');
   if (!theme || !panel?.showModal) return;
 
-  const mobile = matchMedia(kiosk ? '(max-width:760px), (pointer:coarse)' :
-    '(max-width:760px), (max-width:1099px) and (pointer:coarse)');
-  const phone = matchMedia('(max-width:760px)');
-  const solid = matchMedia('(prefers-reduced-transparency:reduce), (prefers-contrast:more), (forced-colors:active)');
-  const reduced = matchMedia('(prefers-reduced-motion:reduce)');
+  const {mobile, phone, solid, reduced, key, settings: prefs, paint} = window.trmkMobile;
   const nav = document.querySelector('.bottom-nav');
-  const scope = kiosk ? 'kiosk.' + document.body.dataset.terminal : 'app.' + drawer.dataset.account;
-  const key = 'trmk.glass.' + scope;
-  const modes = ['liquid', 'matte', 'classic'];
-  let choice = kiosk ? 'matte' : 'liquid';
-  let motion = true;
-  try {
-    const saved = JSON.parse(localStorage.getItem(key));
-    if (modes.includes(saved?.mode)) choice = saved.mode;
-    motion = saved?.motion !== false;
-  } catch { /* Оформление доступно и без постоянного хранилища. */ }
-
   let button, active;
   function settings() {
     button = document.createElement('button');
@@ -45,35 +30,53 @@
       if (event.key === 'Escape' || event.ctrlKey || event.metaKey) event.stopPropagation();
     });
     panel.addEventListener('change', () => {
-      choice = panel.querySelector('input[type=radio]:checked').value;
-      if (!reduced.matches) motion = panel.querySelector('[name=motion]').checked;
+      prefs.mode = panel.querySelector('input[type=radio]:checked').value;
+      if (!reduced.matches) prefs.motion = panel.querySelector('[name=motion]').checked;
       apply();
-      try { localStorage.setItem(key, JSON.stringify({mode: choice, motion})); }
+      try { localStorage.setItem(key, JSON.stringify(prefs)); }
       catch { panel.querySelector('p').textContent = 'Настройка действует до перезагрузки страницы.'; }
     });
   }
 
-  // Короткое движение между вкладками при обычном переходе. Не задерживаем переход.
-  function moveHighlight() {
-    const buttons = [...nav.children];
-    const current = buttons.findIndex(el => el.classList.contains('active'));
-    const last = key + '.from';
-    try {
-      const prev = Number(sessionStorage.getItem(last) ?? -1);
-      sessionStorage.removeItem(last);
-      if (Number.isInteger(prev) && buttons[prev] && current >= 0 && current !== prev) {
-        const to = buttons[current];
-        to.style.setProperty('--from-slot', (buttons[prev].offsetLeft - to.offsetLeft) + 'px');
-        to.classList.add('glass-arrival');
-        to.addEventListener('animationend', () => to.classList.remove('glass-arrival'), {once:true});
+  // Только визуальный отклик. Ссылка, история и проверка несохранённых форм остаются у браузера.
+  function dockFeedback(signal) {
+    const links = [...nav.children];
+    let resetTimer;
+    function reset() {
+      clearTimeout(resetTimer);
+      nav.style.removeProperty('--target');
+    }
+    function preview(event) {
+      const link = event.target.closest('a[href]');
+      if (event.isPrimary === false || !link || link.target || link.hasAttribute('download') || event.button !== 0 ||
+          event.ctrlKey || event.metaKey || event.shiftKey || event.altKey || event.defaultPrevented) return;
+      nav.style.setProperty('--target', links.indexOf(link));
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(reset, 4500);
+    }
+    nav.addEventListener('pointerdown', preview, {signal});
+    nav.addEventListener('pointercancel', reset, {signal});
+    window.addEventListener('pointerup', () => {
+      if (nav.style.getPropertyValue('--target')) {
+        clearTimeout(resetTimer);
+        resetTimer = setTimeout(reset, 120);
       }
-    } catch {}
+    }, {signal});
     nav.addEventListener('click', event => {
-      if (!root.hasAttribute('data-glass') || !mobile.matches || root.hasAttribute('data-still') ||
-          event.defaultPrevented || event.ctrlKey || event.metaKey || event.shiftKey ||
-          !event.target.closest('a[href]')) return;
-      try { sessionStorage.setItem(last, String(current)); } catch {}
-    });
+      preview(event);
+      setTimeout(() => { if (event.defaultPrevented) reset(); }, 0);
+    }, {signal});
+    window.addEventListener('beforeunload', event => {
+      // Обработчик формы может зарегистрироваться после подключения меню.
+      setTimeout(() => {
+        if (event.defaultPrevented) {
+          reset();
+          document.body.classList.remove('opening-page');
+        }
+      }, 0);
+    }, {signal});
+    window.addEventListener('pageshow', reset, {signal});
+    signal.addEventListener('abort', reset, {once:true});
   }
 
   let anchor = 0;
@@ -88,28 +91,24 @@
     if (button) {
       button.hidden = !mobile.matches;
       if (!mobile.matches && panel.open) panel.close();
-      panel.querySelector('[value="' + choice + '"]').checked = true;
+      panel.querySelector('[value="' + prefs.mode + '"]').checked = true;
       const check = panel.querySelector('[name=motion]');
-      check.checked = motion && !reduced.matches;
+      check.checked = prefs.motion && !reduced.matches;
       check.disabled = reduced.matches;
       panel.querySelector('p').textContent = [
         solid.matches ? 'Система ограничивает прозрачность.' : '',
         reduced.matches ? 'В системе включено уменьшение движения.' : ''
       ].join(' ').trim();
     }
-    const enabled = mobile.matches && choice !== 'classic' && !solid.matches;
-    if (enabled) root.dataset.glass = choice;
-    else delete root.dataset.glass;
-    root.toggleAttribute('data-still', mobile.matches && (!motion || reduced.matches));
-    root.toggleAttribute('data-solid', mobile.matches && !enabled);
-
+    paint();
     active?.abort();
     active = null;
     if (!nav) return;
     nav.classList.remove('glass-compact');
-    if (!enabled) return;
+    if (!root.hasAttribute('data-glass')) return;
     active = new AbortController();
     const signal = active.signal;
+    dockFeedback(signal);
     if (!root.hasAttribute('data-still')) {
       anchor = window.scrollY;
       window.addEventListener('scroll', onScroll, {passive:true, signal});
@@ -123,6 +122,13 @@
       start = event;
       head.setPointerCapture(event.pointerId);
     }, {signal});
+    // Отделяем вертикальный жест от следующего касания в окне подтверждения.
+    // Кнопки, масштабирование двумя пальцами и прокрутку содержимого не перехватываем.
+    head.addEventListener('touchmove', event => {
+      if (!start || !event.cancelable || event.touches.length !== 1) return;
+      const touch = event.touches[0];
+      if (touch.clientY - start.clientY > Math.abs(touch.clientX - start.clientX)) event.preventDefault();
+    }, {passive:false, signal});
     head.addEventListener('pointerup', event => {
       if (event.pointerId !== start?.pointerId || !head.hasPointerCapture(event.pointerId)) return;
       const dy = event.clientY - start.clientY;
@@ -131,7 +137,6 @@
     head.addEventListener('lostpointercapture', () => {start = null;}, {signal});
   }
 
-  for (const media of [mobile, solid, reduced]) media.addEventListener('change', apply);
+  for (const media of [mobile, phone, solid, reduced]) media.addEventListener('change', apply);
   apply();
-  if (nav && root.hasAttribute('data-glass') && !root.hasAttribute('data-still')) moveHighlight();
 })();

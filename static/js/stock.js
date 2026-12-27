@@ -136,27 +136,6 @@
   const tools = byId('stockTools');
   if (!tools) return;
   const table = byId('stockTable');
-  const pref = tools.dataset.key + '_layout';
-  const fields = [...tools.querySelectorAll('[data-field]')];
-  let layout = {hidden:['location','minimum'], dense:true};
-  try {
-    const saved = JSON.parse(localStorage.getItem(pref));
-    if (Array.isArray(saved?.hidden)) layout = saved;
-  } catch {}
-  const dense = byId('dense');
-  dense.checked = !!layout.dense;
-  function setLayout() {
-    table.classList.toggle('dense', dense.checked);
-    for (const field of fields) {
-      table.querySelectorAll('[data-col="'+field.dataset.field+'"]').forEach(el => el.hidden=!field.checked);
-    }
-    const hidden = fields.filter(f=>!f.checked).map(f=>f.dataset.field);
-    try { localStorage.setItem(pref, JSON.stringify({hidden,dense:dense.checked})); } catch {}
-  }
-  for (const field of fields) field.checked = !layout.hidden.includes(field.dataset.field);
-  byId('viewOptions').onchange = setLayout;
-  setLayout();
-
   const lastMove = location.hash.match(/^#changed-(\d+)$/);
   if (lastMove) {
     const changed = table.querySelector('[data-ref="'+lastMove[1]+'"]');

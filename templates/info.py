@@ -127,6 +127,7 @@ __DRAWER_CSS__
 </style>
 </head>
 <body class="knowledge-page">
+__DRAWER_HTML__
 <div class="toasts" id="toasts"></div>
 <div class="wrap" role="main">
   <div class="glass header">
@@ -202,7 +203,7 @@ __DRAWER_CSS__
   </div>
 </div>
 
-__DRAWER_HTML__
+
 
 <script>
 const CAN_CREATE = __CAN_CREATE__;

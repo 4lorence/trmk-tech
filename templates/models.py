@@ -38,7 +38,7 @@ __MENU__
     <button class="btn btn-ghost" id="clear" hidden>Сбросить</button>
     <small id="found" aria-live="polite"></small>
   </div>
-  <div id="gallery">Загрузка…</div>
+  <div id="gallery"><div class="mobile-loading" role="status">Загружаем модели…</div></div>
   <button class="btn btn-ghost" id="more" hidden>Показать ещё</button>
 </main>
 <dialog id="details" aria-labelledby="modelTitle">

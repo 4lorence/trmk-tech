@@ -50,7 +50,9 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Главная · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
 <style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css?v=12"></head>
-<body class="dashboard-page"><main class="wrap overview">
+<body class="dashboard-page">
+{build_drawer(user,"dashboard")}
+<main class="wrap overview">
 <header class="header"><button class="burger" onclick="toggleDrawer()">☰</button>
 <h1>Главная</h1>
 <button class="find-all" aria-label="Поиск по сайту" onclick="openSearch()">{ICONS['search']}<span>Поиск по сайту</span><kbd>Ctrl K</kbd></button>
@@ -63,4 +65,4 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
 <div class="work">{notice}{quick}</div>
 <div class="charts">{''.join(charts)}</div>
 {jumps}
-</main>{build_drawer(user,"dashboard")}</body></html>"""
+</main></body></html>"""

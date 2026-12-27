@@ -3,7 +3,7 @@ from hashlib import sha256
 from pathlib import Path
 
 from inventory import CATEGORIES
-from templates.shared import MARK, ICONS, install_head, DESIGN_TOKENS, GLASS_SETTINGS_HTML
+from templates.shared import MARK, ICONS, install_head, DESIGN_TOKENS, GLASS_SETTINGS_HTML, MOBILE_START
 from utils import _esc
 
 
@@ -27,7 +27,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
 <script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}{MOBILE_CSS}</style></head>
-<body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><main id="screen"><div class="page">
+<body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><script>{MOBILE_START}</script><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
 <div class="grow"><h1>Выдача · ТЭЧ и 3D</h1><small id="count-date">Проверяем дату инвентаризации…</small></div>
@@ -724,4 +724,4 @@ update();refresh();
 """
 
 KIOSK_VERSION = sha256((JS + CSS + WORKSPACE_CSS + DESIGN_TOKENS + DESIGN_SYSTEM_CSS
-                        + GLASS_SETTINGS_HTML + MOBILE_CSS + MOBILE_JS).encode()).hexdigest()[:16]
+                        + GLASS_SETTINGS_HTML + MOBILE_START + MOBILE_CSS + MOBILE_JS).encode()).hexdigest()[:16]

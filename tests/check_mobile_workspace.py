@@ -61,6 +61,97 @@ def check_glass(page, visit):
     assert not page.is_visible('.glass-picker')
 
 
+def check_navigation(page, client, db):
+    """Проверяем переходы в одной вкладке с двумя разными незавершёнными пересчётами."""
+    from stock_config import UNIT, TECH
+
+    base = 'http://mobile.test'
+    drafts = [(UNIT, 71), (TECH, 19)]
+    for store, qty in drafts:
+        with db:
+            db.executemany(f"INSERT INTO {store.moves}(name,category,qty) VALUES(?,?,?)",
+                           [(f"Тест {i}", store.categories[0], i + 1) for i in range(25)])
+        url = store.path + '/inventory'
+        draft = client.post(url, json={'op': 'start'}).json()
+        saved = client.post(url, json=dict(op='save', id=draft['id'], version=draft['version'],
+                            name='Черновик', unit='шт.', category=store.categories[0], balance=qty))
+        assert saved.is_success
+
+    def snapshot():
+        return [db.execute(f"SELECT * FROM {store.counts} WHERE state='draft'").fetchall()
+                for store, _ in drafts]
+
+    before = snapshot()
+    assert all(len(rows) == 1 for rows in before)
+    # interactive наступает до выполнения defer-скриптов, которые раньше перестраивали весь экран.
+    page.add_init_script("""document.addEventListener('readystatechange', () => {
+      if (document.readyState !== 'interactive') return;
+      const nav = document.querySelector('.bottom-nav');
+      const line = document.querySelector('.stock-line');
+      if (line) window.firstLayout = {
+        menu: nav.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING,
+        top: nav.getBoundingClientRect().top, glass: document.documentElement.dataset.glass,
+        summary: document.querySelector('#stockSummary').offsetHeight,
+        search: document.querySelector('#stock-q').getBoundingClientRect().top,
+        dense: document.querySelector('#stockTable').classList.contains('dense')
+      };
+    });""")
+    page.goto(base + '/documents')
+    page.wait_for_selector('#addRow')
+    assert page.locator('#mainContent').bounding_box()['y'] < 185
+    page.tap('.mobile-more')
+    assert page.is_visible('#sectionActions #cellHistory') and page.is_visible('#sectionActions #excel')
+    page.tap('#editSchema')
+    page.wait_for_selector('#schemaModal.show')
+    page.tap('#cancelSchema')
+    page.set_viewport_size(dict(width=1200, height=800))
+    page.wait_for_selector('#docCenter #sheetBar')
+    assert page.locator('#editSchema').count() == 1 and page.is_visible('#editSchema')
+    page.set_viewport_size(dict(width=390, height=844))
+    page.wait_for_selector('.mobile-more')
+
+    def switch(path):
+        page.tap(f'.bottom-nav a[href="{path}"]')
+        page.wait_for_url(base + path)
+        assert page.get_attribute('.bottom-nav .active','href') == path
+
+    switch('/tasks')
+    assert not page.is_visible('#taskReset')
+    page.fill('#taskSearch', 'Задача')
+    page.tap('#taskReset')
+    link = page.locator('.bottom-nav a[href="/uchet/tech-warehouse"]')
+    link.dispatch_event('pointerdown', dict(button=0, pointerType='touch', isPrimary=True))
+    assert page.evaluate("document.querySelector('.bottom-nav').style.getPropertyValue('--target')") == '2'
+    link.dispatch_event('pointercancel')
+    assert not page.evaluate("document.querySelector('.bottom-nav').style.getPropertyValue('--target')")
+    switch(TECH.path)
+    for store, qty in reversed(drafts):
+        if store == UNIT:
+            page.tap('.bottom-nav button')
+            page.tap(f'#drawer a[href="{store.path}"]')
+            page.wait_for_url(base + store.path)
+        early = page.evaluate('firstLayout')
+        assert early['menu'] and early['glass'] == 'liquid' and early['dense'] and not early['summary'], early
+        assert abs(page.locator('.bottom-nav').bounding_box()['y'] - early['top']) < 1
+        assert abs(page.locator('#stock-q').bounding_box()['y'] - early['search']) < 2
+        page.tap('#openInventory')
+        page.fill('#countQuery', 'Черновик')
+        page.wait_for_selector('#countRows .count-row:has-text("Черновик")')
+        assert page.inner_text('#countRows .count-row strong') == f'{qty} шт.'
+        page.tap('#countClose')
+        if store == TECH:
+            page.evaluate('window.scrollTo(0, 360)')
+            switch('/tasks')
+            switch(TECH.path)
+            page.wait_for_function('Math.abs(window.scrollY-360) <= 1')
+
+    switch('/registry')
+    page.tap('.mobile-more')
+    page.tap('#summaryToggle')
+    page.wait_for_selector('#summary')
+    assert snapshot() == before
+
+
 def run():
     from app import app
     import database
@@ -176,6 +267,12 @@ def run():
         page.tap('#tab-articles')
         assert page.is_visible('#sidebar')
         check_glass(page, visit)
+        page.close()
+        page = browser.new_page(is_mobile=True, has_touch=True, viewport=dict(width=390, height=844))
+        page.set_default_timeout(6500)
+        page.route("**/*", serve)
+        page.on("pageerror", lambda e: errors.append(str(e)))
+        check_navigation(page, client, db)
         assert not errors, errors
         browser.close()
     db.close()
