@@ -35,7 +35,11 @@ document.addEventListener('DOMContentLoaded', () => {
       options.body = JSON.stringify(data);
     }
     const response = await fetch(endpoint(path), options);
-    if (!response.ok) throw Error(String(response.status));
+    if (!response.ok) {
+      const error=Error(String(response.status));
+      try {error.detail=(await response.json()).detail;} catch {}
+      throw error;
+    }
     return response.json();
   }
 
@@ -62,10 +66,11 @@ document.addEventListener('DOMContentLoaded', () => {
         !!(folder && entry.row.folder !== folder && !entry.row.folder?.startsWith(folder + '/'));
       if (!entry.node.hidden) count++;
     }
-    el('docCount').textContent = (schema.type === 'table' ? 'Строк' : 'Файлов') + ': ' + count + ' из ' + entries.length;
+    el('docCount').textContent = (['table','row-trash'].includes(schema.type) ? 'Строк' : 'Файлов') + ': ' + count + ' из ' + entries.length;
     workUI.filters(docFields,el('docReset'),!!(q||type.value||el('searchColumn').value||folder),el('docCount'));
     el('emptyDoc').hidden = count > 0;
     el('emptyDoc').textContent = entries.length ? 'Ничего не найдено. Измените поиск или сбросьте фильтры.' :
+      schema.type === 'row-trash' ? 'В корзине нет удалённых строк' :
       schema.type === 'table' ? (edit?'В таблице пока нет строк. Нажмите «Добавить строку».':'В таблице пока нет строк') : 'Файлы ещё не загружены';
     if (reset) content.scrollTop = 0;
   }
@@ -118,18 +123,20 @@ document.addEventListener('DOMContentLoaded', () => {
       const schemas = await api('schema');
       if (token !== revision) return;
       const due = key.startsWith('due-');
-      const config = due ? {type:'deadlines'} : quick.includes(key) ? {type:'scans'} : schemas[key];
+      const trash = key === 'row-trash';
+      const config = trash ? {type:'row-trash'} : due ? {type:'deadlines'} : quick.includes(key) ? {type:'scans'} : schemas[key];
       const table = config.type === 'table';
-      const data = await api(due ? 'deadlines/' + key.slice(4) : key + (table ? '/rows' : '/files'));
+      const data = await api(trash ? 'row-trash' : due ? 'deadlines/' + key.slice(4) : key + (table ? '/rows' : '/files'));
       if (token !== revision) return;
       schema = config;
       if(savedDocs?.key===key&&typeof savedDocs.folder==='string')folder=savedDocs.folder;
       search.disabled = false;
       search.placeholder = table ? 'Поиск по таблице…' : 'Название файла, автор или дата…';
       el('addRow').hidden = el('editSchema').hidden = !table || !edit;
-      el('upload').hidden = el('camera').hidden = table || due || quick.includes(key) || !upload;
-      type.hidden = el('docView').hidden = table || due;
-      if (due) showDeadlines(data);
+      el('upload').hidden = el('camera').hidden = table || trash || due || quick.includes(key) || !upload;
+      type.hidden = el('docView').hidden = table || due || trash;
+      if (trash) showRemovedRows(data);
+      else if (due) showDeadlines(data);
       else if (table) showTable(data);
       else showFiles(data);
       content.insertAdjacentHTML('beforeend', '<div id="emptyDoc" class="empty-state"></div>');
@@ -277,7 +284,10 @@ document.addEventListener('DOMContentLoaded', () => {
     section.disabled = true;
     content.inert = el('docActions').inert = el('schemaModal').inert = true;
     try { await work(); return true; }
-    catch { toast('Операция не выполнена. Повторите попытку', 'error'); return false; }
+    catch (error) {
+      toast(typeof error.detail==='string' ? error.detail : 'Операция не выполнена. Повторите попытку','error');
+      return false;
+    }
     finally {
       busy = false;
       section.disabled = false;
@@ -295,16 +305,74 @@ document.addEventListener('DOMContentLoaded', () => {
     input.scrollIntoView({block:'center'});
     input.focus();
   };
+  function describeRow(row) {
+    return Object.entries(row.data).filter(([,v])=>v!==''&&v!=null)
+      .map(([name,value])=>name+' — '+value).join('\n')||'Пустая строка';
+  }
+  async function restoreRow(id) {
+    let restored;
+    if(!await action(async()=>{restored=await api('row-trash/'+id+'/restore','POST');}))return;
+    if(key===restored.section||key==='row-trash')await load(key,true);
+    toast('Строка восстановлена','success');
+  }
+  function showRemovedRows(rows) {
+    search.placeholder='Поиск по удалённым строкам…';
+    content.replaceChildren();
+    for(const row of rows){
+      const title=[...section.options].find(o=>o.value===row.section)?.textContent||row.section;
+      const node=document.createElement('article');
+      node.className='due-link';
+      const text=describeRow(row);
+      const header=document.createElement('strong');
+      header.textContent=title+' · '+row.deleted+' · '+row.author;
+      const values=document.createElement('div');
+      values.style.cssText='white-space:pre-wrap;overflow-wrap:anywhere;max-height:12rem;overflow:auto';
+      values.textContent=text;
+      const expiry=document.createElement('small');
+      expiry.textContent='Восстановить до '+row.expires;
+      const button=document.createElement('button');
+      button.className='btn btn-ghost';button.textContent='Вернуть строку';
+      button.onclick=()=>restoreRow(row.id);
+      node.append(header,values,expiry,button);
+      entries.push({node,row,text:fold(node.textContent)});content.append(node);
+    }
+  }
   async function deleteEntry(entry, path, question) {
-    if (!await workUI.ask(question,'Удалить',true)) return;
-    if (!await action(() => api(path + '/' + entry.row.id, 'DELETE'))) return;
+    if(blocked())return;
+    const token=revision;
+    const row=path==='rows';
+    const previous=row?entry.saved:undefined;
+    if(row)question='Переместить строку в корзину на 30 дней?\n\n'+describeRow(entry.row);
+    if(!await workUI.ask(question,row?'В корзину':'Удалить',true)||token!==revision)return;
+    let result,stale=false;
+    const ok=await action(async()=>{
+      try{result=await api(path+'/'+entry.row.id,'DELETE',row?{previous}:undefined);}
+      catch(error){stale=row&&['404','409'].includes(error.message);throw error;}
+    });
+    if(!ok){
+      if(stale&&token===revision){
+        await load(key,true);
+        const updated=entries.find(e=>e.row.id===entry.row.id)?.node;
+        if(updated){
+          if(updated.hidden)el('docReset').click();
+          updated.classList.add('selected-row');updated.scrollIntoView({block:'center'});
+        }
+      }
+      return;
+    }
     el('docInfo').hidden = true;
     selected.delete(entry.row.id);
     entry.node.remove();
     entries.splice(entries.indexOf(entry), 1);
     applyFilter(false);
     if (path === 'files') folders();
-    else { undo.length = 0; el('undoCell').disabled = true; activeCell = null; }
+    else {
+      for(let i=undo.length-1;i>=0;i--){
+        undo[i]=undo[i].filter(change=>change.id!==entry.row.id);
+        if(!undo[i].length)undo.splice(i,1);
+      }
+      el('undoCell').disabled=!undo.length;activeCell=null;
+    }
     if(path==='files'){
       toast('Файл в корзине', 'success',async()=>{
         if(await action(()=>state(entry.row,'restore'))){
@@ -312,7 +380,7 @@ document.addEventListener('DOMContentLoaded', () => {
           if(key===entry.row.section||quick.includes(key))await load(key,true);
         }
       });
-    }else toast('Строка удалена','success');
+    }else toast('Строка в корзине на 30 дней','success',()=>restoreRow(result.trash_id));
   }
 
   function fileView() {

@@ -31,6 +31,12 @@ def exercise(seed):
                 VALUES('Реестр','2 шт.','Средняя','active','Оператор','01.12.2026 10:00')""")
             db.execute("""INSERT INTO farm_printers(name,host,serial,enabled,camera_preview,access_cipher)
                 VALUES('Тест','printer.invalid','DEMO',0,0,'test-only')""")
+            db.execute("""INSERT INTO info_articles(title,content,author,created_at,updated_at)
+                VALUES('Старая инструкция','Текст до обновления','Оператор','2026-01-03','2026-01-03')""")
+            db.execute("""INSERT INTO tasks(title,created_by,assigned_to,user_note)
+                VALUES('Сверка','admin','Оператор','Сохранить примечание')""")
+            db.execute("""INSERT INTO document_rows(section,data)
+                VALUES('vto_8','{"Название":"Не менять"}')""")
             init_history(db)
             db.execute("""INSERT INTO farm_print_history(printer_id,job_key,first_seen,last_seen,status)
                 VALUES(1,'sample',1,2,'finished')""")
@@ -54,6 +60,14 @@ def exercise(seed):
             draft = client.post(url, json=dict(op='save', id=draft['id'], version=draft['version'],
                 key=key, **dict(draft['items'][key],balance=10*n+.25))).json()
         assert draft['items'][key]['balance'] == 10*n+.25 and key in draft['checked']
+        if not seed:
+            assert draft['can_undo'] and draft['version'] == 2
+            marked = client.post(url, json=dict(op='mark', id=draft['id'],
+                version=draft['version'], key=key)).json()
+            assert key not in marked['checked']
+            undone = client.post(url, json=dict(op='undo', id=draft['id'],
+                version=marked['version'])).json()
+            assert undone['items'] == draft['items'] and undone['checked'] == draft['checked']
 
 
 def snapshot(root):

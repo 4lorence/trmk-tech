@@ -237,8 +237,9 @@ PWA_HEAD = install_head() + """
 <link rel="stylesheet" href="/static/workspace.css?v=42">
 <link rel="stylesheet" href="/static/mobile.css?v=28">
 <link rel="stylesheet" href="/static/design-system.css?v=43">
-<script src="/static/js/workspace.js?v=43"></script>
+<script src="/static/js/workspace.js?v=47"></script>
 <script src="/static/js/app.js?v=43" defer></script>
+<script src="/static/js/activity.js?v=47" defer></script>
 <link rel="stylesheet" href="/static/notifications.css?v=44">
 <script src="/static/js/notifications.js?v=44" defer></script>
 <script>

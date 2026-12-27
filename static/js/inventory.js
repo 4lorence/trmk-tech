@@ -52,6 +52,7 @@
     el('Bar').value=percent;
     const counts={all:total,checked:checked.size,unchecked:total-checked.size,diff:diff.size,review:pending.size};
     stats.querySelectorAll('button').forEach(b=>b.querySelector('b').textContent=counts[b.dataset.filter]);
+    el('Finish').textContent=total>checked.size&&checked.size?'Завершить частичную сверку':'Завершить инвентаризацию';
     el('Summary').textContent='Все разделы · Добавлено '+added.length+' · Изменено '+changed.length+' · Удалено '+removed.length;
     el('Title').textContent='Инвентаризация №'+draft.id+(draft.readonly?' · просмотр':'');
     el('Legacy').hidden=!draft.legacy || !counts.unchecked;
@@ -287,9 +288,17 @@
     if(busy||box.open&&!form.hidden){e.preventDefault();e.returnValue='';}
   });
   el('Finish').onclick=async()=>{
-    const left=sorted.length-checked.size;
-    const warning=left?'Не проверено позиций: '+left+'. Они будут проведены с текущими значениями черновика.\n':'';
-    if(await workUI.ask(warning+el('Summary').textContent+'. Применить изменения по всем разделам и страницам?','Завершить инвентаризацию'))send('finish');
+    if(!sorted.length&&Object.keys(draft.base).length){
+      if(await workUI.ask('Все позиции отмечены к удалению. Склад останется пустым. Дата полной сверки не изменится.','Подтвердить удаление всех позиций',true))send('finish',{confirm_empty:true});
+      return;
+    }
+    if(!checked.size&&sorted.length){
+      if(await workUI.ask('Нет проверенных позиций. Отметьте проверенные строки или закройте окно, чтобы продолжить позже. Все правки в черновике сохранены.','Закрыть черновик'))el('Close').click();
+      return;
+    }
+    const partial=checked.size<sorted.length;
+    const warning=partial?'Частичная инвентаризация. Проверено '+checked.size+' из '+sorted.length+'. Непроверенные остатки и дата полной сверки сохранятся.\n':'';
+    if(await workUI.ask(warning+el('Summary').textContent+'. Применить изменения по всем разделам и страницам?',el('Finish').textContent))send('finish');
   };
   el('Undo').onclick=()=>send('undo');
   el('Cancel').onclick=async()=>{

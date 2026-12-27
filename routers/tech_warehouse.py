@@ -7,7 +7,7 @@ from routers.stock_cards import add_cards
 from stock_details import LEVELS, COLUMNS, load_attachments, stock_selection, remove_details
 from stock_config import TECH, UNIT
 from stock_excel import EXPORT_COLUMNS, stage_import, replace_stock
-from inventory import current_count, MATCH, stock_rows, process, last_count, sort_key, amount, require_balance
+from inventory import current_count, MATCH, stock_rows, process, count_summary, sort_key, amount, require_balance
 import sqlite3
 from datetime import datetime
 from fastapi import APIRouter, Depends, Form, Request, UploadFile, File
@@ -259,7 +259,7 @@ def build_router(store):
 
         visible = stock[offset:offset+limit] if tab=="stock" else []
         load_attachments(db, store, visible)
-        count_date = last_count(db, store=store)
+        summary = count_summary(db, store)
         active_count = _active_count(db, user)
         db.commit()
         can_count = user_can(user, store.code + ".inventory")
@@ -267,7 +267,7 @@ def build_router(store):
         html = render_tech_warehouse_page(
             store=store, can_create=user_can(user,"warehouse.create") if store == UNIT else can_edit,
             can_count=can_count, can_report=can_report,
-            count_date=count_date,
+            count_date=summary["latest"], count_caption=summary["caption"],
             active_count=active_count,
             stock=visible,
             state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),

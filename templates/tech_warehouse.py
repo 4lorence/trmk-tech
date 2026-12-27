@@ -93,6 +93,7 @@ def render_tech_warehouse_page(
     drawer_js: str,
     store=TECH, can_create=True, state="all", sort="name", preferences="", can_order=False,
     count_date: str = "",
+    count_caption: str = "",
     active_count=None,
     can_count: bool = False,
     can_report: bool = False,
@@ -112,7 +113,9 @@ def render_tech_warehouse_page(
     inventory_btn = '<button class="btn btn-primary" id="openInventory" onclick="openCount()">Инвентаризация</button>' if can_count else ""
     reports_btn = f'<a class="btn btn-ghost" href="{path}/reports">Ведомости</a>' if can_report and count_date else ""
     latest = f'<a class="btn btn-ghost" href="{path}/reports">Открыть ведомость</a>' if reports_btn else ""
-    stamp = f'<div class="panel" style="border-left:3px solid var(--success)">Данные склада актуальны на {_esc(count_date)} {latest}</div>' if count_date and tab=="moves" else ""
+    caption = count_caption or "Данные склада актуальны на " + count_date
+    tone = "warning" if count_caption else "success"
+    stamp = f'<div class="panel" style="border-left:3px solid var(--{tone})">{_esc(caption)} {latest}</div>' if count_date and tab=="moves" else ""
     archive_link = '<a class="btn btn-ghost" href="/uchet/warehouse/legacy">Архив до перехода</a>' if store == UNIT else ""
     first_count = ""
     if store == UNIT and not count_date and not active_count:

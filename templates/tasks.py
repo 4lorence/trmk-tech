@@ -412,10 +412,20 @@ async function saveNote(id, field) {
   try {
     // If the user types again during the request, save the latest text next.
     while(field.dataset.saved!==field.value){
-      const note=field.value;
-      const r=await fetch('/api/tasks/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_note:note})});
+      const draft=field.value, note=draft.trim();
+      const r=await fetch('/api/tasks/'+id,{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({user_note:note,previous_note:field.dataset.saved})});
+      if(r.status===409){
+        const {detail:{current}}=await r.json();
+        if(field.value!==draft)continue;
+        const choice=await workUI.compare('Примечание',draft,current);
+        if(choice==='cancel')return;
+        field.dataset.saved=current;
+        if(choice==='current'){field.value=current;return;}
+        continue;
+      }
       if(!r.ok)throw Error();
       field.dataset.saved=note;
+      if(field.value===draft)field.value=note;
     }
     toast('Примечание сохранено','success');
   }catch{toast('Примечание не сохранено. Выделите поле и выйдите из него для повторной попытки.','error');}

@@ -43,11 +43,59 @@ def current_count(db, store=TECH):
     """).fetchone()
 
 
+def coverage(payload):
+    items = payload.get("items")
+    if "checked" not in payload or not isinstance(items, dict):
+        return "legacy", None, None
+    checked = len(items.keys() & set(payload["checked"]))
+    total = len(items)
+    if not total:
+        return "empty", 0, 0
+    return ("full" if checked == total else "partial"), checked, total
+
+
+def migrate_coverage(c):
+    # Small index for the kiosk. Do not rewrite any existing count or read active drafts.
+    c.execute("""CREATE TABLE IF NOT EXISTS count_coverage(
+        store TEXT NOT NULL, count_id INTEGER NOT NULL, kind TEXT NOT NULL,
+        checked INTEGER, total INTEGER, PRIMARY KEY(store,count_id))""")
+    for store in (UNIT, TECH):
+        rows = c.connection.execute(f"""SELECT id,payload FROM {store.counts} s WHERE state='done'
+            AND NOT EXISTS (SELECT 1 FROM count_coverage i WHERE i.store=? AND i.count_id=s.id)""",
+            (store.code,))
+        for num, raw in rows:
+            try:
+                info = coverage(json.loads(raw))
+            except (TypeError, ValueError, AttributeError):
+                info = ("legacy", None, None)
+            c.execute("INSERT OR IGNORE INTO count_coverage VALUES(?,?,?,?,?)", (store.code, num, *info))
+
+
 def last_count(db, store=TECH):
-    row = db.execute(
-        f"SELECT finished FROM {store.counts} WHERE state='done' ORDER BY id DESC LIMIT 1"
-    ).fetchone()
+    """Only a complete verification may advance this date."""
+    row = db.execute(f"""SELECT c.finished FROM {store.counts} c JOIN count_coverage i
+        ON i.store=? AND i.count_id=c.id AND i.kind='full'
+        WHERE c.state='done' ORDER BY c.id DESC LIMIT 1""", (store.code,)).fetchone()
     return row[0] if row else ""
+
+
+def count_summary(db, store=TECH):
+    row = db.execute(f"""SELECT c.finished,i.kind,i.checked,i.total FROM {store.counts} c
+        LEFT JOIN count_coverage i ON i.store=? AND i.count_id=c.id
+        WHERE c.state='done' ORDER BY c.id DESC LIMIT 1""", (store.code,)).fetchone()
+    if not row:
+        return dict(latest="", full="", caption="", short="")
+    date, kind, checked, total = row
+    if kind == "full":
+        return dict(latest=date, full=date, caption="", short="Сверка " + date[:10])
+    full = last_count(db, store)
+    short, label = {
+        "partial": (f"Проверено {checked} из {total}", "Частичная инвентаризация"),
+        "empty": ("Нет позиций", "Пустая ведомость"),
+    }.get(kind, ("Без отметок проверки", "Архивная инвентаризация"))
+    caption = f"{label} · {date} · {short} · " + (
+        "Последняя полная сверка " + full if full else "Полная сверка не подтверждена")
+    return dict(latest=date, full=full, caption=caption, short=short)
 
 
 def sort_key(name):
@@ -288,8 +336,8 @@ def process(db, user, data, can_delete, audit, store=TECH):
     prefix = f"Инвентаризация №{num} · "
     if op == "preview":
         from inventory_report import HEADERS, statement
-        _, _, stats, rows = statement(dict(draft, username=user["username"]))
-        return dict(headers=HEADERS, stats=stats, rows=rows,
+        _, _, stats, rows = statement(dict(draft, username=user["username"]), draft=True)
+        return dict(headers=(*HEADERS, "Проверка"), stats=stats, rows=rows,
                     stale=snapshot(db, store=store) != base)
     if op == "cancel":
         db.execute(f"UPDATE {store.counts} SET state='cancelled' WHERE id=?", (num,))
@@ -374,6 +422,15 @@ def process(db, user, data, can_delete, audit, store=TECH):
         check(
             not (base.keys() - items.keys()) or can_delete, "Нет права удаления.", 403
         )
+        kind, verified, total = coverage(payload)
+        check(verified or not items,
+              "Нет проверенных позиций. Черновик сохранён. Проверьте хотя бы одну позицию.")
+        if base and not items:
+            check(data.get("confirm_empty") is True,
+                  "Для удаления всех позиций требуется отдельное подтверждение.")
+        for i in items.keys() - set(checked):
+            check(i in base and editable(base[i]) == items[i],
+                  f"Подтвердите изменения для позиции «{items[i]['name']}». Черновик сохранён.")
         # Сначала сохраняем комментарии для всех переносов, включая обмен названиями.
         notes = notes_by_key(db, store=store)
         photos = photos_by_key(db, store)
@@ -414,8 +471,11 @@ def process(db, user, data, can_delete, audit, store=TECH):
             f"UPDATE {store.counts} SET state='done',finished=?,payload=? WHERE id=?",
             (date, json.dumps(payload, ensure_ascii=False), num),
         )
-        audit(db, num, "update", user, prefix + f"завершена, позиций {len(items)}")
-        return {"finished": date}
+        db.execute("INSERT INTO count_coverage VALUES(?,?,?,?,?)",
+                   (store.code, num, kind, verified, total))
+        label = {"full": "полная", "partial": "частичная", "empty": "нет позиций"}[kind]
+        audit(db, num, "update", user, prefix + f"завершена ({label}), проверено {verified} из {total}")
+        return dict(finished=date, kind=kind, verified=verified, total=total)
     else:
         raise HTTPException(400, "Неизвестная операция")
     payload["saved_at"] = datetime.now().strftime("%d.%m.%Y %H:%M:%S")

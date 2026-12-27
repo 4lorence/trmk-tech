@@ -232,10 +232,12 @@
     for(const [key,title,lo,hi] of [
       ['daily','Ежедневное копирование'],['hour','Час запуска',0,23],['retention','Хранить ежедневные копии, дней',1,365],
       ['disk','Предупреждать при свободном месте ниже, %',1,90],['temperature','Порог температуры, °C',40,100],
-      ['idle','Выход при бездействии, мин. (0 отключает)',0,43200]]){
+      ['idle','Выход при бездействии, мин. (0 отключает)',0,43200],
+      ['keep_kiosk','Не завершать по бездействию сеансы киосков'],
+      ['keep_farm','Не завершать сеансы экранов фермы (только отдельные пользователи с правами на ферму и просмотр камер)']]){
       const label=el('label','aRecord',title), n=el('input','input');
       n.name=key;
-      if(key==='daily'){n.type='checkbox'; n.checked=cfg[key]; n.className='';}
+      if(lo===undefined){n.type='checkbox'; n.checked=cfg[key]; n.className='';}
       else {n.type='number'; n.required=true; n.min=lo; n.max=hi; n.value=cfg[key];}
       label.append(n); form.append(label);
     }
@@ -243,8 +245,8 @@
     form.onsubmit=async e=>{
       e.preventDefault();
       const body={};
-      for(const k of Object.keys(cfg))body[k]=k==='daily'?form.elements[k].checked:Number(form.elements[k].value);
-      try{await api('settings','PUT',body); toast('Настройки сохранены','success');}catch(err){toast(err.message,'error');}
+      for(const field of form.elements)if(field.name)body[field.name]=field.type==='checkbox'?field.checked:Number(field.value);
+      try{await api('settings','PUT',body); window.dispatchEvent(new Event('trmk-session-config')); toast('Настройки сохранены','success');}catch(err){toast(err.message,'error');}
     };
     p.append(form);
   }

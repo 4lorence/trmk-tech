@@ -555,7 +555,52 @@ async function openEditor(id) {
   }catch{if(token===articleToken)toast('Не удалось открыть редактор. Статья не изменена.','error');}
 }
 
+let originalArticle=null;
+const articleFields={title:'editTitle',category:'editCategory',content:'editContent'};
+function fillArticle(data) {
+  for(const [key,id] of Object.entries(articleFields))document.getElementById(id).value=data[key];
+  updatePreview();
+}
+function enableHistory(id){
+  const panel=document.getElementById('articleHistory');
+  const list=panel.querySelector('div');
+  const path='/api/info/articles/'+id+'/versions';
+  panel.ontoggle=async()=>{
+    if(!panel.open||panel.dataset.loaded)return;
+    list.textContent='Загрузка…';
+    try{
+      const response=await fetch(path);
+      if(!response.ok)throw Error();
+      const versions=await response.json();
+      list.textContent=versions.length?'':'Прошлых версий пока нет.';
+      panel.dataset.loaded='1';
+      for(const row of versions){
+        const button=document.createElement('button');
+        button.type='button';button.className='btn btn-ghost btn-sm';
+        button.style.cssText='width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;justify-content:start;text-align:left';
+        button.textContent=row.title+' · до правки '+row.replaced_at+' · '+row.replaced_by+' · №'+row.id;
+        button.onclick=async()=>{
+          const root=mainContent(),release=workUI.start(root,button,'Открываем…');
+          if(!release)return;
+          try{
+            const r=await fetch(path+'?version='+row.id);
+            if(!r.ok)throw Error();
+            const old=await r.json();
+            if(await workUI.ask('Заменить текст, заголовок и раздел в редакторе? Текущие правки в форме будут заменены. Публикация только после сохранения.\n\n'+old.title+'\n'+old.content,'Взять эту версию')){
+              fillArticle(old);panel.open=false;
+              toast('Версия открыта в редакторе. Проверьте и сохраните её.','info');
+            }
+          }catch{toast('Не удалось открыть версию. Изменения остались в редакторе.','error');}
+          finally{release();}
+        };
+        list.append(button);
+      }
+    }catch{list.textContent='Не удалось загрузить версии. Откройте историю ещё раз.';}
+  };
+}
+
 function openEditorWithData(article) {
+  originalArticle=article?{title:article.title,category:article.category,content:article.content}:null;
   const isEdit = !!article;
   const content = document.getElementById('mainContent');
   document.getElementById('sidebar').classList.remove('show');
@@ -579,6 +624,10 @@ function openEditorWithData(article) {
     </div>
     
     <div style="display:flex; flex-direction:column; gap:12px;">
+      <details id="articleHistory" ${isEdit?'':'hidden'}>
+        <summary style="cursor:pointer;font-weight:600">История версий</summary>
+        <div style="display:grid;gap:6px;max-height:32dvh;overflow:auto;padding:6px 0"></div>
+      </details>
       <input type="text" id="editTitle" class="input" placeholder="Заголовок статьи..." value="${article ? esc(article.title) : ''}">
       
       <div>
@@ -601,7 +650,13 @@ function openEditorWithData(article) {
       </div>
     </div>
   `;
-  updatePreview();workUI.track(content);
+  if(isEdit){
+    const select=document.getElementById('editCategory');
+    if(!Object.prototype.hasOwnProperty.call(catOptions,article.category))select.add(new Option(article.category,article.category));
+    fillArticle(originalArticle);
+    enableHistory(article.id);
+  }else updatePreview();
+  workUI.track(content);
 }
 
 function switchEditorTab(tab) {
@@ -635,6 +690,12 @@ async function saveArticle(id) {
   if (!title) { toast('Введите заголовок', 'error'); return; }
   
   const payload = { title, category, content };
+  if(id){
+    payload.previous=originalArticle;
+    // Textareas normalise CRLF and titles are trimmed. Do not treat either as an edit.
+    if(content===originalArticle.content.replace(/\r\n?/g,'\n'))payload.content=originalArticle.content;
+    if(title===originalArticle.title.trim())payload.title=originalArticle.title;
+  }
   const root=mainContent(),release=workUI.start(root,root.querySelector('button[onclick^="saveArticle"]'));if(!release)return;
   try {
     let url = '/api/info/articles';
@@ -651,6 +712,22 @@ async function saveArticle(id) {
       body: JSON.stringify(payload)
     });
     
+    if(id&&r.status===404){toast('Статья удалена. Скопируйте нужный текст из редактора.', 'error');return;}
+    if(id&&r.status===409){
+      const {detail}=await r.json();
+      if(!detail.fields)throw Error();
+      const labels={content:'Содержимое статьи',title:'Название статьи',category:'Поле «Раздел»'};
+      for(const key of detail.fields){
+        const input=document.getElementById(articleFields[key]);
+        const choice=await workUI.compare(labels[key],input.value,detail.current[key]);
+        if(choice==='cancel')return;
+        originalArticle[key]=detail.current[key];
+        if(choice==='current')input.value=detail.current[key];
+        updatePreview();
+      }
+      toast('Проверьте выбранный вариант и нажмите «Сохранить».','info');
+      return;
+    }
     if (!r.ok) throw new Error();
     const res = await r.json();
     
