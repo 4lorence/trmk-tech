@@ -210,12 +210,18 @@ window.workUI = (() => {
     const mobile = window.trmkMobile?.mobile;
     const nav = '.bottom-nav a[href], #drawer a.drawer-link[href], .stock-tabs a[href]';
     const warmed = new Set();
-    let target, timeout, surface;
-    function reset(){
+    let target, timeout, delay, surface;
+    function clearFeedback(){
       clearTimeout(timeout);
-      document.body.classList.remove('opening-page');
+      clearTimeout(delay);
       surface?.remove();
-      target = surface = null;
+      surface = null;
+      document.body.classList.remove('slow-navigation');
+    }
+    function reset(){
+      clearFeedback();
+      document.body.classList.remove('opening-page');
+      target = null;
       document.querySelector('.bottom-nav')?.style.removeProperty('--target');
     }
     // Один статический стиль при намерении перейти. HTML, API и видео не запрашиваем.
@@ -244,23 +250,23 @@ window.workUI = (() => {
         return;
       }
       if (!preview && a.pathname === location.pathname) return;
-      if (target) {
-        clearTimeout(timeout);
-        surface?.remove();
-        surface = null;
-      }
+      if (target) clearFeedback();
       target = a.href;
       document.body.classList.add('opening-page');
       timeout = setTimeout(reset, 5000);
       if (preview) {
         if (document.body.classList.contains('drawer-open')) window.toggleDrawer?.();
-        surface = document.createElement('div');
-        surface.className = 'page-arrival';
-        surface.setAttribute('role','status');
-        const title = document.createElement('strong');
-        title.textContent = a.title || a.textContent.trim();
-        surface.append(title,'Загрузка…');
-        document.body.append(surface);
+        // До ответа оставляем текущий экран. Никаких снимков страницы и копий форм.
+        delay = setTimeout(()=>{
+          document.body.classList.add('slow-navigation');
+          surface = document.createElement('span');
+          surface.className = 'page-arrival';
+          surface.setAttribute('role','status');
+          document.body.append(surface);
+          surface.textContent = 'Загрузка · ' + (a.title || a.textContent.trim());
+        },160);
+      } else {
+        document.body.classList.add('slow-navigation');
       }
       setTimeout(()=>{if(e.defaultPrevented && target===a.href)reset();},0);
     });
@@ -284,6 +290,7 @@ window.workUI = (() => {
       }catch{}
     });
     if (location.pathname === '/' || location.pathname === '/uchet/warehouse/legacy') rememberScroll();
+    if (location.pathname === '/search') rememberScroll('/search' + location.search);
     // Склады используют серверную пагинацию. Сохраняем только параметры списка.
     const paths=['/uchet/warehouse','/uchet/tech-warehouse'];
     for(const a of document.querySelectorAll('#drawer a[href],.bottom-nav a[href]')){

@@ -487,7 +487,7 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=51" defer></script>
+<script src="/static/js/stock.js?v=52" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>
 {drawer_html}

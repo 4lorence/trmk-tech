@@ -146,6 +146,19 @@ def run():
         assert page.locator('#gallery').bounding_box()['y'] < 200
         assert page.evaluate("initialAdd && Math.abs(initialFarmTop - document.getElementById('gallery').getBoundingClientRect().top)<1")
         assert page.locator('.farm-quick-task').first.evaluate('e=>e.clientHeight>20 && e.scrollHeight<=e.clientHeight+1')
+        original_job=states['1']['subtask_name']
+        states['1']['subtask_name']='Корпус.stl + Корпус.stl 2 + Корпус.stl 3'
+        page.evaluate("window.dispatchEvent(new Event('online'))")
+        group=page.locator('.farm-files')
+        group.locator('summary').click()
+        assert group.locator('summary').inner_text()=='Корпус.stl · ещё 2'
+        assert group.locator('p').inner_text()==states['1']['subtask_name']
+        assert not page.locator('dialog[open]').count() and page.evaluate('sockets.size===8')
+        group.locator('summary').click()
+        page.evaluate("document.getElementById('toggleAms').click()")
+        assert not page.locator('.farm-quick-ams:visible').count()
+        page.evaluate("document.getElementById('toggleAms').click()")
+        states['1']['subtask_name']=original_job
         # Превью должно сообщать о первом кадре сразу, до очередного опроса.
         assert page.locator('.farm-preview-video').first.evaluate("""v=>{
           v.dispatchEvent(new Event('playing'));

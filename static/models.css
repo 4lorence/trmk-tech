@@ -140,7 +140,7 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
   .model-card .print-counts{display:grid;gap:3px}
   .model-card .print-counts>span:not(.pack-info){display:flex;align-items:baseline;justify-content:space-between;gap:2px;flex-wrap:wrap}
   .model-card .print-counts b{font-size:13px;margin:0}
-  .model-card .print-counts>span:nth-child(3){color:var(--text-primary);font-weight:600}
+  .model-card .print-counts .model-balance{color:var(--text-primary);font-weight:600}
 }
 
 #issueMode{min-width:0;margin:0;padding:0;border:0}
@@ -179,3 +179,20 @@ body:has(#details[open],#editor[open]) {overflow:hidden}
 #sheetName {width:100%;font-size:16px}
 #sheetForm .actions {justify-content:flex-end}
 #sheetSave.destructive {background:#b42336;color:white;border-color:transparent}
+
+@media (max-width:760px) {
+  body.models:not(.farm) .model-art:has(img),
+  body.models:not(.farm) .stage:has(img:not([hidden])) {
+    background:radial-gradient(ellipse at 42% 33%,#e0e9f1,#acbed0 88%);
+  }
+  .model-card .model-art {aspect-ratio:1.16}
+  .model-card .model-art img {padding:3px}
+  .model-card .caption {padding:8px;gap:4px}
+  .model-card .caption strong {display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;overflow:hidden}
+  .model-card .print-counts {padding-top:6px;gap:4px}
+  .model-card .print-counts .model-balance b {color:var(--success);font-size:16px}
+  .model-card .model-balance[data-empty=true] b {color:var(--text-secondary)}
+  .model-card .print-counts .pack-info {
+    font-size:12px;line-height:1.35;background:var(--surface-1);padding:3px 6px;border-radius:7px
+  }
+}

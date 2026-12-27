@@ -84,10 +84,10 @@ def count_summary(db, store=TECH):
         LEFT JOIN count_coverage i ON i.store=? AND i.count_id=c.id
         WHERE c.state='done' ORDER BY c.id DESC LIMIT 1""", (store.code,)).fetchone()
     if not row:
-        return dict(latest="", full="", caption="", short="")
+        return dict(latest="", full="", caption="", short="", kind=None)
     date, kind, checked, total = row
     if kind == "full":
-        return dict(latest=date, full=date, caption="", short="Сверка " + date[:10])
+        return dict(latest=date, full=date, caption="", short="Сверка " + date[:10], kind=kind)
     full = last_count(db, store)
     short, label = {
         "partial": (f"Проверено {checked} из {total}", "Частичная инвентаризация"),
@@ -95,7 +95,7 @@ def count_summary(db, store=TECH):
     }.get(kind, ("Без отметок проверки", "Архивная инвентаризация"))
     caption = f"{label} · {date} · {short} · " + (
         "Последняя полная сверка " + full if full else "Полная сверка не подтверждена")
-    return dict(latest=date, full=full, caption=caption, short=short)
+    return dict(latest=date, full=full, caption=caption, short=short, kind=kind)
 
 
 def sort_key(name):

@@ -178,6 +178,9 @@
       }catch(err){toast(err.message,'error');}
       finally{release();}
     };
+    for (const toggle of document.querySelectorAll('.admin-row .list-toggle')) {
+      toggle.onclick=()=>toggle.setAttribute('aria-expanded',String(toggle.getAttribute('aria-expanded')!=='true'));
+    }
     const query=$('#findUser');
     const saved=workUI.read();
     if(!query.value)workUI.apply(['findUser'],saved);
@@ -205,7 +208,9 @@
         photo.onload=()=>$('.portrait',info)?.replaceWith(photo);
         photo.src='/api/admin/users/'+u.id+'/avatar';
       }
-      $('.profile-loading',info).replaceWith(hint(u.blocked>Date.now()/1000?'Заблокирован до '+when(u.blocked):'Активность · '+when(u.last_seen)));
+      const blocked=u.blocked>Date.now()/1000;
+      row.classList.toggle('login-blocked',blocked);
+      $('.profile-loading',info).replaceWith(hint(blocked?'Заблокирован до '+when(u.blocked):'Активность · '+when(u.last_seen)));
       $('button.profile-loading',row).replaceWith(button('Профиль',()=>profile(u,data.me)));
     }
     clearPendingProfiles();

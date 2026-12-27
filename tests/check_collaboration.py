@@ -85,7 +85,11 @@ def run():
         def edit():
             for p in (left, right):
                 p.reload()
-                p.locator('button[title="Редактировать"]:visible').first.click()
+                if p is right:
+                    p.locator("#mobileCards .req-more").first.click()
+                    p.locator("#requestBody").get_by_role("button", name="Редактировать").click()
+                else:
+                    p.locator('button[title="Редактировать"]:visible').first.click()
                 p.wait_for_selector("#editQuantity")
 
         def save(p, status=200):

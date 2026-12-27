@@ -35,6 +35,7 @@ body .overview>.header{gap:12px;margin:0}
 .metric-label i{width:34px;height:34px;display:grid;place-items:center;border-radius:10px;background:color-mix(in srgb,var(--tone) 14%,transparent);color:var(--tone)}
 [data-theme=light] .metric-label i{color:color-mix(in srgb,var(--tone) 72%,black)}
 .reading{margin:14px 0 4px;justify-content:space-between;flex-wrap:wrap}
+.metric .metric-note{display:block;white-space:pre-line;font-size:12px;line-height:1.45;color:var(--text-secondary);border-top:1px solid var(--border-color);margin-top:7px;padding-top:6px;overflow-wrap:anywhere}
 .reading strong{font:650 32px/1.1 var(--font-mono);letter-spacing:-.055em;overflow-wrap:anywhere}
 .spark{display:flex;gap:4px;align-items:flex-end}
 .spark i{width:6px;border-radius:3px;background:var(--tone);opacity:.64}
@@ -62,6 +63,8 @@ body .overview>.header{gap:12px;margin:0}
   .work,.charts{gap:12px}
 }
 @media(max-width:650px){
+  /* Группируем складские карточки, чтобы блоки сверки шли в одном ряду. */
+  .overview .metrics:has(.metric-note):has(.metric:nth-child(4)) .metric:is(.gold,.mint) {order:1}
   main.wrap.overview,.metrics{gap:12px}
   .overview .find-all{width:42px}
   .find-all span,.metric-label>svg,.hub a>svg:last-child{display:none}

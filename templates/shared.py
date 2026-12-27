@@ -437,4 +437,11 @@ def build_drawer(current_user, active_page: str = "main") -> str:
     bottom = bottom.replace('class="bottom-nav-item active"', 'class="bottom-nav-item active" aria-current="page"')
     return draw + f"""<nav class="bottom-nav" aria-label="Быстрый доступ" style="--slots:{len(allowed) + 1};--slot:{slot}">
         {bottom}<button class="bottom-nav-item {more}" aria-controls="drawer" aria-expanded="false" onclick="toggleDrawer()"><span class="bottom-nav-icon">•••</span>Ещё<b class="notice-badge" hidden></b></button>
-    </nav><script>window.trmkMobile?.dockBadge()</script>"""
+    </nav><script>window.trmkMobile?.dockBadge()</script>
+    <div class="section-start" aria-hidden="true"></div>
+    <script>
+      if (window.trmkMobile?.mobile.matches) {{
+        const start = document.currentScript.previousElementSibling;
+        start.textContent = document.querySelector('#drawer .drawer-link.active')?.title || document.title;
+      }}
+    </script>"""

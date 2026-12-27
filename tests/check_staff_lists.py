@@ -79,6 +79,9 @@ def run():
         page.select_option('select[name=role]','user')
         assert not page.is_visible('#newAdminLists')
         toggle = page.locator(f'[data-uid="{uid}"] [data-list=kiosk]')
+        assert not toggle.is_visible()
+        page.click(f'[data-uid="{uid}"] .list-toggle')
+        assert toggle.is_visible()
         with page.expect_response('**/visibility'):
             toggle.check()
         page.reload()

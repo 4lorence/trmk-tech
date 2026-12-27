@@ -111,12 +111,21 @@ function showRequest(id) {
     <p>${esc(item.quantity)} · ${status[item.status]} · ${badgeFor(item.urgency)}</p>
     <p>Заказчик · ${esc(item.created_by)}<br>${esc(item.created_at)}</p>
     <p>${esc(item.comment || 'Без комментария')}</p>
-    ${/^https?:\/\//i.test(item.url) ? `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Открыть товар ↗</a>` : ''}
-    ${CAN_EDIT_ITEMS ? '<button class="btn btn-primary">Редактировать</button>' : ''}`;
-  if (CAN_EDIT_ITEMS) reg('requestBody').querySelector('button').onclick = () => {
-    dialog.close();
-    openEditModal(id);
-  };
+    ${/^https?:\/\//i.test(item.url) ? `<a href="${esc(item.url)}" target="_blank" rel="noopener noreferrer">Открыть товар ↗</a>` : ''}`;
+  function action(label, cls, handler) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'btn ' + cls;
+    button.textContent = label;
+    button.onclick = () => {
+      dialog.close();
+      handler(id);
+    };
+    reg('requestBody').append(button);
+  }
+  if (CAN_EDIT_ITEMS) action('Редактировать', 'btn-primary', openEditModal);
+  if (CAN_DELETE_ITEMS && window.trmkMobile?.phone.matches)
+    action('Удалить заявку', 'btn-ghost btn-danger', deleteItem);
   dialog.showModal();
 }
 

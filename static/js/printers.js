@@ -552,13 +552,14 @@
   document.addEventListener('visibilitychange', () => { if (document.hidden && cameraDialog.open) { clearCamera(); $('cameraRefresh').disabled = false; $('cameraStatus').textContent='Камера приостановлена'; } });
   $('cameraAuto').onchange = () => { stopCameraTimer(); if ($('cameraAuto').checked && cameraDialog.open && !document.hidden && !$('cameraRefresh').disabled) cameraFrame(); };
   document.addEventListener('visibilitychange', () => { stopCameraTimer(); if (!document.hidden && cameraDialog.open && $('cameraAuto').checked && !$('cameraRefresh').disabled) cameraFrame(); });
-  async function load() {
+  async function load(boot) {
     if(loading)return;loading=true; ++pollGeneration;polling=false;
     try {
       // Независимые запросы. До получения списка и статусов камеры не запускаем.
-      const list = api();
-      const firstStatus = api('/status').catch(() => null);
+      const list = boot?.list || api();
+      const firstStatus = boot?.status || api('/status').catch(() => null);
       const items = await list;
+      if (!Array.isArray(items)) throw Error('Не удалось получить список принтеров');
       $('printerError').textContent = '';
       const gallery = $('gallery');
       for (const v of previews.keys()) { observer.unobserve(v); stopVideo(v); }
@@ -576,7 +577,7 @@
         card.style.cursor='pointer';
         card.title='История печати · '+p.name;
         card.addEventListener('click',e=>{
-          if(e.target.closest('button,video,a,input,select,textarea,.farm-grip,[role="button"]'))return;
+          if(e.target.closest('button,video,a,input,select,textarea,.farm-grip,[role="button"],.farm-files'))return;
           if(window.getSelection()?.toString())return;
           openHistory(p.id,p.name);
         });
@@ -764,7 +765,16 @@
   }
   // Compact cards use a fixed, readable set of rows. The detailed telemetry below
   // remains intact and is available by changing the view.
-  function drawQuick(el,s,state){
+  // Слайсер повторяет имя файла с номером экземпляра. Группируем только
+  // однозначные повторы. Исходная строка остаётся доступна касанием.
+  function groupTask(value) {
+    if (typeof value !== 'string' || !value.includes(' + ')) return '';
+    const parts = value.split(' + ');
+    if (parts.length < 2 || !/\.(stl|3mf|obj|step|stp|gcode)$/i.test(parts[0])) return '';
+    return parts.every(name => name.replace(/ \d+$/, '') === parts[0])
+      ? parts[0] + ' · ещё ' + (parts.length - 1) : '';
+  }
+  function drawQuick(el,s,state,expandedTask){
     const live=s.status==='connected', active=live&&['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state);
     const showJob=live&&(active||['FINISH','FAILED'].includes(s.gcode_state));
     const file=typeof s.gcode_file==='string'?s.gcode_file.split(/[\\/]/).pop():'';
@@ -773,6 +783,13 @@
     const title=node('p',task,'farm-quick-task');
     title.title=[task,file&&file!==task?file:'',hasError(s)?'Код ошибки: '+s.print_error:''].filter(Boolean).join(' · ');
     quick.append(title);
+    const grouped = groupTask(task);
+    if (grouped) {
+      const files = node('details','','farm-files');
+      files.open = expandedTask === task;
+      files.append(node('summary',grouped),node('p',task));
+      quick.append(files);
+    }
     const percent=showJob?number(s.mc_percent):null, remaining=active?number(s.mc_remaining_time):null;
     const value=percent===null?null:Math.round(Math.max(0,Math.min(100,percent)));
     const line=node('div','','farm-quick-line');
@@ -834,8 +851,9 @@
       return;
     }
     el.removeAttribute('aria-busy');
+    const expandedTask = el.querySelector('.farm-files[open] p')?.textContent;
     el.dataset.fingerprint=fingerprint;el.replaceChildren();
-    drawQuick(el,s,state);
+    drawQuick(el,s,state,expandedTask);
     const expanded=node('div','','farm-expanded-telemetry');el.append(expanded);el=expanded;
     if(!live){
       el.append(node('p',state==='disabled'?'Мониторинг отключён в настройках':state==='not_configured'?'Требуется код доступа':'Телеметрия недоступна','farm-unavailable'));
@@ -917,10 +935,11 @@
   setAms(prefs.ams!==false);
   setView(prefs.view);
   const lastPosition = workUI.read().pos;
-  load().then(() => {
+  load(window.trmkFarmBoot).then(() => {
     if (!window.scrollY && !location.hash && matchMedia('(max-width:760px)').matches)
       workUI.restore(lastPosition);
   });
+  delete window.trmkFarmBoot;
   setInterval(()=>{if(!document.hidden&&!loading)refresh();},5000);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!loading)refresh();});
   window.addEventListener('online',()=>{if(!loading)refresh();});

@@ -74,12 +74,60 @@
     signal.addEventListener('abort', reset, {once:true});
   }
 
-  let anchor = 0;
-  function onScroll() {
-    const y = Math.max(0, window.scrollY);
-    if (y > 24 && Math.abs(y - anchor) < 14) return;
-    nav.classList.toggle('glass-compact', y > 70 && y > anchor);
-    anchor = y;
+  // Высоты могут меняться при повороте, увеличении шрифта и появлении фильтров.
+  // Меняем только положение закреплённых строк. Список и scrollY остаются на месте.
+  function toolbar() {
+    const body = document.body;
+    if (!body.matches('.registry,.stock-page,.models,.akb,.admin3') || !window.ResizeObserver) return;
+    const title = body.querySelector('.wrap > .header');
+    const tools = body.querySelector('.stock-bar,.reg-tools,.library-tools,.akb-tools,#tab-users .ux-tools');
+    if (!tools || !title) return;
+    const input = tools.querySelector('#stock-q,#searchField,#modelSearch,#findUser');
+    let anchor = window.scrollY, threshold = 0;
+    function measure() {
+      if (!phone.matches || !tools.offsetHeight || innerHeight < 500) {
+        body.classList.remove('phone-bars','bars-down','scrolled','short-title');
+        return;
+      }
+      const height = title.offsetHeight;
+      const trim = input && tools.matches('.stock-bar,.reg-tools,.akb-tools') ?
+        Math.max(0, input.getBoundingClientRect().top - tools.getBoundingClientRect().top - 6) : 0;
+      body.style.setProperty('--title-height', height + 'px');
+      body.style.setProperty('--tools-trim', trim + 'px');
+      body.style.setProperty('--tools-height', tools.offsetHeight + 'px');
+      threshold = height + trim + 12;
+      const tall = tools.offsetHeight + height + 12 > innerHeight * .48;
+      body.classList.toggle('short-title', tall);
+      body.classList.toggle('phone-bars', tools.offsetHeight < innerHeight * .55);
+      body.classList.toggle('scrolled', scrollY > 12);
+      if (scrollY <= threshold) body.classList.remove('bars-down');
+    }
+    const observer = new ResizeObserver(measure);
+    observer.observe(title);
+    observer.observe(tools);
+    window.addEventListener('resize',measure);
+    tools.querySelector('.mobile-filters')?.addEventListener('click', () => {
+      if (!phone.matches) return;
+      requestAnimationFrame(() => {
+        if (!tools.classList.contains('expanded')) return;
+        measure();
+        if (!body.classList.contains('phone-bars') && tools.getBoundingClientRect().top < 0)
+          tools.scrollIntoView({block:'start'});
+      });
+    });
+    window.addEventListener('scroll', () => {
+      if (!phone.matches || !body.classList.contains('phone-bars')) return;
+      const y = Math.max(0, scrollY);
+      body.classList.toggle('scrolled', y > 12);
+      if (y > threshold && Math.abs(y - anchor) < 18) return;
+      body.classList.toggle('bars-down', y > threshold && y > anchor);
+      anchor = y;
+    }, {passive:true});
+    for (const bar of [title,tools]) bar.addEventListener('focusin', e => {
+      // Текстовое поле получает :focus-visible и от касания. Не сдвигаем
+      // поиск под пальцем, когда открылась клавиатура.
+      if (e.target !== input && e.target.matches(':focus-visible')) body.classList.remove('bars-down');
+    });
   }
   function apply() {
     if (mobile.matches && !button) settings();
@@ -99,15 +147,10 @@
     active?.abort();
     active = null;
     if (!nav) return;
-    nav.classList.remove('glass-compact');
     if (!root.hasAttribute('data-glass')) return;
     active = new AbortController();
     const signal = active.signal;
     dockFeedback(signal);
-    if (!root.hasAttribute('data-still') && !root.hasAttribute('data-lite')) {
-      anchor = window.scrollY;
-      window.addEventListener('scroll', onScroll, {passive:true, signal});
-    }
     // Закрытие карточки проходит через существующую проверку несохранённых правок.
     const head = document.querySelector('#stockCard header');
     if (!head) return;
@@ -133,5 +176,6 @@
   }
 
   for (const media of [mobile, phone, solid, reduced]) media.addEventListener('change', apply);
+  if (nav) toolbar();
   apply();
 })();
