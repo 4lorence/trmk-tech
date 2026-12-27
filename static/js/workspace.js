@@ -187,5 +187,24 @@ window.workUI = (() => {
       dialog.showModal();
     });
   }
-  return {read,values,apply,position,restore,remember,ask,filters,track,clean,dirty,locked,discard,start,protectDialog};
+  // Keep the draft in the editor until the user chooses a version.
+  function compare(label, mine, current) {
+    if(document.getElementById('workConfirm')) return Promise.resolve('cancel');
+    const dialog=document.createElement('dialog');
+    dialog.id='workConfirm';
+    dialog.setAttribute('aria-labelledby','workTitle');
+    dialog.innerHTML='<form method="dialog"><h2 id="workTitle"></h2><strong>Уже сохранено</strong><p></p><strong>Мой вариант</strong><p></p><footer><button class="btn btn-ghost" value="cancel" autofocus>Назад</button><button class="btn btn-ghost" value="current">Взять сохранённое</button><button class="btn btn-primary" value="mine">Оставить мой вариант</button></footer></form>';
+    dialog.querySelector('h2').textContent=label+' уже изменено. Какой вариант оставить?';
+    dialog.querySelectorAll('p').forEach((p,i)=>{
+      p.style.cssText='max-height:24dvh;overflow:auto;white-space:pre-wrap';
+      p.textContent=(i?mine:current)||'Пусто';
+    });
+    dialog.onkeydown=e=>e.stopPropagation();
+    document.body.append(dialog);
+    return new Promise(resolve=>{
+      dialog.onclose=()=>{dialog.remove();resolve(dialog.returnValue||'cancel');};
+      dialog.showModal();
+    });
+  }
+  return {read,values,apply,position,restore,remember,ask,compare,filters,track,clean,dirty,locked,discard,start,protectDialog};
 })();

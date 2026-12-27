@@ -7,7 +7,7 @@ from html import escape
 
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment
-from inventory import sort_key, key, read_draft
+from inventory import sort_key, key, read_draft, coverage
 from stock_config import TECH
 
 HEADERS = (
@@ -24,6 +24,7 @@ STATES = ("Добавлено", "Удалено", "Изменено", "Без и
 
 def statement(record, draft=False):
     data = read_draft(record["payload"]) if draft else json.loads(record["payload"])
+    kind, verified, total = coverage(data)
     checked = set(data.get("checked", []))
     pending = set(data.get("review", []))
     before, after = data["base"], data["items"]
@@ -51,7 +52,7 @@ def statement(record, draft=False):
             return r[k]
 
         row = (field("name"), field("category"), field("unit"), start, end, delta, status)
-        if draft:
+        if draft or kind == "partial":
             check = ("Удалено" if not b else "Перепроверить" if i in pending else
                      "Проверено" if i in checked else "Не проверено")
             row += (check,)
@@ -71,11 +72,15 @@ def statement(record, draft=False):
     author = (
         data.get("author") or record["username"] or f"Пользователь №{record['owner']}"
     )
+    if kind != "legacy":
+        stats.append(("Проверено", f"{verified} из {total}"))
     if draft:
         return (f"Черновик инвентаризации №{record['id']} · Остатки не проведены",
                 f"Версия {record['version']} · {author}", stats, rows)
     return (
-        f"Сводная ведомость №{record['id']}",
+        f"Сводная ведомость №{record['id']}" + {
+            "partial": " · частичная сверка", "legacy": " · без отметок проверки",
+            "empty": " · нет позиций", "full": " · полная сверка"}[kind],
         f"{record['finished']} · {author}",
         stats,
         rows,
@@ -84,17 +89,18 @@ def statement(record, draft=False):
 
 def excel(report, store=TECH, draft=False):
     title, meta, stats, rows = report
+    with_check = draft or bool(rows and len(rows[0]) > len(HEADERS))
     wb = Workbook()
     ws = wb.active
     ws.title = store.title
     for line in (title, meta, "   ·   ".join(f"{k} {v}" for k, v in stats)):
         ws.append([line])
         ws.merge_cells(
-            start_row=ws.max_row, end_row=ws.max_row, start_column=1, end_column=8 if draft else 7
+            start_row=ws.max_row, end_row=ws.max_row, start_column=1, end_column=8 if with_check else 7
         )
     ws["A3"].alignment = Alignment(wrap_text=True, vertical="center")
     ws.row_dimensions[3].height = 36
-    ws.append(HEADERS + (("Проверка",) if draft else ()))
+    ws.append(HEADERS + (("Проверка",) if with_check else ()))
     for row in rows:
         ws.append(row)
     for line in ws:
@@ -109,9 +115,9 @@ def excel(report, store=TECH, draft=False):
     for col, w in zip("ABCDEFG", (48, 22, 14, 14, 14, 14, 22)):
         ws.column_dimensions[col].width = w
     ws.freeze_panes = "D5"
-    if draft:
+    if with_check:
         ws.column_dimensions["H"].width = 22
-    ws.auto_filter.ref = f"A4:{'H' if draft else 'G'}{ws.max_row}"
+    ws.auto_filter.ref = f"A4:{'H' if with_check else 'G'}{ws.max_row}"
     ws.print_title_rows = "1:4"
     ws.sheet_properties.pageSetUpPr.fitToPage = True
     ws.page_setup.orientation = "landscape"
@@ -124,6 +130,7 @@ def excel(report, store=TECH, draft=False):
 
 def page(report, records, current, store=TECH):
     title, meta, stats, rows = report
+    columns = HEADERS + (("Проверка",) if rows and len(rows[0]) > len(HEADERS) else ())
     options = "".join(
         f'<option value="{r["id"]}" {"selected" if r["id"] == current else ""}>№{r["id"]} · {escape(r["finished"])}</option>'
         for r in records
@@ -144,12 +151,13 @@ def page(report, records, current, store=TECH):
             cells.append(f"<td>{escape(value)}</td>")
         lines.append(
             '<tr class="'
-            + ("same" if row[-1] == STATES[-1] else "changed")
+            + ("same" if row[6] == STATES[-1] else "changed")
             + '">'
             + "".join(cells)
             + "</tr>"
         )
     return f"""<!doctype html><html lang="ru"><meta charset="utf-8">
+<script defer src="/static/js/activity.js?v=47"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>{title} · {store.title}</title>
 <style>
 body{{font:15px system-ui;color:#183149;background:#f4f7fa;margin:3vw auto;padding:0 16px;max-width:1180px}}
@@ -171,8 +179,8 @@ small{{display:block;margin:12px 0}}footer{{margin-top:42px}}
 <a href="?number={current}&xlsx=true">Скачать Excel</a><button onclick="window.print()">Печать / PDF</button></nav>
 <h1>{title}</h1><p>{store.title} · {escape(meta)}</p><section class="metrics">{metrics}</section>
 <p><label><input type="checkbox" id="changes"> Только изменения</label> <span id="shown">Все строки · {len(rows)}</span></p>
-<div class="wrap"><table><thead><tr>{"".join("<th>" + v + "</th>" for v in HEADERS)}</tr></thead><tbody>{"".join(lines)}</tbody></table></div>
-<small>Излишек и недостача указаны в позициях из числа изменённых. Стрелка показывает прежнее и новое значение. При смене единицы разница не рассчитывается. Итоги и Excel охватывают всю ведомость.</small>
+<div class="wrap"><table><thead><tr>{"".join("<th>" + v + "</th>" for v in columns)}</tr></thead><tbody>{"".join(lines)}</tbody></table></div>
+<small>У непроверенных позиций указан остаток по учёту. Излишек и недостача указаны в позициях из числа изменённых. Стрелка показывает прежнее и новое значение. При смене единицы разница не рассчитывается. Итоги и Excel охватывают всю ведомость.</small>
 <footer>Ответственный ____________________　 Проверил ____________________</footer>
 <script>
 document.getElementById('changes').onchange=function(){{

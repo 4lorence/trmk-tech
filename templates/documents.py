@@ -1,7 +1,7 @@
 """Шаблон страницы Документы."""
 
 
-def build_section_menu() -> str:
+def build_section_menu(can_delete=False) -> str:
     def opt(key, label):
         return f'<option value="{key}">{label}</option>'
 
@@ -51,6 +51,8 @@ def build_section_menu() -> str:
     for key, label in (("favorites", "Избранное"), ("recent", "Недавние"), ("trash", "Корзина"),
                        ("due-late", "Просрочено"), ("due-soon", "Ближайшие 3 дня")):
         html += opt(key, label)
+        if key == "trash" and can_delete:
+            html += opt("row-trash", "Корзина строк · 30 дней")
     html += '</optgroup></select>'
     return html
 
@@ -65,7 +67,7 @@ body{font-family:var(--font-sans);color:var(--text-primary);background:var(--bg-
 __DRAWER_CSS__
 </style>
 <link rel="stylesheet" href="/static/documents.css?v=19">
-<script src="/static/js/documents.js?v=43" defer></script>
+<script src="/static/js/documents.js?v=47" defer></script>
 </head>
 <body class="documents" data-account="__ACCOUNT__" data-edit="__CAN_EDIT__" data-upload="__CAN_UPLOAD__" data-delete="__CAN_DELETE__">
 <div class="toasts" id="toasts"></div>

@@ -26,6 +26,7 @@ class TaskCreate(BaseModel):
 class TaskUpdate(BaseModel):
     status: Optional[str] = None
     user_note: Optional[str] = None
+    previous_note: Optional[str] = None
 
 @router.get("/tasks", response_class=HTMLResponse)
 def tasks_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
@@ -145,6 +146,7 @@ def create_task(item: TaskCreate, request: Request, db: sqlite3.Connection = Dep
 
 @router.patch("/api/tasks/{task_id}")
 def update_task(task_id: int, item: TaskUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = get_session_user(request, db)
     if not user or not user_can(user, "menu.tasks"):
         raise HTTPException(status_code=403, detail="Нет доступа")
@@ -160,7 +162,13 @@ def update_task(task_id: int, item: TaskUpdate, request: Request, db: sqlite3.Co
     if item.status is not None:
         updates.append("status = ?"); params.append(item.status)
     if item.user_note is not None:
-        updates.append("user_note = ?"); params.append(item.user_note.strip())
+        current = task["user_note"] or ""
+        note = item.user_note.strip()
+        if note != current and item.previous_note != current:
+            raise HTTPException(409, dict(current=current))
+        if note != current:
+            updates.append("user_note = ?")
+            params.append(note)
 
     if not updates:
         return {"status": "no_change"}
@@ -176,7 +184,9 @@ def update_task(task_id: int, item: TaskUpdate, request: Request, db: sqlite3.Co
 
 
 @router.delete("/api/tasks/{task_id}")
-def delete_task(task_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+def delete_task(task_id: int, request: Request, payload: Optional[dict] = None,
+                db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = get_session_user(request, db)
     if not user: raise HTTPException(status_code=403)
 
@@ -186,6 +196,9 @@ def delete_task(task_id: int, request: Request, db: sqlite3.Connection = Depends
     if task["created_by"] != user["username"] and task["assigned_to"] != user["username"]:
         raise HTTPException(status_code=403, detail="Нет прав на удаление")
 
+    current = dict(status=task["status"], user_note=task["user_note"] or "")
+    if not payload or payload.get("previous") != current:
+        raise HTTPException(409, "Задача изменилась. Проверьте её перед удалением.")
     db.execute("DELETE FROM tasks WHERE id = ?", (task_id,))
     record_change(db, request, "task", "Удаление задачи", "delete")
     db.commit()

@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
-from inventory import current_count, last_count
+from inventory import current_count, count_summary
 from security import get_session_user, user_can
 from stock_details import needs_order
 from stock_config import TECH, UNIT
@@ -82,10 +82,11 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
             WHERE archived=0 AND adjustment=0 AND created_at>=datetime(?, 'utc') GROUP BY 1
         """, (days[0].isoformat(),)))
         series = [(d, movements.get(d.isoformat(), 0)) for d in days]
-        stamp = last_count(db, store)
+        summary = count_summary(db, store)
+        stamp = summary["latest"]
         active = current_count(db, store)
         allowed = user_can(user, store.code + ".inventory")
-        detail = "Сверка " + stamp[:10] if stamp else "Позиций на учёте"
+        detail = summary["short"] or "Позиций на учёте"
         if active:
             detail = "Идёт инвентаризация"
             resume = allowed and (active["owner"] == user["id"] or user["role"] == "admin")

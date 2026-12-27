@@ -3,6 +3,7 @@ import io
 import json
 import re
 import threading
+import time
 from datetime import date, datetime
 from pathlib import Path
 
@@ -16,6 +17,9 @@ WARNING_DAYS = 3
 
 def init_documents(db):
     for definition in (
+        """doc_row_trash(id INTEGER PRIMARY KEY AUTOINCREMENT, row_id INTEGER NOT NULL UNIQUE,
+                          section TEXT NOT NULL, data TEXT NOT NULL, created_at TEXT, updated_at TEXT,
+                          deleted_at INTEGER NOT NULL, deleted_by TEXT NOT NULL)""",
         """doc_file_state(file_id INTEGER PRIMARY KEY, folder TEXT DEFAULT '',
                            trashed_at TEXT, trashed_by TEXT)""",
         """doc_versions(id INTEGER PRIMARY KEY, file_id INTEGER, filename TEXT,
@@ -26,8 +30,29 @@ def init_documents(db):
                         new TEXT, author TEXT, changed_at TEXT)""",
     ):
         db.execute("CREATE TABLE IF NOT EXISTS " + definition)
+    db.execute("CREATE INDEX IF NOT EXISTS doc_trash_expiry ON doc_row_trash(deleted_at)")
     db.execute("CREATE INDEX IF NOT EXISTS doc_history_idx ON doc_changes(row_id, field)")
     db.execute("CREATE INDEX IF NOT EXISTS doc_versions_idx ON doc_versions(file_id)")
+
+
+TRASH_SECONDS = 30 * 86400
+
+
+def move_to_trash(db, row, user):
+    # The caller holds BEGIN IMMEDIATE and has compared the displayed values.
+    trash_id = db.execute("""INSERT INTO doc_row_trash
+        (row_id,section,data,created_at,updated_at,deleted_at,deleted_by)
+        VALUES(?,?,?,?,?,?,?)""",
+        (row["id"], row["section"], row["data"], row["created_at"], row["updated_at"],
+         int(time.time()), user["username"])).lastrowid
+    db.execute("DELETE FROM document_rows WHERE id=?", (row["id"],))
+    return trash_id
+
+
+def purge_expired_rows(db):
+    cutoff = int(time.time()) - TRASH_SECONDS
+    if db.execute("SELECT 1 FROM doc_row_trash WHERE deleted_at<=? LIMIT 1", (cutoff,)).fetchone():
+        db.execute("DELETE FROM doc_row_trash WHERE deleted_at<=?", (cutoff,))
 
 
 def stamp():

@@ -190,7 +190,7 @@ def documents_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         .replace("__DRAWER_CSS__", DRAWER_CSS)
         .replace("__DRAWER_HTML__", build_drawer(user, "documents"))
         .replace("__ACCOUNT__", str(user["id"]))
-        .replace("__SECTION_MENU__", build_section_menu())
+        .replace("__SECTION_MENU__", build_section_menu(can_delete))
         .replace("__CAN_EDIT__", "true" if can_edit else "false")
         .replace("__CAN_UPLOAD__", "true" if can_upload else "false")
         .replace("__CAN_DELETE__", "true" if can_delete else "false")
@@ -244,6 +244,17 @@ def update_schema(section: str, payload: SchemaUpdate, request: Request, db: sql
                                ON r.id=h.row_id WHERE r.section=?""", (section,)).fetchall():
         field = changes.get(change["field"], "Удалено · " + change["field"])
         db.execute("UPDATE doc_changes SET field=? WHERE id=?", (field, change["id"]))
+    # Follow column renames in the trash as well. Never silently drop a saved field.
+    for saved in db.execute("SELECT id,row_id,data FROM doc_row_trash WHERE section=?", (section,)).fetchall():
+        old = json.loads(saved["data"])
+        renamed = {changes.get(k, k): v for k, v in old.items()}
+        if len(renamed) != len(old):
+            raise HTTPException(409, "Конфликт имён столбцов в корзине строк")
+        db.execute("UPDATE doc_row_trash SET data=? WHERE id=?",
+                   (json.dumps(renamed, ensure_ascii=False), saved["id"]))
+        for entry in db.execute("SELECT id,field FROM doc_changes WHERE row_id=?", (saved["row_id"],)).fetchall():
+            db.execute("UPDATE doc_changes SET field=? WHERE id=?",
+                       (changes.get(entry["field"], entry["field"]), entry["id"]))
     rows = db.execute("SELECT id, data FROM document_rows WHERE section = ?", (section,)).fetchall()
     for r in rows:
         old_data = json.loads(r["data"])
@@ -308,7 +319,9 @@ def update_row(row_id: int, item: RowUpdate, request: Request, db: sqlite3.Conne
 
 def next_number(db, section, field):
     values = (str(json.loads(row[0]).get(field, "")) for row in
-              db.execute("SELECT data FROM document_rows WHERE section=?", (section,)))
+              db.execute("""SELECT data FROM document_rows WHERE section=? UNION ALL
+                            SELECT data FROM doc_row_trash WHERE section=? AND deleted_at>?""",
+                         (section, section, int(time.time()) - docs.TRASH_SECONDS)))
     return 1 + max((int(v) for v in values if v.isdecimal() and len(v) < 16), default=0)
 
 
@@ -323,6 +336,8 @@ def write_row(db, row, data, previous, user):
 
 @router.get("/api/documents/rows/{row_id}/history")
 def history(row_id: int, field: str, db: sqlite3.Connection = Depends(get_db)):
+    if not db.execute("SELECT 1 FROM document_rows WHERE id=?", (row_id,)).fetchone():
+        raise HTTPException(404, "Строка недоступна")
     return [dict(r) for r in db.execute(
         "SELECT * FROM doc_changes WHERE row_id=? AND field=? ORDER BY id DESC", (row_id, field))]
 
@@ -363,7 +378,7 @@ def paste_range(section: str, payload: dict, request: Request, db: sqlite3.Conne
                 require_perm(request, db, "docs.delete")
                 if json.loads(row["data"]) != change["previous"]:
                     raise HTTPException(409, "Строка уже изменена")
-                db.execute("DELETE FROM document_rows WHERE id=?", (ref,))
+                docs.move_to_trash(db, row, user)
                 continue
             write_row(db, row, data, change["previous"], user)
         result.append(dict(id=ref, data=data, deadlines=docs.deadlines(data)))
@@ -384,12 +399,52 @@ def export_sheet(section: str, ids: List[int], pdf: bool = False, db: sqlite3.Co
 
 
 @router.delete("/api/documents/rows/{row_id}")
-def delete_row(row_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "docs.delete")
-    db.execute("DELETE FROM document_rows WHERE id = ?", (row_id,))
-    record_change(db, request, "document", "Удалена строка", "delete")
+def delete_row(row_id: int, request: Request, payload: Optional[dict] = None,
+               db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
+    user = require_perm(request, db, "docs.delete")
+    row = db.execute("SELECT * FROM document_rows WHERE id=?", (row_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Строка уже удалена")
+    if not payload or payload.get("previous") != json.loads(row["data"]):
+        raise HTTPException(409, "Строка изменилась. Проверьте свежие данные перед удалением.")
+    trash_id = docs.move_to_trash(db, row, user)
+    record_change(db, request, "document", "Строка перенесена в корзину", "delete")
     db.commit()
-    return {"status": "ok"}
+    return {"status": "ok", "trash_id": trash_id}
+
+
+@router.get("/api/documents/row-trash")
+def row_trash(request: Request, db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "docs.delete")
+    now = int(time.time())
+    return [dict(id=r["id"], section=r["section"], data=json.loads(r["data"]), author=r["deleted_by"],
+                 deleted=datetime.fromtimestamp(r["deleted_at"]).strftime("%d.%m.%Y %H:%M"),
+                 expires=datetime.fromtimestamp(r["deleted_at"] + docs.TRASH_SECONDS).strftime("%d.%m.%Y %H:%M"))
+            for r in db.execute("SELECT * FROM doc_row_trash WHERE deleted_at>? ORDER BY id DESC",
+                                (now - docs.TRASH_SECONDS,))]
+
+
+@router.post("/api/documents/row-trash/{trash_id}/restore")
+def restore_row(trash_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
+    require_perm(request, db, "docs.delete")
+    row = db.execute("SELECT * FROM doc_row_trash WHERE id=? AND deleted_at>?",
+                     (trash_id, int(time.time()) - docs.TRASH_SECONDS)).fetchone()
+    if not row:
+        raise HTTPException(404, "Строка уже восстановлена или срок хранения истёк")
+    cols = {c["name"] for c in get_schema(db)[row["section"]].get("cols", [])}
+    missing = [k for k, v in json.loads(row["data"]).items() if k not in cols and v not in (None, "")]
+    if missing:
+        raise HTTPException(409, "Сначала верните столбцы в таблицу — " + ", ".join(missing))
+    if db.execute("SELECT 1 FROM document_rows WHERE id=?", (row["row_id"],)).fetchone():
+        raise HTTPException(409, "Номер строки уже занят. Данные в корзине сохранены.")
+    db.execute("""INSERT INTO document_rows(id,section,data,created_at,updated_at) VALUES(?,?,?,?,?)""",
+               (row["row_id"], row["section"], row["data"], row["created_at"], row["updated_at"]))
+    db.execute("DELETE FROM doc_row_trash WHERE id=?", (trash_id,))
+    record_change(db, request, "document", f"Восстановлена строка №{row['row_id']} · {row['section']}")
+    db.commit()
+    return {"status": "ok", "id": row["row_id"], "section": row["section"]}
 
 
 @router.get("/api/documents/{section}/files")

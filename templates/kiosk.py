@@ -296,7 +296,7 @@ section{padding:20px;background:var(--surface-0);border:1px solid var(--border-c
   .kiosk .filters select{min-width:116px}
 }
 """
-JS = """
+JS = (Path(__file__).resolve().parents[1] / "static/js/activity.js").read_text(encoding="utf-8") + """
 const wishes = ['Хорошего дня!', 'Пусть всё получится с первого раза!', 'Лёгкой смены!', 'Удачи в делах!', 'Пусть сегодня всё идёт по плану!', 'Приятных новостей!', 'Пусть хватит времени и на кофе!'];
 let wishIndex = Math.floor(Math.random()*wishes.length);
 function wish() {
@@ -353,12 +353,12 @@ async function readKiosk(url,catalog=false){
 async function refreshCount(){
   const version=++statusVersion;
   try{
-    const {active,finished,recipients,photos}=await readKiosk('/api/kiosk/inventory?recipients=true');
+    const {active,finished,caption,recipients,photos}=await readKiosk('/api/kiosk/inventory?recipients=true');
     if(version===statusVersion && !busy && recipients)syncRecipients(recipients,photos);
     if(version!==statusVersion)return;
     $('activity').hidden=!active;
     $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
-    $('count-date').textContent=finished?'Последняя инвентаризация · '+finished:'Завершённых инвентаризаций пока нет';
+    $('count-date').textContent=caption||(finished?'Последняя инвентаризация · '+finished:'Завершённых инвентаризаций пока нет');
   }catch{
     if(version!==statusVersion)return;
     $('activity').hidden=false;

@@ -8,6 +8,7 @@ from database import get_db
 from security import require_perm, record_change
 
 router = APIRouter(prefix="/api/printers")
+SESSION_CHECK_INTERVAL = 30
 
 
 class PrinterInput(BaseModel):
@@ -312,7 +313,22 @@ async def camera_ws(printer_id: int, websocket: WebSocket):
                     event = await websocket.receive()
                     if event["type"] == "websocket.disconnect":
                         return
-            tasks = [asyncio.create_task(forward()), asyncio.create_task(watch())]
+            def still_allowed():
+                from security import get_session_user, user_can
+                with closing(sqlite3.connect(DB_NAME)) as db:
+                    db.row_factory = sqlite3.Row
+                    user = get_session_user(websocket, db)
+                    return user_can(user, "menu.printers") and user_can(user, "printers.camera")
+
+            async def watch_session():
+                # Do not keep a session alive by streaming video.
+                while True:
+                    await asyncio.sleep(SESSION_CHECK_INTERVAL)
+                    if not await asyncio.to_thread(still_allowed):
+                        return
+
+            tasks = [asyncio.create_task(forward()), asyncio.create_task(watch()),
+                     asyncio.create_task(watch_session())]
             try:
                 await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
             finally:

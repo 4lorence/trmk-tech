@@ -49,10 +49,26 @@ def make_session(user_id, request, db):
     return token
 
 
+def idle_seconds(user, cfg):
+    """Unattended displays must have a dedicated, limited account."""
+    if cfg["keep_kiosk"] and is_kiosk(user):
+        return 0
+    if cfg["keep_farm"] and user.get("role") == "user":
+        perms = user_perms_set(user)
+        if "menu.printers" in perms and perms <= {"menu.printers", "printers.camera"}:
+            return 0
+    return cfg["idle"] * 60
+
+
 def expire(db, now):
-    idle = settings(db)["idle"]
-    db.execute("DELETE FROM admin_sessions WHERE started<=? OR (? > 0 AND seen<=?)",
-               (now - 30 * 86400, idle, now - idle * 60))
+    cfg = settings(db)
+    db.execute("DELETE FROM admin_sessions WHERE started<=?", (now - 30 * 86400,))
+    if cfg["idle"]:
+        sessions = db.execute("""SELECT s.id,u.role,u.permissions FROM admin_sessions s
+            JOIN users u ON u.id=s.uid WHERE s.seen<=?""", (now - cfg["idle"] * 60,)).fetchall()
+        db.executemany("DELETE FROM admin_sessions WHERE id=?",
+                       ((sid,) for sid, role, perms in sessions
+                        if idle_seconds(dict(role=role, permissions=perms), cfg)))
 
 
 def get_session_user(request: Request, db: sqlite3.Connection, touch=False) -> Optional[dict]:
@@ -65,17 +81,26 @@ def get_session_user(request: Request, db: sqlite3.Connection, touch=False) -> O
         WHERE s.token=? AND COALESCE(p.blocked,0)<=?""", (key, now)).fetchone()
     if not row:
         return None
-    idle = settings(db)["idle"]
-    if now - row["started"] >= 30 * 86400 or (idle and now - row["seen"] >= idle * 60):
+    user = dict(row)
+    idle = idle_seconds(user, settings(db))
+    if now - row["started"] >= 30 * 86400 or (idle and now - row["seen"] >= idle):
         if touch:
             db.execute("DELETE FROM admin_sessions WHERE token=?", (key,))
             db.commit()
         return None
-    if touch and now - row["seen"] >= 60:
-        db.execute("UPDATE admin_sessions SET seen=? WHERE token=?", (now, key))
-        db.execute("UPDATE admin_profiles SET last_seen=? WHERE uid=?", (now, row["id"]))
+    if touch and now - row["seen"] >= (1 if idle else 60):
+        # Only explicit activity can extend idle time. Never move a timestamp backwards.
+        db.execute("UPDATE admin_sessions SET seen=? WHERE token=? AND seen<?", (now, key, now))
+        db.execute("UPDATE admin_profiles SET last_seen=? WHERE uid=? AND COALESCE(last_seen,0)<?",
+                   (now, row["id"], now))
         db.commit()
-    return dict(row)
+        user["seen"] = now
+    if request.url.path == "/api/session/activity":
+        remaining = row["started"] + 30 * 86400 - now
+        if idle:
+            remaining = min(remaining, user["seen"] + idle - now)
+        request.state.activity = dict(remaining=remaining, idle=idle, uid=user["id"])
+    return user
 
 
 def user_perms_set(user: Optional[dict]) -> set:

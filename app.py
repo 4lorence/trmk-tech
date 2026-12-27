@@ -101,7 +101,7 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             status_code = response.status_code
             
             # Частый опрос терминалов не должен постоянно писать на SD-карту.
-            poll = request.method == "GET" and (
+            poll = request.url.path == "/api/session/activity" or request.method == "GET" and (
                 request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/models/counts",
                                      "/api/printers/status", "/api/notifications")
                 or (request.url.path == "/api/items" and status_code == 304)
@@ -196,7 +196,12 @@ SECTION_PATHS = {
 def session_user(request):
     with closing(sqlite3.connect(DB_NAME)) as db:
         db.row_factory = sqlite3.Row
-        return get_session_user(request, db, touch=not (request.method == "GET" and request.url.path == "/api/notifications"))
+        activity = (request.method == "POST" and request.url.path == "/api/session/activity"
+                    and request.headers.get("content-type", "").split(";")[0] == "application/json")
+        navigation = (request.method == "GET" and request.headers.get("sec-fetch-user") == "?1"
+                      and request.headers.get("sec-fetch-mode") == "navigate"
+                      and not request.url.path.startswith(("/api/", "/static/")))
+        return get_session_user(request, db, touch=activity or navigation)
 
 
 @app.middleware("http")
@@ -221,7 +226,7 @@ async def access_control(request: Request, call_next):
     else:
         kiosk_path = path == "/kiosk" or path.startswith("/api/kiosk/")
         if is_kiosk(user):
-            if not kiosk_path:
+            if not kiosk_path and path != "/api/session/activity":
                 if page:
                     return RedirectResponse("/kiosk", status_code=303)
                 return JSONResponse({"detail": "Доступен только киоск"}, status_code=403)
@@ -243,6 +248,11 @@ async def access_control(request: Request, call_next):
     if not path.startswith("/static/") or path.startswith("/static/uploads/"):
         response.headers["Cache-Control"] = "private, no-store"
     return response
+
+
+@app.api_route("/api/session/activity", methods=["GET", "POST"], include_in_schema=False)
+async def session_activity(request: Request):
+    return request.state.activity
 
 
 from routers.notifications import router as notifications_router

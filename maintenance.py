@@ -22,7 +22,8 @@ DB = Path(DB_NAME)
 LOCAL = Path("backups")
 PENDING = LOCAL / "restore.json"
 ROOTS = (Path("static/uploads"), Path("model_files"))
-DEFAULTS = dict(daily=True, hour=3, retention=30, idle=0, disk=10, temperature=75)
+DEFAULTS = dict(daily=True, hour=3, retention=30, idle=0, disk=10, temperature=75,
+                keep_kiosk=False, keep_farm=False)
 NAME = re.compile(r"(daily|manual|upgrade|safety)-\d{8}-\d{6}-[a-f0-9]{8}\.zip")
 LOG = logging.getLogger(__name__)
 
@@ -212,12 +213,22 @@ def backup(kind="manual", actor=SYSTEM):
             raise
 
 
+def clean_row_trash():
+    from document_tools import purge_expired_rows
+    with closing(sqlite3.connect(DB)) as db, db:
+        purge_expired_rows(db)
+
+
 async def scheduler():
     while True:
         try:
             await asyncio.to_thread(backup, "daily")
         except Exception:
             LOG.exception("Ошибка резервного копирования")
+        try:
+            await asyncio.to_thread(clean_row_trash)
+        except Exception:
+            LOG.exception("Не удалось очистить корзину строк")
         await asyncio.sleep(900)
 
 

@@ -7,7 +7,7 @@ from typing import Optional
 from uuid import UUID
 from fastapi import Response, Request
 from security import is_kiosk, staff_names
-from inventory import current_count, stock_rows, last_count, require_balance, amount
+from inventory import current_count, stock_rows, last_count, count_summary, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import HTMLResponse, JSONResponse
@@ -68,7 +68,10 @@ def kiosk_inventory(response: Response, recipients: bool = False, db: sqlite3.Co
                 "id": row["id"],
                 "author": row["username"] or "Пользователь удалён",
             }
-        status = {"active": active, "finished": last_count(db)}
+        summary = count_summary(db)
+        status = {"active": active, "finished": summary["full"]}
+        if summary["caption"]:
+            status["caption"] = summary["caption"]
         if recipients:
             status["recipients"] = staff_names(db, "kiosk")
             visible = set(status["recipients"])

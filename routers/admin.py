@@ -215,13 +215,17 @@ class Settings(BaseModel):
     disk: int = Field(ge=1, le=90)
     temperature: int = Field(ge=40, le=100)
     idle: int = Field(ge=0, le=43200)
+    keep_kiosk: StrictBool = False
+    keep_farm: StrictBool = False
 
 
 @router.put("/api/admin/settings")
 def update_settings(data: Settings, request: Request, db=Depends(get_db)):
     admin = _require_admin(request, db)
     with db:
-        encoded = json.dumps(data.model_dump() if hasattr(data, "model_dump") else data.dict())
+        # Keep new switches when saving an older, already open settings form.
+        patch = data.model_dump(exclude_unset=True) if hasattr(data, "model_dump") else data.dict(exclude_unset=True)
+        encoded = json.dumps({**m.settings(db), **patch})
         expire(db, int(time.time()))
         m.meta(db, "settings", encoded)
         m.audit(db, admin, "Настройки сайта · " + encoded)

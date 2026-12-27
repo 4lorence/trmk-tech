@@ -30,6 +30,7 @@ class ArticleCreate(BaseModel):
     content: str
 
 class ArticleUpdate(BaseModel):
+    previous: Optional[ArticleCreate] = None
     category: Optional[str] = None
     title: Optional[str] = None
     content: Optional[str] = None
@@ -113,7 +114,14 @@ def get_articles(q: str = "", db: sqlite3.Connection = Depends(get_db)):
 
 @router.get("/api/info/articles/{article_id}")
 def get_article(article_id: int, db: sqlite3.Connection = Depends(get_db)):
-    article = db.execute("SELECT * FROM info_articles WHERE id = ?", (article_id,)).fetchone()
+    return article_view(db, article_id)
+
+
+def article_view(db, article_id):
+    # The version must describe the very same content as the one displayed.
+    article = db.execute("""SELECT a.*,
+        (SELECT COALESCE(MAX(id),0) FROM info_versions WHERE article_id=a.id) AS last_edit
+        FROM info_articles a WHERE a.id=?""", (article_id,)).fetchone()
     if not article:
         raise HTTPException(status_code=404, detail="Статья не найдена")
     
@@ -123,6 +131,8 @@ def get_article(article_id: int, db: sqlite3.Connection = Depends(get_db)):
     res = dict(article)
     res["files"] = [dict(f) for f in files]
     res["comments"] = [dict(c) for c in comments]
+    res["delete_version"] = dict(edit=res.pop("last_edit"), files=[f["id"] for f in files],
+                                 comments=[c["id"] for c in comments])
     return res
 
 
@@ -215,31 +225,72 @@ def create_article(data: ArticleCreate, request: Request, db: sqlite3.Connection
     return {"status": "ok", "id": cur.lastrowid}
 
 
+@router.get("/api/info/articles/{article_id}/versions")
+def article_versions(article_id: int, request: Request, version: int = 0,
+                     db: sqlite3.Connection = Depends(get_db)):
+    require_perm(request, db, "info.edit")
+    if not db.execute("SELECT 1 FROM info_articles WHERE id=?", (article_id,)).fetchone():
+        raise HTTPException(404, "Статья удалена")
+    if version:
+        row = db.execute("SELECT title, category, content FROM info_versions WHERE article_id=? AND id=?",
+                         (article_id, version)).fetchone()
+        if not row:
+            raise HTTPException(404, "Версия не найдена")
+        return dict(row)
+    return [dict(row) for row in db.execute(
+        "SELECT id, title, replaced_at, replaced_by FROM info_versions WHERE article_id=? ORDER BY id DESC",
+        (article_id,))]
+
+
 @router.patch("/api/info/articles/{article_id}")
 def update_article(article_id: int, data: ArticleUpdate, request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "info.edit")
-    updates, params = [], []
-    if data.category is not None: updates.append("category = ?"); params.append(data.category)
-    if data.title is not None: updates.append("title = ?"); params.append(data.title.strip())
-    if data.content is not None: updates.append("content = ?"); params.append(data.content)
-    
-    if not updates: return {"status": "no_change"}
-    
+    db.execute("BEGIN IMMEDIATE")
+    user = require_perm(request, db, "info.edit")
+    row = db.execute("SELECT title, category, content FROM info_articles WHERE id=?", (article_id,)).fetchone()
+    if not row:
+        raise HTTPException(404, "Статья удалена. Текст остался в редакторе.")
+    if data.previous is None:
+        raise HTTPException(409, "Скопируйте изменения и заново откройте статью.")
+    current = dict(row)
+    merged = current.copy()
+    conflicts = []
+    for field in current:
+        value = getattr(data, field)
+        before = getattr(data.previous, field)
+        if value is None or value == before:
+            continue
+        if field == "title":
+            value = value.strip()
+            if not value:
+                raise HTTPException(422, "Введите заголовок")
+        if current[field] not in (before, value):
+            conflicts.append(field)
+        merged[field] = value
+    if conflicts:
+        raise HTTPException(409, dict(fields=conflicts, current=current))
+    if merged == current:
+        return {"status": "no_change"}
+
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
-    updates.append("updated_at = ?"); params.append(now)
-    params.append(article_id)
-    
-    db.execute(f"UPDATE info_articles SET {', '.join(updates)} WHERE id = ?", params)
+    db.execute("""INSERT INTO info_versions(article_id,title,category,content,replaced_by,replaced_at)
+                  VALUES(?,?,?,?,?,?)""",
+               (article_id, row["title"], row["category"], row["content"], user["username"], now))
+    db.execute("UPDATE info_articles SET title=?,category=?,content=?,updated_at=? WHERE id=?",
+               (merged["title"], merged["category"], merged["content"], now, article_id))
     record_change(db, request, "info", "Изменена статья")
     db.commit()
     return {"status": "ok"}
 
 
 @router.delete("/api/info/articles/{article_id}")
-def delete_article(article_id: int, request: Request, db: sqlite3.Connection = Depends(get_db)):
+def delete_article(article_id: int, request: Request, payload: Optional[dict] = None,
+                   db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     require_perm(request, db, "info.delete")
-    files = db.execute("SELECT filename FROM info_files WHERE article_id = ?", (article_id,)).fetchall()
-    for f in files:
+    article = article_view(db, article_id)
+    if not payload or payload.get("previous") != article["delete_version"]:
+        raise HTTPException(409, "Статья изменилась. Проверьте её перед удалением.")
+    for f in article["files"]:
         path = os.path.join(INFO_UPLOAD_DIR, f["filename"])
         if os.path.exists(path): os.remove(path)
         thumb = os.path.join(INFO_UPLOAD_DIR, f["filename"].replace('.mp4', '.jpg'))
@@ -247,6 +298,7 @@ def delete_article(article_id: int, request: Request, db: sqlite3.Connection = D
         
     db.execute("DELETE FROM info_files WHERE article_id = ?", (article_id,))
     db.execute("DELETE FROM info_comments WHERE article_id = ?", (article_id,))
+    db.execute("DELETE FROM info_versions WHERE article_id=?", (article_id,))
     db.execute("DELETE FROM info_articles WHERE id = ?", (article_id,))
     record_change(db, request, "info", "Удалена статья", "delete")
     db.commit()
@@ -268,6 +320,7 @@ async def upload_info_file(article_id: int, request: Request, file: UploadFile =
         shutil.copyfileobj(file.file, buffer)
 
     file_type = "other"
+    thumb_path = None
     if ext in [".jpg", ".jpeg", ".png", ".webp", ".gif"]:
         file_type = "image"
     elif ext in [".mp4", ".mov", ".avi", ".mkv"]:
@@ -287,6 +340,13 @@ async def upload_info_file(article_id: int, request: Request, file: UploadFile =
             orig_base = os.path.splitext(file.filename)[0]
             file.filename = f"{orig_base}_compressed.mp4"
 
+    # Do not lock SQLite during video conversion. Recheck the parent before attaching.
+    db.execute("BEGIN IMMEDIATE")
+    if not db.execute("SELECT 1 FROM info_articles WHERE id=?", (article_id,)).fetchone():
+        os.remove(filepath)
+        if thumb_path and os.path.exists(thumb_path):
+            os.remove(thumb_path)
+        raise HTTPException(404, "Статья удалена. Файл не прикреплён.")
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     db.execute(
         "INSERT INTO info_files (article_id, filename, original_name, file_type, uploaded_by, created_at) VALUES (?, ?, ?, ?, ?, ?)",
@@ -316,7 +376,10 @@ def delete_info_file(file_id: int, request: Request, db: sqlite3.Connection = De
 # --- КОММЕНТАРИИ ---
 @router.post("/api/info/articles/{article_id}/comments")
 def add_comment(article_id: int, data: CommentCreate, request: Request, db: sqlite3.Connection = Depends(get_db)):
+    db.execute("BEGIN IMMEDIATE")
     user = require_perm(request, db, "info.comment")
+    if not db.execute("SELECT 1 FROM info_articles WHERE id=?", (article_id,)).fetchone():
+        raise HTTPException(404, "Статья удалена. Комментарий не отправлен.")
     text = data.text.strip()
     if not text: raise HTTPException(status_code=400, detail="Комментарий не может быть пустым")
     

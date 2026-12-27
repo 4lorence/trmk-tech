@@ -228,6 +228,11 @@ def init_db() -> None:
                 updated_at TEXT
             )
         """)
+        c.execute("""CREATE TABLE IF NOT EXISTS info_versions(
+            id INTEGER PRIMARY KEY AUTOINCREMENT, article_id INTEGER NOT NULL,
+            title TEXT NOT NULL, category TEXT NOT NULL, content TEXT NOT NULL,
+            replaced_by TEXT NOT NULL, replaced_at TEXT NOT NULL)""")
+        c.execute("CREATE INDEX IF NOT EXISTS info_version_index ON info_versions(article_id,id)")
         c.execute("""
             CREATE TABLE IF NOT EXISTS info_files (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -365,6 +370,8 @@ def init_db() -> None:
             removed INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(token,sheet)
         )""")
         migrate_unit_stock(c)
+        from inventory import migrate_coverage
+        migrate_coverage(c)
         from stock_details import migrate_cards
         migrate_cards(c)
         c.execute("CREATE INDEX IF NOT EXISTS idx_tech_balance ON tech_warehouse_moves(archived,name,category,unit,id,operation,qty)")
