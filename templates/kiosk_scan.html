@@ -1,0 +1,20 @@
+<dialog id="scanDialog" aria-labelledby="scanHeading">
+  <div class="scan-title">
+    <h2 id="scanHeading">Подключить телефон</h2>
+    <button id="scanClose" aria-label="Закрыть">×</button>
+  </div>
+  <div id="scanConnect">
+    <p>Наведите камеру телефона на код. Откройте ссылку и разрешите доступ к камере.</p>
+    <div id="pairCode"></div>
+    <small id="pairTime"></small>
+    <button id="pairAgain" hidden>Новый QR-код</button>
+    <p class="scan-tip">На телефоне сканируйте этикетки. Для списания вернитесь к киоску и выберите получателя.</p>
+  </div>
+  <div id="scanPreview" hidden>
+    <p id="scanHint"></p>
+    <div id="scanLines"></div>
+    <button class="scan-primary" id="scanTake">Открыть для выдачи</button>
+    <button id="scanCancel">Отключить телефон</button>
+  </div>
+  <p id="scanError" role="alert"></p>
+</dialog>

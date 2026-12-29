@@ -494,8 +494,9 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<link rel="stylesheet" href="/static/stock-actions.css?v=55">
-<script src="/static/js/stock-actions.js?v=55" defer></script>
+<link rel="stylesheet" href="/static/stock-actions.css?v=56">
+<script src="/static/js/labels.js?v=56" defer></script>
+<script src="/static/js/stock-actions.js?v=56" defer></script>
 <script src="/static/js/stock.js?v=55" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>

@@ -38,20 +38,20 @@
 #stockLabel article>* {min-width:0;max-width:100%}
 #stockLabel article div {width:min(222px,100%)}
 #stockLabel svg {display:block;width:100%;height:auto;aspect-ratio:1}
-#stockLabel :is(span,small) {font-size:13px}
+#stockLabel article :is(span,small) {color:#36445a;font-size:13px}
 #stockLabel a {text-decoration:none}
 @media print {
-  html:has(#stockLabel[open]),body.stock-page:has(#stockLabel[open]) {
+  html:has(#stockLabel[open]),body:is(.stock-page,.models):has(#stockLabel[open]) {
     background:white!important;padding:0!important;margin:0!important;overflow:visible!important;height:auto!important
   }
   body:has(#stockLabel[open]) > :not(#stockLabel),
   body:has(#stockLabel[open]) #stockCard,#stockLabel :is(header,footer,p) {display:none!important}
   #stockCard::backdrop,#stockLabel::backdrop {display:none!important;background:none!important}
-  body.stock-page #stockLabel[open] {
+  body:is(.stock-page,.models) #stockLabel[open] {
     position:static;inset:auto;margin:0;padding:0;border:none;width:62mm;max-width:100%;
     max-height:none;overflow:visible;box-shadow:none;background:white
   }
   #stockLabel article {font-size:11pt;padding:2mm;border-radius:2mm;color:black}
   #stockLabel article div {width:38mm}
-  #stockLabel :is(small,span) {font-size:9pt}
+  #stockLabel article :is(small,span) {font-size:9pt;color:black}
 }

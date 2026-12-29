@@ -74,8 +74,12 @@ def expire(db, now):
 def get_session_user(request: Request, db: sqlite3.Connection, touch=False) -> Optional[dict]:
     if not request.cookies.get("session"):
         return None
+    return session_user_by_key(db, session_key(request), request, touch)
+
+
+def session_user_by_key(db, key, request=None, touch=False):
+    """Проверка владельца связанного устройства не продлевает его сеанс."""
     now = int(time.time())
-    key = session_key(request)
     row = db.execute("""SELECT u.*, s.seen, s.started, p.avatar IS NOT NULL AS has_avatar FROM admin_sessions s
         JOIN users u ON u.id=s.uid LEFT JOIN admin_profiles p ON p.uid=u.id
         WHERE s.token=? AND COALESCE(p.blocked,0)<=?""", (key, now)).fetchone()
@@ -95,7 +99,7 @@ def get_session_user(request: Request, db: sqlite3.Connection, touch=False) -> O
                    (now, row["id"], now))
         db.commit()
         user["seen"] = now
-    if request.url.path == "/api/session/activity":
+    if request is not None and request.url.path == "/api/session/activity":
         remaining = row["started"] + 30 * 86400 - now
         if idle:
             remaining = min(remaining, user["seen"] + idle - now)

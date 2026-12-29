@@ -35,6 +35,7 @@ from routers.admin import router as admin_router
 from routers.warehouse import router as warehouse_router
 from routers.tech_warehouse import router as tech_warehouse_router
 from routers.kiosk import router as kiosk_router
+from routers.scan import router as scan_router, PHONE_PATHS
 from routers.documents import router as documents_router
 from routers.models import router as models_router
 from routers.printers import router as printers_router
@@ -104,7 +105,8 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             
             # Частый опрос терминалов не должен постоянно писать на SD-карту.
             poll = request.url.path == "/api/session/activity" or request.method == "GET" and (
-                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/models/counts",
+                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/kiosk/scan",
+                                     "/api/scan/state", "/api/models/counts",
                                      "/api/printers/status", "/api/notifications")
                 or (request.url.path == "/api/items" and status_code == 304)
                 or request.url.path.endswith("/inventory/status"))
@@ -211,6 +213,15 @@ async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
     if request.method in ("GET", "HEAD") and request.url.path in PWA_ASSETS:
         return await call_next(request)
+    # Только оболочка сканера и узкий API с собственным одноразовым подключением.
+    # Ни один обычный маршрут киоска или склада сюда не входит.
+    if (request.method, request.url.path) in PHONE_PATHS:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
+        return response
     resource = path.startswith(("/api/", "/static/"))
     page = request.method == "GET" and not resource
     user = None
@@ -274,6 +285,7 @@ app.include_router(admin_router)
 app.include_router(warehouse_router)
 app.include_router(tech_warehouse_router)
 app.include_router(kiosk_router)
+app.include_router(scan_router)
 app.include_router(documents_router)
 app.include_router(models_router)
 app.include_router(printers_router)

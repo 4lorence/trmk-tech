@@ -376,6 +376,14 @@ def init_db() -> None:
         migrate_cards(c)
         from stock_labels import migrate_labels
         migrate_labels(c)
+        # Отдельные краткоживущие корзины. Существующие выдачи и справочники не меняются.
+        c.execute("""CREATE TABLE IF NOT EXISTS kiosk_scans (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, invite TEXT UNIQUE,
+            phone TEXT UNIQUE, state TEXT NOT NULL, expires INTEGER NOT NULL,
+            revision INTEGER NOT NULL DEFAULT 0, items TEXT NOT NULL DEFAULT '[]')""")
+        c.execute("CREATE INDEX IF NOT EXISTS scan_owner ON kiosk_scans(owner, expires)")
+        c.execute("""CREATE TABLE IF NOT EXISTS model_labels (
+            model_id INTEGER PRIMARY KEY REFERENCES print_models(id), token TEXT NOT NULL UNIQUE)""")
         c.execute("CREATE INDEX IF NOT EXISTS idx_tech_balance ON tech_warehouse_moves(archived,name,category,unit,id,operation,qty)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_unit_issue ON unit_moves(COALESCE(issue_id,-id))")
         c.execute("CREATE INDEX IF NOT EXISTS idx_visit_lookup ON visit_log(user_name,path,created_at)")

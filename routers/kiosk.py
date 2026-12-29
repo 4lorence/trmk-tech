@@ -6,7 +6,8 @@ import sqlite3
 from typing import Optional
 from uuid import UUID
 from fastapi import Response, Request
-from security import is_kiosk, staff_names
+from security import is_kiosk, staff_names, session_key
+from kiosk_scan import finish_scan, has_scans
 from inventory import current_count, stock_rows, last_count, count_summary, require_balance, amount
 from datetime import datetime
 from fastapi import APIRouter, Depends, HTTPException
@@ -46,6 +47,8 @@ class Basket(BaseModel):
     request_id: Optional[UUID] = None
     user_name: str
     items: list[TakeLine]
+    scan_id: Optional[int] = None
+    scan_revision: Optional[int] = None
 
 
 @router.get("/kiosk", response_class=HTMLResponse)
@@ -56,7 +59,7 @@ def kiosk_page(terminal=Depends(require_terminal), db: sqlite3.Connection = Depe
 
 
 @router.get("/api/kiosk/inventory")
-def kiosk_inventory(response: Response, recipients: bool = False, db: sqlite3.Connection = Depends(get_db)):
+def kiosk_inventory(request: Request, response: Response, recipients: bool = False, db: sqlite3.Connection = Depends(get_db)):
     """Статус пересчёта и, по запросу терминала, актуальные имена получателей."""
     response.headers["Cache-Control"] = "no-store"
     with db:
@@ -73,6 +76,7 @@ def kiosk_inventory(response: Response, recipients: bool = False, db: sqlite3.Co
         if summary["caption"]:
             status["caption"] = summary["caption"]
         if recipients:
+            status["has_scans"] = has_scans(db, session_key(request))
             status["recipients"] = staff_names(db, "kiosk")
             visible = set(status["recipients"])
             photos = db.execute("""SELECT u.id, u.username FROM users u JOIN admin_profiles p
@@ -122,11 +126,16 @@ def kiosk_take(
 
 @router.post("/api/kiosk/basket")
 def kiosk_basket(
-    data: Basket,
+    request: Request, data: Basket,
     terminal=Depends(require_terminal),
     db: sqlite3.Connection = Depends(get_db),
 ):
-    return issue(db, terminal, data.user_name, data.items, data.request_id)
+    scan = None
+    if data.scan_id is not None:
+        if data.request_id is None or data.scan_revision is None:
+            raise HTTPException(422, "Обновите корзину телефона.")
+        scan = (session_key(request), data.scan_id, data.scan_revision)
+    return issue(db, terminal, data.user_name, data.items, data.request_id, scan)
 
 
 @router.post("/api/kiosk/resolve/{request_id}")
@@ -142,7 +151,7 @@ def resolve_issue(request_id: UUID, terminal=Depends(require_terminal), db: sqli
     return {"status": "ok" if number is not None else "cancelled", "id": number}
 
 
-def issue(db, terminal, username, lines, request_id=None):
+def issue(db, terminal, username, lines, request_id=None, scan=None):
     uname = username.strip()
     if not lines:
         raise HTTPException(422, "Корзина пуста")
@@ -170,6 +179,8 @@ def issue(db, terminal, username, lines, request_id=None):
             identity = [uname, sorted(positions.items())]
             if prints:
                 identity.append(sorted(prints.items()))
+            if scan:
+                identity.append(scan)
             canonical = json.dumps(identity)
             fingerprint = hashlib.sha256(canonical.encode()).hexdigest()
             previous = db.execute(
@@ -180,6 +191,9 @@ def issue(db, terminal, username, lines, request_id=None):
                     raise HTTPException(409, "Запрос отменён или состав выдачи изменился.")
                 return {"status": "ok", "count": len(positions) + len(prints), "id": previous[0]}
 
+        # Статус корзины и расход фиксируются одной транзакцией, включая смешанные выдачи.
+        if scan:
+            finish_scan(db, scan, positions, prints, terminal)
         if uname not in staff_names(db, "kiosk"):
             raise HTTPException(422, "Выберите сотрудника из списка")
 

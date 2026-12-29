@@ -12,6 +12,7 @@ from PIL import Image
 
 from database import get_db
 from security import require_perm, user_can
+from stock_labels import public_origin, qr_encoder, qr_matrix
 from templates.models import models_page
 
 router = APIRouter()
@@ -289,6 +290,23 @@ def archive(mid: int, archived: bool = Form(...), revision: int = Form(...),
         audit(db, user, mid, 'delete' if archived else 'restore',
               ('В архив · ' if archived else 'Из архива · ') + row['title'])
     return {'archived': archived}
+
+
+@router.post('/api/models/{mid}/label')
+def model_label(mid: int, request: Request, revision: int, user=Depends(viewer), db=Depends(get_db)):
+    check(user, 'edit')
+    encoder = qr_encoder()
+    origin = public_origin(request)
+    with db:
+        db.execute('BEGIN IMMEDIATE')
+        model = get_model(db, mid, user)
+        if model['archived'] or revision != model['revision']:
+            raise HTTPException(409, 'Карточка изменилась. Откройте её заново.')
+        db.execute('INSERT OR IGNORE INTO model_labels(model_id,token) VALUES(?,?)', (mid, uuid4().hex))
+        token = db.execute('SELECT token FROM model_labels WHERE model_id=?', (mid,)).fetchone()[0]
+        audit(db, user, mid, 'update', f"{model['title']} · QR-этикетка для киоска")
+    url = f'{origin}/models?label={token}#model-{mid}'
+    return dict(url=url, matrix=qr_matrix(url, encoder))
 
 
 @router.post('/api/models/{mid}/produce')

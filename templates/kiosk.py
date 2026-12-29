@@ -15,6 +15,13 @@ DESIGN_SYSTEM_CSS = (Path(__file__).resolve().parents[1] / "static" / "design-sy
 MOBILE_CSS = (Path(__file__).resolve().parents[1] / "static" / "mobile-glass.css").read_text(encoding="utf-8")
 MOBILE_JS = (Path(__file__).resolve().parents[1] / "static" / "js" / "mobile-glass.js").read_text(encoding="utf-8")
 
+_STATIC = Path(__file__).resolve().parents[1] / "static"
+SCAN_CSS = (_STATIC / "kiosk-scan.css").read_text(encoding="utf-8")
+SCAN_JS = "\n".join((_STATIC / "js" / filename).read_text(encoding="utf-8")
+                    for filename in ("labels.js", "kiosk-scan.js"))
+SCAN_DIALOG = Path(__file__).with_name("kiosk_scan.html").read_text(encoding="utf-8")
+
+
 def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, terminal_id: int = 0) -> str:
     users = "".join(
         f'<button type="button" class="user-chip" aria-pressed="false" data-user="{_esc(u)}">{_esc(u)}</button>'
@@ -26,7 +33,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
 <title>Выдача · ТЭЧ и 3D</title>
 {install_head(kiosk=True)}
-<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}{MOBILE_CSS}</style></head>
+<script>{theme_init}</script><style>{drawer_css}{WORKSPACE_CSS}{CSS}{DESIGN_SYSTEM_CSS}{MOBILE_CSS}{SCAN_CSS}</style></head>
 <body class="kiosk" data-terminal="{terminal_id}" data-version="{KIOSK_VERSION}"><script>{MOBILE_START}</script><main id="screen"><div class="page">
 <header>
 <div class="brand">{MARK}<b>TRMK <span>TECH</span></b></div>
@@ -35,13 +42,17 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <small id="network" role="status">Проверка</small>
 <button id="theme" title="Сменить тему" aria-label="Сменить тему">{ICONS["theme"]}</button>
 <a href="/logout" title="Выйти" aria-label="Выйти">{ICONS["logout"]}<span>Выйти</span></a></header>
+<div id="phoneStrip" role="group" aria-label="Корзины телефонов" hidden></div>
 <div id="activity" role="status" hidden></div>
 <div id="upgrade" role="status" hidden>Доступна новая версия киоска. <button id="reloadKiosk">Обновить киоск</button></div>
 <div id="offline" role="alert" hidden>Не удалось обновить остатки. <button id="retry">Повторить</button></div>
 
 <div class="layout" id="workspace">
 <section class="catalog">
-<h2><span>1</span> Выберите позицию<button id="reset" hidden>Сбросить</button></h2>
+<h2><span>1</span> Выберите позицию
+<button id="pairButton" type="button" aria-haspopup="dialog" aria-controls="scanDialog">
+<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 13v4h3v4m4-8v4h-1m1 3v2m-8-2v2"/></svg>QR-код<b id="phoneCount" hidden></b></button>
+<button id="reset" hidden>Сбросить</button></h2>
 <div id="picker">
 <div class="stock-search"><div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
 <button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-7l2 2M20 2v5h-5"/></svg> Обновить<small id="stockTime">…</small></button></div>
@@ -61,6 +72,7 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <section id="cartPanel">
 <h2><span>3</span> Корзина <b id="cartCount" aria-live="polite">0</b>
 <button id="back">↑ Добавить ещё</button></h2>
+<button id="leaveScan" hidden></button>
 <small id="emptyCart">Нажмите на позицию в списке, чтобы добавить её. Повторное нажатие увеличит количество.</small>
 <div id="basket" role="region" aria-label="Позиции в корзине"></div>
 </section></div></div></div></main>
@@ -73,7 +85,8 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 </div>
 </footer>
 {GLASS_SETTINGS_HTML}
-<script>{JS}</script><script>{MOBILE_JS}</script></body></html>"""
+{SCAN_DIALOG}
+<script>{JS}</script><script>{SCAN_JS}</script><script>{MOBILE_JS}</script></body></html>"""
 
 
 CSS = """
@@ -312,6 +325,7 @@ const $=id=>document.getElementById(id);
 const search=$('searchInput'),submit=$('submitBtn'),list=$('resultsList');
 const fold=s=>s.trim().toLowerCase().replaceAll('ё','е');
 const fmt=n=>n.toLocaleString('ru-RU',{maximumFractionDigits:2});
+let scanBasket=null;
 let items=[],user='',limit=30,busy=false,online=false;
 const storageKey='kiosk-pending-'+document.body.dataset.terminal;
 let pending='';
@@ -356,9 +370,10 @@ async function readKiosk(url,catalog=false){
 async function refreshCount(){
   const version=++statusVersion;
   try{
-    const {active,finished,caption,recipients,photos}=await readKiosk('/api/kiosk/inventory?recipients=true');
+    const {active,finished,caption,recipients,photos,has_scans}=await readKiosk('/api/kiosk/inventory?recipients=true');
     if(version===statusVersion && !busy && recipients)syncRecipients(recipients,photos);
     if(version!==statusVersion)return;
+    if(has_scans)window.trmkScan?.restore();
     $('activity').hidden=!active;
     $('activity').textContent=active?'Идёт инвентаризация №'+active.id+' · Проводит '+active.author:'';
     $('count-date').textContent=caption||(finished?'Последняя инвентаризация · '+finished:'Завершённых инвентаризаций пока нет');
@@ -508,7 +523,7 @@ function update(){
     submit.textContent=busy?'Проверяем…':'Проверить';
     return;
   }
-  submit.disabled=busy||!valid||!user;
+  submit.disabled=busy||!valid||!user||!!scanBasket?.stale;
   submit.textContent=busy?'Списываем…':cart.size?'Списать ('+cart.size+')':'Списать';
 }
 async function loadItems(force=false){
@@ -638,6 +653,7 @@ function resetIssue(){
   $('screen').scrollTop=0;
 }
 $('reset').onclick=()=>{
+  if(scanBasket)return $('leaveScan').click();
   if(cart.size&&!confirm('Очистить корзину и сбросить получателя?'))return;
   resetIssue();search.focus();
 };
@@ -670,7 +686,8 @@ async function checkout(lines){
     let result;
     if(issuing){
       try{
-        result=await send('/api/kiosk/basket',{request_id:pending,items:lines,user_name:user});
+        result=await send('/api/kiosk/basket',{request_id:pending,items:lines,user_name:user,
+          ...(scanBasket?{scan_id:scanBasket.id,scan_revision:scanBasket.revision}:{})});
       }catch{
         submit.textContent='Проверяем…';
       }
@@ -682,6 +699,7 @@ async function checkout(lines){
       const summary=lines?.length===1?lines[0].name+' — '+fmt(lines[0].qty)+' '+lines[0].unit:
         cart.size?'позиций: '+cart.size:'';
       notify(['Списано №'+(result.id<0?'3D'+(-result.id):result.id),summary,user,wish()].filter(Boolean).join(' · '));
+      if(scanBasket)window.trmkScan.finish();
       online=false;resetIssue();
     }else{
       notify(result.detail||'Списания не было. Проверьте корзину перед новой выдачей.',true);
@@ -724,4 +742,5 @@ update();refresh();
 """
 
 KIOSK_VERSION = sha256((JS + CSS + WORKSPACE_CSS + DESIGN_TOKENS + DESIGN_SYSTEM_CSS
-                        + GLASS_SETTINGS_HTML + MOBILE_START + MOBILE_CSS + MOBILE_JS).encode()).hexdigest()[:16]
+                        + GLASS_SETTINGS_HTML + MOBILE_START + MOBILE_CSS + MOBILE_JS
+                        + SCAN_CSS + SCAN_DIALOG + SCAN_JS).encode()).hexdigest()[:16]

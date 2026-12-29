@@ -18,7 +18,9 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script type="module" src="/static/js/models.js?v=52"></script>
+<link rel="stylesheet" href="/static/stock-actions.css?v=56">
+<script src="/static/js/labels.js?v=56" defer></script>
+<script type="module" src="/static/js/models.js?v=56"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
