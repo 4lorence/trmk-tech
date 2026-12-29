@@ -151,6 +151,7 @@ function openSearch() {
   input.value = '';
   searchScopes();
   document.getElementById('searchResults').innerHTML = searchHint('');
+  modal.dispatchEvent(new Event('search-open'));
   input.focus({preventScroll:true});
 }
 
@@ -183,7 +184,9 @@ async function performSearch(val, version) {
     resultsDiv.replaceChildren();
     resultsDiv.scrollTop=0;
     if (!data.length) {
-      resultsDiv.innerHTML = '<div class="ui-empty"><strong>Ничего не найдено</strong><button class="btn btn-ghost">Сбросить поиск</button></div>';
+      const title = document.querySelector('#quickSections:not([hidden]) a')
+        ? 'В записях совпадений нет' : 'Ничего не найдено';
+      resultsDiv.innerHTML = '<div class="ui-empty"><strong>' + title + '</strong><button class="btn btn-ghost">Сбросить поиск</button></div>';
       resultsDiv.querySelector('button').onclick=()=>{
         const input=document.getElementById('globalSearchInput');
         input.value='';searchScopes();input.focus();
@@ -257,12 +260,13 @@ document.addEventListener('keydown', e => {
     }
   }
   if (e.target.id !== 'globalSearchInput' || e.isComposing) return;
-  const items = Array.from(document.querySelectorAll('#searchResults a'));
+  const items = Array.from(document.querySelectorAll('#quickSections:not([hidden]) a, #searchResults a'));
   if (!items.length) return;
   const index = items.findIndex(el => el.classList.contains('chosen'));
   if (e.key === 'Enter') {
     e.preventDefault();
-    items[Math.max(index, 0)].click();
+    // Enter still opens the first search result. Shortcuts require deliberate selection.
+    (items[index] || document.querySelector('#searchResults a'))?.click();
   } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
     e.preventDefault();
     const next = e.key === 'ArrowDown' ? (index + 1) % items.length :

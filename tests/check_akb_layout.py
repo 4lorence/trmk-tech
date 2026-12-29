@@ -112,7 +112,8 @@ def run():
         page.click("#akbFocus")
         assert not page.is_visible("#drawer")
         page.keyboard.press("Escape")
-        page.select_option("#akbStock", "no")
+        page.get_by_role("radio", name="Нет в наличии", exact=True).check()
+        assert page.input_value("#akbStock") == "no"
         assert page.is_visible("#noMatch")
         page.click("#akbReset")
         page.click("[data-sort=quantity]")

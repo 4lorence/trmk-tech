@@ -54,7 +54,8 @@ def run():
         base='http://ux.test'
         page.goto(base+'/tasks')
         page.wait_for_selector('.task-card:visible')
-        page.select_option('#taskFilter','progress')
+        page.get_by_role('radio', name='В работе', exact=True).check()
+        assert page.input_value('#taskFilter') == 'progress'
         assert page.locator('.task-card:visible').count()==1
         assert '1 из 2' in page.inner_text('#taskCount')
         page.fill('#taskSearch','Первая')

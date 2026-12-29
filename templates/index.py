@@ -101,7 +101,7 @@ __DRAWER_HTML__
     </select>
     <button id="clearFilters" class="btn btn-ghost" hidden>Сбросить</button>
     <details id="viewOptions">
-      <summary class="btn btn-ghost">Вид таблицы ▾</summary>
+      <summary class="btn btn-ghost" aria-label="Вид таблицы" title="Вид таблицы"><span>Вид<span class="desk-wide-word"> таблицы</span> ▾</span></summary>
       <div>
         <label>Плотность
           <select id="density" class="select">
@@ -255,13 +255,16 @@ async function undoDelete(id, btn) { btn.disabled = true; try { const r = await 
 
 function esc(s) { return String(s ?? '').replace(/[&<>"']/g, m => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[m])); }
 function badgeFor(u) {
-  if (u === 'Критично') return '<span class="chip chip-crit">🔥 Критично</span>';
-  if (u === 'Срочно')   return '<span class="chip chip-high">⚡ Срочно</span>';
+  if (u === 'Критично') return '<span class="chip chip-crit"><span class="priority-icon" aria-hidden="true">🔥 </span>Критично</span>';
+  if (u === 'Срочно')   return '<span class="chip chip-high"><span class="priority-icon" aria-hidden="true">⚡ </span>Срочно</span>';
   if (u === 'Средняя')  return '<span class="chip chip-med">Средний</span>';
   return '<span class="chip chip-low">Низкий</span>';
 }
 function statusOptions(id, current) {
-  if (!CAN_EDIT_ITEMS) return current === 'purchased' ? 'Куплено' : current === 'archived' ? 'Архив' : 'В ожидании';
+  if (!CAN_EDIT_ITEMS) {
+    const label = current === 'purchased' ? 'Куплено' : current === 'archived' ? 'Архив' : 'В ожидании';
+    return '<span class="reg-readonly ' + esc(current) + '">' + label + '</span>';
+  }
   return `<select class="select reg-status ${esc(current)}" ${statusPending.has(id)?'disabled':''} aria-label="Статус заявки №${id}" onchange="setStatus(${id}, this.value)">
     <option value="active" ${current==='active'?'selected':''}>В ожидании</option>
     <option value="purchased" ${current==='purchased'?'selected':''}>Куплено</option>

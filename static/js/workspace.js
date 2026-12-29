@@ -72,6 +72,8 @@ window.workUI = (() => {
     }
     if(reset){reset.hidden=!active;reset.title='Сбросить фильтры';reset.setAttribute('aria-label','Сбросить фильтры');}
     if(counter){counter.setAttribute('role','status');counter.setAttribute('aria-live','polite');}
+    // Reset, undo and restoration can change values without firing a native change.
+    document.dispatchEvent(new Event('filters-updated'));
   }
 
   // Explicit editor registration; no values are written to storage.

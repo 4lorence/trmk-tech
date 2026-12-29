@@ -575,7 +575,7 @@ document.addEventListener('keydown', e => {{
       </select>
       <input type="hidden" name="tab" value="{_esc(tab)}">
       {search_box(q)}
-      <button type="submit" class="btn btn-ghost">Найти</button>
+      <button type="submit" class="btn btn-ghost" title="Найти" aria-label="Найти"><span>Найти</span><span class="stock-submit-icon" aria-hidden="true" hidden>{ICONS["search"]}</span></button>
       {reset_btn}
     </form>
     {filters}
