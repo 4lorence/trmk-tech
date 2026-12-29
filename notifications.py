@@ -78,7 +78,8 @@ def migrate_notifications(db):
     for name, old_link in (("notice_task_insert", "/tasks"), ("notice_task_reassign", "/tasks"),
                            ("notice_purchase", "/registry"), ("notice_print", "/printers")):
         old = db.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name=?", (name,)).fetchone()
-        if old and f"'{old_link}'" in old[0]:
+        if old and (f"'{old_link}'" in old[0] or
+                    (name == "notice_print" and "INSERT INTO print_receipts" not in old[0])):
             db.execute(f"DROP TRIGGER {name}")
     for sql in (
         """CREATE TABLE IF NOT EXISTS notification_events (
@@ -117,7 +118,12 @@ def migrate_notifications(db):
             SELECT CASE NEW.status WHEN 'finished' THEN 'print_finished' ELSE 'print_error' END,
             'printers', CASE NEW.status WHEN 'finished' THEN 'Печать завершена' ELSE 'Ошибка печати' END,
             name || ' · ' || COALESCE(NULLIF(NEW.task_name,''),NULLIF(NEW.filename,''),'Задание печати'),
-            '/printers#printer-' || NEW.printer_id FROM farm_printers WHERE id=NEW.printer_id; END""",
+            '/printers#printer-' || NEW.printer_id FROM farm_printers WHERE id=NEW.printer_id;
+            INSERT INTO print_receipts(job_id,event_id,printer)
+            SELECT NEW.id,last_insert_rowid(),name FROM farm_printers
+            WHERE id=NEW.printer_id AND NEW.status='finished'
+            AND NOT EXISTS(SELECT 1 FROM print_receipts WHERE job_id=NEW.id);
+          END""",
     ):
         db.execute(sql)
     for store in (UNIT, TECH):

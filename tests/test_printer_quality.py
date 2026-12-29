@@ -49,6 +49,31 @@ class Reports(unittest.TestCase):
         with patch('printer_service.snapshot', return_value=fresh):
             self.assertEqual(job_report(self.db, 1, 1, self.now)['summary'], {'unknown': 1})
 
+    def test_named_lan_print_without_cloud_ids(self):
+        from printer_history import observe
+        state = dict(status="connected", task_id="0", subtask_id="-1", gcode_file="case.gcode")
+
+        def report(delta, phase, **fields):
+            sample = dict(state, gcode_state=phase, last_seen=self.now+delta, **fields)
+            observe(self.db, 1, sample)
+            return sample
+
+        report(-15, "FINISH")  # No previously observed print
+        report(-10, "RUNNING", gcode_file="")
+        report(-5, "PREPARE")
+        fresh = report(0, "RUNNING")
+        with patch("printer_service.snapshot", return_value=fresh):
+            self.assertEqual(job_report(self.db, 1, 1, self.now)['summary'], {'running': 1})
+        report(3, "FINISH")
+        report(4, "FINISH")
+        report(2, "RUNNING")  # stale
+        report(10, "RUNNING")  # reprint with the same filename
+        report(15, "FINISH")
+        report(20, "RUNNING")
+        report(25, "FINISH", gcode_file="other.gcode")
+        report(200, "FINISH")  # long gap with no evidence of the job
+        self.assertEqual(job_report(self.db, 1, 1, self.now+200)['summary'], {'finished': 2, 'unknown': 1})
+
     def test_hourly_summary_and_chart(self):
         first = self.now - 1800 - 23*3600
         self.db.executemany("INSERT INTO farm_printer_usage VALUES(?,?,?,?)", [

@@ -80,16 +80,19 @@ error_logger = logging.getLogger("app.error")
 async def lifespan(app):
     from printer_service import monitor
     from notifications import monitor_notifications
+    from print_push import monitor_push
     worker = asyncio.create_task(scheduler())
     printers = asyncio.create_task(monitor())
     notices = asyncio.create_task(monitor_notifications())
+    push = asyncio.create_task(monitor_push())
     try:
         yield
     finally:
         worker.cancel()
         printers.cancel()
         notices.cancel()
-        await asyncio.gather(worker, printers, notices, return_exceptions=True)
+        push.cancel()
+        await asyncio.gather(worker, printers, notices, push, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, title="Реестр закупок")
@@ -247,6 +250,11 @@ async def access_control(request: Request, call_next):
     if not user:
         if path != "/login":
             if page:
+                if path == TECH.path and request.query_params.get("category") == "3d":
+                    from print_receiving import return_job
+                    job = return_job(request.query_params.get("job"))
+                    if job:
+                        return RedirectResponse(f"/login?print_job={job}", status_code=303)
                 return RedirectResponse(login_for_label(path, request.query_params.get("label")), status_code=303)
             return JSONResponse({"detail": "Требуется вход"}, status_code=401)
     else:
@@ -285,6 +293,8 @@ async def session_activity(request: Request):
     return request.state.activity
 
 
+from routers.print_stock import router as print_stock_router
+app.include_router(print_stock_router)
 from routers.notifications import router as notifications_router
 app.include_router(notifications_router)
 app.include_router(auth_router)

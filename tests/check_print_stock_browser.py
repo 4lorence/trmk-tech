@@ -1,0 +1,180 @@
+"""Локальный сервер, реальный service worker и Chromium. Windows и служба доставки имитируются."""
+import json
+import os
+from pathlib import Path
+import shutil
+import socket
+import sys
+import tempfile
+import threading
+import time
+from unittest.mock import patch
+
+import uvicorn
+from playwright.sync_api import sync_playwright, expect
+from check_print_receiving import ROOT, SECTION, prepare, finish, subscription, login
+
+# Никаких внешних сообщений. Обработчики, payload и адрес перехода берём из реального sw.js.
+PUSH = """async job=>{
+  let notice,link,task;
+  self.registration.showNotification=async(title,opts)=>{notice={title,...opts}};
+  self.clients.openWindow=async target=>{link=target};
+  function fire(type,extra){
+    const event=Object.assign(new Event(type),extra,{waitUntil:wait=>{task=wait}});
+    self.dispatchEvent(event);
+    return task;
+  }
+  await fire('push',{data:{json:()=>job?({job,printer:'H2S № 1',href:'https://invalid.invalid'}):({test:true})}});
+  await fire('notificationclick',{notification:{...notice,close(){}}});
+  return {notice,link};
+}"""
+
+
+def exercise(base):
+    db=prepare()
+    errors=[]
+    admin=login('admin',base)
+    shots=os.environ.get('TRMK_TEST_SCREENSHOTS')
+    with sync_playwright() as pw:
+        browser=pw.chromium.launch(executable_path=os.getenv('CHROMIUM_PATH'))
+        ctx=browser.new_context(viewport=dict(width=1366,height=768),permissions=['notifications'])
+        ctx.add_cookies([dict(name='session',value=admin.cookies['session'],url=base)])
+        p=ctx.new_page()
+        p.set_default_timeout(16000)
+        p.on("pageerror",lambda e: errors.append(str(e)))
+        device=subscription()
+        p.add_init_script("""(() => {
+            const device="""+json.dumps(device)+""";
+            Object.defineProperty(Notification,'permission',{get:()=>'granted'});
+            Notification.requestPermission=async()=>'granted';
+            let sub=null;
+            PushManager.prototype.getSubscription=async()=>sub;
+            PushManager.prototype.subscribe=async options=>(sub={options,
+                toJSON:()=>({endpoint:device.endpoint,keys:{auth:device.auth,p256dh:device.p256dh}}),
+                unsubscribe:async()=>{sub=null;return true;}});
+        })()""")
+
+        def fits(name):
+            assert p.evaluate("document.documentElement.scrollWidth <= innerWidth"),name
+            if p.is_visible('#receipt'):
+                assert p.eval_on_selector('#receipt','d=>d.scrollWidth<=d.clientWidth+1')
+                box=p.locator('#accept').bounding_box()
+                assert box['x']>=0 and box['x']+box['width']<=p.viewport_size['width']+1
+                assert box['y']>=0 and box['y']+box['height']<=p.viewport_size['height']
+            if shots:
+                p.screenshot(path=str(Path(shots)/(name+'.png')))
+
+        p.goto(base+'/uchet/tech-warehouse')
+        p.wait_for_selector('.print-stock-link')
+        fits('warehouse')
+        p.set_viewport_size(dict(width=360,height=740))
+        fits('mobile-warehouse')
+        p.set_viewport_size(dict(width=1366,height=768))
+        p.select_option('#stockSearch [name=category]','3d')
+        p.wait_for_selector('.print-name[href]')
+        expect(p.locator('#printPush')).to_be_enabled(timeout=16000)
+        p.click('#printPush')
+        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','true',timeout=12000)
+        assert db.execute('SELECT COUNT(*) FROM print_push_devices').fetchone()==(1,)
+        p.click('#printPush')
+        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','false',timeout=10000)
+        p.click('#printPush')
+        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','true',timeout=10000)
+        expect(p.locator('#testPush')).to_be_visible()
+        with patch("routers.print_stock.deliver",return_value=201) as send:
+            p.click('#testPush')
+            expect(p.locator('#deviceHint')).to_contain_text('Пробное уведомление отправлено')
+            assert send.call_count==1 and send.call_args.kwargs['test']
+        assert db.execute('SELECT COUNT(*) FROM print_receipts').fetchone()==(0,)
+        p.set_viewport_size(dict(width=360,height=740))
+        fits('mobile-active')
+        p.set_viewport_size(dict(width=1366,height=768))
+        first=finish(db,11)
+        mixed=finish(db,12,'Plate 1',printer=2)
+        finish(db,13,phase='FAILED',printer=3)
+        finish(db,14,'Крышка',printer=4)
+        fits('stock')
+        worker=ctx.service_workers[0]
+        msg=worker.evaluate(PUSH,first)
+        assert 'H2S № 1' in msg['notice']['title']
+        assert msg['link']==base+SECTION+'&job='+str(first)
+        p.goto(msg['link'])
+        trial=worker.evaluate(PUSH,None)
+        assert 'Проверка уведомлений' in trial['notice']['title']
+        assert trial['link']==base+SECTION
+        p.wait_for_selector('#receipt[open]')
+        assert p.input_value('#receipt .model-input')=='Крепление'
+        assert p.eval_on_selector('#receipt .qty','el=>document.activeElement===el')
+        p.fill('#receipt .qty','7')
+        fits('receipt')
+        p.evaluate("document.documentElement.dataset.theme='light'")
+        fits('receipt-light')
+        for w,h in [(320,600),(390,844),(740,360),(1024,768)]:
+            p.set_viewport_size(dict(width=w,height=h))
+            fits('one-'+str(w))
+        p.click('#accept')
+        p.wait_for_selector('#receipt',state='hidden')
+        expect(p.locator('#waiting')).to_have_text("2",timeout=9000)
+        assert db.execute('SELECT made FROM print_models WHERE id=1').fetchone()==(17,)
+        p.goto(msg['link'])
+        expect(p.locator('#receiveTitle')).to_have_text('Уже принято на склад',timeout=12000)
+        p.click('#accept')
+        p.wait_for_selector('#receipt',state='hidden')
+        fits('queue')
+        p.locator('.print-job').filter(has_text='Plate 1').get_by_role('button').click()
+        p.wait_for_selector('#receipt[open]')
+        assert p.input_value('.model-input')==''
+        p.fill('.model-input','Крышка')
+        p.fill('.qty','3')
+        p.click('#addLine')
+        p.locator('.model-input').last.fill('Крепление')
+        p.locator('.qty').last.fill('2')
+        p.set_viewport_size(dict(width=390,height=844))
+        fits('two')
+        p.click('#accept')
+        p.wait_for_selector('#receipt',state='hidden')
+        expect(p.locator('#waiting')).to_have_text('1',timeout=9000)
+        p.click('.print-job .btn')
+        p.wait_for_selector('#receipt[open]')
+        p.click('#skip')
+        p.select_option('#reason','Брак')
+        p.click('#accept')
+        p.wait_for_selector('#receipt',state='hidden')
+        expect(p.locator('#waiting')).to_have_text('0',timeout=9000)
+        p.click('[data-view=history]')
+        p.wait_for_selector('.print-history')
+        fits('journal')
+        p.click('.stock-tabs [data-view=stock]')
+        p.wait_for_selector('.print-name[href]')
+        fits('mobile-stock')
+        p.fill('#printQuery','кры')
+        assert p.locator('.print-row:not(.head)').count()==1
+        assert '3 шт.' in p.inner_text('.print-row:not(.head)')
+        assert db.execute('SELECT made FROM print_models ORDER BY id').fetchall()==[(19,),(3,)]
+        assert db.execute("SELECT COUNT(*) FROM print_batches WHERE job_id=?",(mixed,)).fetchone()==(2,)
+        assert not errors, errors
+        browser.close()
+    db.close()
+    print('OK: push opt-in/out, SW click, queue, auto-match, phone, multi-model, already accepted, skip, balances')
+
+
+if __name__=='__main__':
+    sys.path.insert(0,str(ROOT))
+    with tempfile.TemporaryDirectory() as tmp,socket.socket() as sock:
+        os.chdir(tmp)
+        shutil.copytree(ROOT/'static','static',ignore=shutil.ignore_patterns('uploads'))
+        from app import app
+        sock.bind(('127.0.0.1',0))
+        server=uvicorn.Server(uvicorn.Config(app, lifespan='off',log_level='error'))
+        thread=threading.Thread(target=server.run,kwargs={'sockets':[sock]},daemon=True)
+        thread.start()
+        try:
+            for _ in range(120):
+                if server.started:
+                    break
+                time.sleep(.05)
+            assert server.started
+            exercise('http://127.0.0.1:'+str(sock.getsockname()[1]))
+        finally:
+            server.should_exit=True
+            thread.join(5)

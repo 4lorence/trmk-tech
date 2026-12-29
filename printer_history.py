@@ -18,6 +18,7 @@ def init_history(db):
         UNIQUE(printer_id, job_key)
     )""")
     db.execute("CREATE INDEX IF NOT EXISTS farm_history_last_seen ON farm_print_history(last_seen)")
+    db.execute("CREATE INDEX IF NOT EXISTS farm_history_device ON farm_print_history(printer_id,id)")
 
 
 def job_key(state):
@@ -26,12 +27,32 @@ def job_key(state):
         return ":".join(ids)
 
 
+def _local_key(db, printer_id, state, now):
+    """For LAN jobs with zero IDs, require a named, observed active print before FINISH."""
+    filename, title = state.get("gcode_file") or "", state.get("subtask_name") or ""
+    active = state["gcode_state"] in ACTIVE
+    previous = db.execute("""SELECT job_key,last_seen,ended_at,filename,task_name
+        FROM farm_print_history WHERE printer_id=? ORDER BY id DESC LIMIT 1""", (printer_id,)).fetchone()
+    if previous:
+        key, seen, ended, old_file, old_title = previous
+        if now <= seen:
+            return None
+        if ended is None and key.startswith("local:"):
+            changed = (filename and old_file and old_file != filename) or (title and old_title and old_title != title)
+            if not changed and now - seen <= 120:
+                return key
+    if active and (filename or title):
+        return "local:" + str(now)
+
+
 def observe(db, printer_id, state):
     phase = state.get("gcode_state")
-    key = job_key(state)
-    if state.get("status") != "connected" or not key or (phase not in ACTIVE and phase not in TERMINAL):
+    if state.get("status") != "connected" or (phase not in ACTIVE and phase not in TERMINAL):
         return
     now = float(state["last_seen"])
+    key = job_key(state) or _local_key(db, printer_id, state, now)
+    if not key:
+        return
     progress = state.get("mc_percent")
     progress = int(progress) if isinstance(progress, (int, float)) and 0 <= progress <= 100 else None
     if phase in TERMINAL:
@@ -127,7 +148,10 @@ def job_report(db, days, printer_id, now, limit=100, offset=0, q='', status='', 
             continue
         live = snapshot(pid)
         if live and live.get('last_seen', 0) >= row['last_seen']:
-            if live.get('status') != 'connected' or live.get('gcode_state') not in ACTIVE or job_key(live) != row['job_key']:
+            if live.get('status') != 'connected' or live.get('gcode_state') not in ACTIVE:
+                continue
+            key = job_key(live)
+            if key != row['job_key'] and not (key is None and row['job_key'].startswith('local:')):
                 continue
         active.add(row['id'])
     markers = ','.join('?' for _ in active) or 'NULL'
