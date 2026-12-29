@@ -165,9 +165,80 @@ def run(base):
         admin_page.click("#modelLabel")
         admin_page.wait_for_selector("#stockLabel svg")
         assert admin_page.get_attribute("#stockLabel a","href") == model["url"]
+        # Старт с напечатанной этикетки, без логина и связи с планшетом.
+        import sqlite3
+        from config import DB_NAME
+        with sqlite3.connect(DB_NAME) as db:
+            db.executemany("INSERT INTO users(username) VALUES(?)",
+                           [(v,) for v in ("Сова","Вектор","Зима","Гром","Шум","Александр Петров","Север","Алексей")])
+        direct = page(390,844)
+        direct.add_init_script(CAMERA)
+        direct.goto(tech["url"])
+        direct.wait_for_selector("#aim")
+        assert direct.url == base+"/scan" and not direct.context.cookies()
+        # Долгая фокусировка на исходном коде не должна добавить ещё одну единицу.
+        direct.wait_for_timeout(1450)
+        direct.evaluate("m=>draw(m)",tech["matrix"])
+        direct.wait_for_timeout(1450)
+        assert direct.input_value("#latest input") == "1"
+        assert not direct.is_visible("#ready") and not direct.is_visible("#openCard")
+        assert not direct.locator("#people button").count()
+        direct.reload()
+        direct.wait_for_selector("#aim")
+        direct.evaluate("m=>draw(m)",model["matrix"])
+        expect(direct.locator("#latest strong")).to_have_text("Крепление",timeout=12000)
+        direct.click("#listButton")
+        direct.wait_for_selector("#people button")
+        assert direct.locator("#lines .entry").count() == 2
+        assert direct.is_disabled("#confirmIssue")
+        assert not direct.is_visible("#aim")
+        assert "Desk" not in direct.inner_text("#people") and "admin" not in direct.inner_text("#people")
+        assert "Сова" in direct.inner_text("#people")
+        direct.fill("#findPerson","сОВ")
+        direct.click("#people button:visible")
+        assert "Сова" in direct.inner_text("#chosen")
+        direct.click("#chosen")
+        assert direct.is_disabled("#confirmIssue")
+        direct.fill("#findPerson","Анн")
+        direct.click("#people button:visible")
+        expect(direct.locator("#confirmIssue")).to_be_enabled()
+        for w,h in ((320,620),(740,360),(390,844)):
+            direct.set_viewport_size(dict(width=w,height=h))
+            fits(direct)
+            rect = direct.locator("#confirmIssue").bounding_box()
+            assert rect and rect["y"] >= 0 and rect["height"]+rect["y"] <= h
+            assert rect["x"] >= 0 and rect["x"]+rect["width"] <= w
+            assert direct.locator("#confirmation").evaluate("(el) => el.scrollWidth <= el.clientWidth")
+        # Даже после потери ответа сверка показывает единственную подтверждённую выдачу.
+        direct.route("**/api/scan/checkout",drop_reply,times=1)
+        direct.click("#confirmIssue")
+        expect(direct.locator("#headline")).to_have_text("Списано",timeout=15000)
+        assert "Выдача №" in direct.inner_text("#hint")
+        assert not direct.locator("#people button").count()
+        assert not direct.is_visible("#sheet")
+        with sqlite3.connect(DB_NAME) as db:
+            assert db.execute("""SELECT qty,user_name FROM tech_warehouse_moves
+                       WHERE month_label='С телефона'""").fetchall() == [(1,"Анна")]
+            assert db.execute("SELECT issued FROM print_models").fetchone() == (8,)
+
+        # Первую позицию можно получить даже при запрете камеры в браузере.
+        direct.close()
+        direct = page(375,812)
+        direct.add_init_script("navigator.mediaDevices.getUserMedia=()=>Promise.reject(new DOMException('','NotAllowedError'))")
+        direct.goto(tech["url"])
+        direct.wait_for_selector("#restart")
+        direct.click("#listButton")
+        direct.wait_for_selector("#people button")
+        assert direct.is_disabled("#confirmIssue") and not direct.is_visible("#chosen")
+        direct.get_by_role("button",name="Сова",exact=True).click()
+        direct.click("#confirmIssue")
+        expect(direct.locator("#headline")).to_have_text("Списано",timeout=12000)
+        with sqlite3.connect(DB_NAME) as db:
+            assert db.execute("""SELECT user_name FROM tech_warehouse_moves
+                       WHERE month_label='С телефона' ORDER BY id""").fetchall() == [("Анна",),("Сова",)]
         assert not errors, errors
         browser.close()
-        print("OK: QR reader, tablet/phone, stock and sets, no duplicates, reload, denied camera, manual issue")
+        print("OK: QR reader, tablet/phone, stock and sets, no duplicates, reload, denied camera, manual issue, direct mobile checkout")
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-"""Read-only reports of kiosk issues from ТЭЧ. Archived movements remain historical facts."""
+"""Read-only reports of kiosk and phone issues from ТЭЧ. Archived movements remain historical facts."""
 from datetime import date, datetime, time, timedelta, timezone
 from functools import lru_cache
 
@@ -6,7 +6,8 @@ from fastapi import HTTPException
 
 from config import REPORT_TZ
 
-KIOSK = "operation='out' AND month_label='Киоск (планшет)'"
+# У каждого источника свой частичный индекс по дате.
+KIOSK = "((operation='out' AND month_label='Киоск (планшет)') OR (operation='out' AND month_label='С телефона'))"
 ISSUE = "COALESCE(issue_id,-id)"
 DAY = timedelta(days=1)
 

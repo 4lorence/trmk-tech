@@ -70,7 +70,7 @@ def _issue_row(group, can_delete, path):
     amounts = " · ".join(f"{_fmt(n)} {_esc(unit)}" for unit, n in totals.items())
     return f"""<tr class="issue-row"><td colspan="9">
         <details class="issue">
-          <summary><span class="chip badge-out">Киоск</span>
+          <summary><span class="chip badge-out">{"С телефона" if first["month_label"] == "С телефона" else "Киоск"}</span>
             <strong>Выдача №{first["issue_id"]}</strong><time>{_esc(first["issued_at"])}</time>
             <span class="recipient">Получатель · <b>{_esc(first["user_name"])}</b></span>
             <span>Позиций: {len(group)}</span><b>{amounts}</b>

@@ -362,7 +362,7 @@
     const metric=el('select','input');metric.add(new Option('По операциям',''));if(prefs.metric){metric.add(new Option(prefs.metric,prefs.metric));metric.value=prefs.metric;}
     const nav=line(...[['overview','Обзор'],['people','Получатели'],['items','Имущество'],['history','История']].map(([key,title])=>button(title,()=>{view=key;historyPage=1;return load();})));
     nav.classList.add('analytics-nav');
-    panel('Аналитика склада ТЭЧ',hint('Только выдачи через киоск, без 3D-моделей. Время · '+zoneLabel),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),dates,nav,output);
+    panel('Аналитика склада ТЭЧ',hint('Выдачи через киоск и с телефона, без 3D-моделей. Время · '+zoneLabel),line(period,recipient,button('Обновить',()=>{cache=null;return load();})),dates,nav,output);
     const fmt=n=>Number(n||0).toLocaleString('ru-RU',{maximumFractionDigits:3});
     const quantities=rows=>rows.map(x=>fmt(x.quantity)+' '+(x.unit||'')).join(' · ')||'—';
     function table(headers,rows,keys=null){

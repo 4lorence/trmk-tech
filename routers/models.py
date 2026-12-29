@@ -7,7 +7,7 @@ from uuid import uuid4
 from zipfile import BadZipFile
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from PIL import Image
 
 from database import get_db
@@ -39,7 +39,13 @@ def audit(db, user, mid, action, details):
 
 
 @router.get('/models', response_class=HTMLResponse)
-def library(user=Depends(viewer)):
+def library(request: Request, user=Depends(viewer), db=Depends(get_db)):
+    # При возврате со сканера исходный фрагмент #model-N уже недоступен.
+    if request.query_params.get("card") == "1":
+        label = request.query_params.get("label")
+        row = db.execute("SELECT model_id FROM model_labels WHERE token=?", (label,)).fetchone()
+        if row:
+            return RedirectResponse(f"/models#model-{row[0]}", status_code=303)
     return models_page(user)
 
 

@@ -38,7 +38,7 @@ window.trmkLabel = async ({title, name, meta, url, payload}) => {
   dialog.onclose = () => dialog.remove();
   dialog.querySelector('section p').textContent = url.startsWith('/uchet/warehouse/')
     ? 'По коду откроется карточка. Для просмотра нужен доступ к этому складу.'
-    : 'Для выдачи откройте «QR-код» на киоске и подключите телефон. Просмотр карточки на сайте требует прав доступа.';
+    : 'Отсканируйте этикетку камерой телефона, чтобы добавить позицию в корзину. Для просмотра карточки на сайте нужен доступ.';
   section.hidden = true;
   status.textContent = 'Готовим этикетку…';
   dialog.showModal();

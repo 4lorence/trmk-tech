@@ -18,7 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import database
-from stock_labels import login_for_label
+from stock_labels import login_for_label, valid as valid_label
+from stock_config import TECH
 from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
@@ -213,7 +214,7 @@ async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
     if request.method in ("GET", "HEAD") and request.url.path in PWA_ASSETS:
         return await call_next(request)
-    # Только оболочка сканера и узкий API с собственным одноразовым подключением.
+    # Только оболочка сканера и API корзины с отдельным ключом телефона.
     # Ни один обычный маршрут киоска или склада сюда не входит.
     if (request.method, request.url.path) in PHONE_PATHS:
         response = await call_next(request)
@@ -228,6 +229,18 @@ async def access_control(request: Request, call_next):
     if request.cookies.get("session"):
         user = await asyncio.to_thread(session_user, request)
     request.state.visit_user = user
+
+    # Напечатанные этикетки остаются рабочими. Открытие URL не меняет остатки.
+    label = request.query_params.get("label")
+    if (page and path in (TECH.path, "/models") and valid_label(label)
+            and not is_kiosk(user) and set(request.query_params) == {"label"}):
+        agent = request.headers.get("user-agent", "").lower()
+        mobile = request.headers.get("sec-ch-ua-mobile") == "?1" or "mobile" in agent or "android" in agent
+        if mobile or (not user and "text/html" in request.headers.get("accept", "")):
+            kind = "tech" if path == TECH.path else "model"
+            card = "&card=1" if user_can(user, SECTION_PATHS[path]) else ""
+            return RedirectResponse(f"/scan#item={kind}.{label}{card}", status_code=303,
+                                    headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     if path == "/logout":
         return await call_next(request)

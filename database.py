@@ -380,7 +380,9 @@ def init_db() -> None:
         c.execute("""CREATE TABLE IF NOT EXISTS kiosk_scans (
             id INTEGER PRIMARY KEY AUTOINCREMENT, owner TEXT NOT NULL, invite TEXT UNIQUE,
             phone TEXT UNIQUE, state TEXT NOT NULL, expires INTEGER NOT NULL,
-            revision INTEGER NOT NULL DEFAULT 0, items TEXT NOT NULL DEFAULT '[]')""")
+            revision INTEGER NOT NULL DEFAULT 0, items TEXT NOT NULL DEFAULT '[]', receipt INTEGER)""")
+        if not any(r[1] == "receipt" for r in c.execute("PRAGMA table_info(kiosk_scans)")):
+            c.execute("ALTER TABLE kiosk_scans ADD COLUMN receipt INTEGER")
         c.execute("CREATE INDEX IF NOT EXISTS scan_owner ON kiosk_scans(owner, expires)")
         c.execute("""CREATE TABLE IF NOT EXISTS model_labels (
             model_id INTEGER PRIMARY KEY REFERENCES print_models(id), token TEXT NOT NULL UNIQUE)""")
@@ -389,6 +391,8 @@ def init_db() -> None:
         c.execute("CREATE INDEX IF NOT EXISTS idx_visit_lookup ON visit_log(user_name,path,created_at)")
         c.execute("""CREATE INDEX IF NOT EXISTS idx_tech_kiosk_date ON tech_warehouse_moves(created_at,user_name)
                      WHERE operation='out' AND month_label='Киоск (планшет)'""")
+        c.execute("""CREATE INDEX IF NOT EXISTS idx_tech_phone_date ON tech_warehouse_moves(created_at,user_name)
+                     WHERE operation='out' AND month_label='С телефона'""")
         c.execute("""CREATE TABLE IF NOT EXISTS registry_version(
             id INTEGER PRIMARY KEY CHECK(id=1), token TEXT NOT NULL)""")
         c.execute("INSERT OR IGNORE INTO registry_version VALUES(1,hex(randomblob(16)))")

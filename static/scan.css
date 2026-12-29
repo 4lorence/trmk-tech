@@ -83,3 +83,38 @@ h1 {font-size:21px;margin:0}
   .entry strong {font-size:17px}
 }
 @media(prefers-reduced-transparency:reduce){#sheet,dialog,.top b,.top button,#guide {backdrop-filter:none}}
+
+/* Проверка выдачи. Кнопка подтверждения остаётся под рукой даже при длинном списке. */
+#openCard:not([hidden]) {display:block;text-align:center;padding:9px 4px 1px;color:var(--sub);font-size:14px}
+#guide #openCard {color:white}
+#sheet.direct #listButton,#confirmIssue {
+  background:var(--accent);border-color:transparent;color:#fff;min-height:50px
+}
+#all.direct[open] {
+  display:flex;flex-direction:column;max-height:calc(100dvh - 16px - env(safe-area-inset-top));
+  width:min(520px,96vw);padding-bottom:max(12px,env(safe-area-inset-bottom));overflow:hidden
+}
+#all.direct .title {flex:none}
+#all.direct #lines {overflow:visible;max-height:none}
+#reviewScroll {min-height:0;overflow:auto;overscroll-behavior:contain}
+#all.direct #reviewScroll {padding:0 3px 4px}
+#cartError:not(:empty) {padding:8px 0;max-height:15dvh;overflow:auto}
+#choose {padding:14px 0 2px}
+#choose h2 {margin:0 0 10px;font-size:18px}
+#findPerson {display:block;width:100%;margin-bottom:10px;font-weight:400}
+#people {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(126px,100%),1fr));gap:7px}
+#people button {text-align:left;overflow-wrap:anywhere;line-height:1.2;padding:11px 12px}
+#people [aria-pressed=true] {border-color:var(--success);box-shadow:inset 0 0 0 1px var(--success);color:var(--success)}
+#people [aria-pressed=true]::before {content:'✓ '}
+#confirmation {border-top:1px solid var(--line);margin-top:8px;padding-top:10px}
+#chosen,#confirmIssue,#backToScan {width:100%;overflow-wrap:anywhere;flex:none}
+#chosen {margin-bottom:8px;font-size:15px;max-height:12dvh;overflow:auto}
+#all.direct #backToScan {background:transparent;color:var(--sub);margin-top:4px;padding-block:6px;min-height:44px}
+@media(max-height:500px){
+  #all.direct[open] {padding-block:6px}
+  #all.direct .title button {min-height:38px}
+  #confirmation {display:flex;align-items:center;gap:6px;margin-top:3px;padding-top:4px}
+  #chosen,#confirmIssue {width:auto;flex:1;padding-inline:6px;max-height:64px;overflow:auto}
+  #chosen {margin:0}
+  #all.direct #backToScan {min-height:36px;margin-top:0}
+}

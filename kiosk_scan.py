@@ -1,4 +1,4 @@
-"""Временные корзины. Телефон не получает учётную запись и не проводит выдачу."""
+"""Временные корзины киоска и самостоятельная выдача с телефона по этикеткам."""
 import json
 import time
 from datetime import datetime
@@ -10,6 +10,9 @@ from security import is_kiosk, session_user_by_key
 from stock_config import TECH
 from stock_labels import resolve_label, valid
 
+# Обычные владельцы — 64-значные ключи сеансов киоска.
+DIRECT = "phone"
+PHONE_IDLE = 30 * 60
 PAIR_SECONDS = 90
 IDLE_SECONDS = 15 * 60
 MAX_PHONES = 8
@@ -41,6 +44,8 @@ def scan_list(db, owner):
 def verified(db, row):
     if not row or row["expires"] <= time.time():
         raise HTTPException(410, EXPIRED)
+    if row["owner"] == DIRECT:
+        return None
     terminal = session_user_by_key(db, row["owner"])
     if not is_kiosk(terminal):
         raise HTTPException(410, EXPIRED)
@@ -48,13 +53,21 @@ def verified(db, row):
 
 
 def snapshot(row):
+    items = json.loads(row["items"])
+    direct = row["owner"] == DIRECT
+    if direct:
+        # В самостоятельной выдаче не раскрываем точный складской остаток.
+        for item in items:
+            item.pop("balance", None)
     return dict(id=row["id"], state=row["state"], revision=row["revision"],
-                items=json.loads(row["items"]), seconds=max(0, row["expires"] - int(time.time())))
+                direct=direct, receipt=row["receipt"], items=items,
+                seconds=max(0, row["expires"] - int(time.time())))
 
 
 def transition(db, row, state, items):
+    idle = PHONE_IDLE if row["owner"] == DIRECT else IDLE_SECONDS
     db.execute("""UPDATE kiosk_scans SET state=?,revision=revision+1,items=?,expires=? WHERE id=?""",
-               (state, json.dumps(items, ensure_ascii=False), int(time.time()) + IDLE_SECONDS, row["id"]))
+               (state, json.dumps(items, ensure_ascii=False), int(time.time()) + idle, row["id"]))
     return db.execute("SELECT * FROM kiosk_scans WHERE id=?", (row["id"],)).fetchone()
 
 
@@ -86,6 +99,8 @@ def edit_cart(db, row, op):
     if row["revision"] != op.revision or row["state"] not in ("live", "ready"):
         raise HTTPException(409, STALE)
     items = json.loads(row["items"])
+    if row["owner"] == DIRECT and op.action in ("ready", "resume"):
+        raise HTTPException(409, "Эта корзина оформляется на телефоне.")
     if op.action == "cancel":
         return transition(db, row, "cancelled", [])
     if op.action == "resume":
@@ -103,7 +118,7 @@ def edit_cart(db, row, op):
         raise HTTPException(409, STALE)
     if op.action != "remove":
         if len(items) >= MAX_LINES:
-            raise HTTPException(422, "В корзине уже 100 позиций. Завершите выдачу на киоске.")
+            raise HTTPException(422, "В корзине уже 100 позиций. Завершите выдачу.")
         item = labelled_item(db, op.label)
         if old and identity(item) != identity(old):
             raise HTTPException(409, "Позиция изменилась. Удалите строку и отсканируйте заново.")
@@ -118,6 +133,8 @@ def edit_cart(db, row, op):
         else:
             qty = amount(op.qty)
         if qty <= 0 or qty > available or ("model_id" in item and not float(qty).is_integer()):
+            if row["owner"] == DIRECT:
+                raise HTTPException(422, "Проверьте количество и наличие товара.")
             raise HTTPException(422, f"Проверьте количество. В наличии {available:g} {item['unit']}")
         items.insert(0, dict(item, qty=qty))
     return transition(db, row, "live", items)

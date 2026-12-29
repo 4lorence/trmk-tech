@@ -32,13 +32,26 @@
         <button id="listButton">Корзина</button>
         <button id="ready">Готово</button>
       </div>
-      <small id="footnote">Списание подтвердите на киоске</small>
+      <small id="footnote"></small>
+      <a id="openCard" hidden>Открыть карточку на сайте</a>
     </div>
   </main>
   <dialog id="all" aria-labelledby="cartTitle">
     <div class="title"><h1 id="cartTitle">Корзина</h1><button id="close" aria-label="Закрыть">×</button></div>
     <div id="cartError" role="alert"></div>
-    <div id="lines"></div>
+    <div id="reviewScroll">
+      <div id="lines"></div>
+      <section id="choose" aria-labelledby="peopleTitle" hidden>
+        <h2 id="peopleTitle">Кто получает?</h2>
+        <input id="findPerson" type="search" autocomplete="off" placeholder="Найти себя в списке" aria-label="Поиск получателя">
+        <div id="people" role="group" aria-labelledby="peopleTitle"></div>
+        <small id="peopleHint" role="status"></small>
+      </section>
+    </div>
+    <div id="confirmation" hidden>
+      <button id="chosen" hidden></button>
+      <button id="confirmIssue" disabled>Подтвердить получение</button>
+    </div>
     <button id="backToScan">Продолжить сканирование</button>
   </dialog>
   <script>__SCRIPT__</script>

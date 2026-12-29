@@ -1,5 +1,6 @@
-"""Одноразовое подключение камеры телефона к конкретному сеансу киоска."""
+"""Два режима сканирования. С телефона по этикетке или с передачей на киоск."""
 import asyncio
+import json
 import re
 import secrets
 import sqlite3
@@ -16,15 +17,17 @@ from pydantic import BaseModel, Field
 
 from config import DB_NAME
 from database import get_db
-from kiosk_scan import (EXPIRED, MAX_PHONES, PAIR_SECONDS, STALE, audit, edit_cart,
-                        owned, scan_list, snapshot, transition, verified)
-from routers.kiosk import require_terminal
-from security import get_session_user, is_kiosk, session_key, token_key
+from kiosk_scan import (DIRECT, EXPIRED, MAX_PHONES, PAIR_SECONDS, PHONE_IDLE, STALE,
+                        audit, edit_cart, identity, labelled_item, owned, scan_list,
+                        snapshot, transition, verified)
+from routers.kiosk import issue_from_phone, require_terminal
+from security import get_session_user, is_kiosk, session_key, staff_names, token_key
 from stock_labels import public_origin, qr_encoder, qr_matrix
 
 router = APIRouter(tags=["scan"])
 PHONE_PATHS = frozenset({
     ("GET", "/scan"), ("GET", "/scan/jsQR.js"),
+    ("POST", "/api/scan/start"), ("GET", "/api/scan/recipients"), ("POST", "/api/scan/checkout"),
     ("POST", "/api/scan/connect"), ("GET", "/api/scan/state"), ("POST", "/api/scan/cart"),
 })
 ROOT = Path(__file__).resolve().parents[1]
@@ -35,6 +38,16 @@ SHELL = (ROOT / "templates/scan.html").read_text(encoding="utf-8").replace(
 
 class Pair(BaseModel):
     invite: str = Field(max_length=64)
+
+
+class FirstLabel(BaseModel):
+    kind: Literal["tech", "model"]
+    label: str = Field(min_length=32, max_length=32)
+
+
+class Checkout(BaseModel, extra="forbid"):
+    revision: int = Field(ge=1)
+    recipient: str = Field(min_length=1, max_length=256)
 
 
 class Edit(BaseModel):
@@ -89,7 +102,8 @@ def invite(request: Request, terminal=Depends(require_terminal), db=Depends(get_
     with db:
         db.execute("BEGIN IMMEDIATE")
         db.execute("""DELETE FROM kiosk_scans WHERE expires<=? OR (owner=? AND state='invite')
-                      OR NOT EXISTS (SELECT 1 FROM admin_sessions WHERE token=kiosk_scans.owner)""", (now, owner))
+                      OR (owner<>? AND NOT EXISTS (SELECT 1 FROM admin_sessions WHERE token=kiosk_scans.owner))""",
+                   (now, owner, DIRECT))
         if len(scan_list(db, owner)) >= MAX_PHONES:
             raise HTTPException(409, "Подключено 8 телефонов. Сначала завершите одну из выдач.")
         sid = db.execute("""INSERT INTO kiosk_scans(owner,invite,state,expires)
@@ -127,6 +141,80 @@ def control(sid: int, data: TerminalAction, request: Request,
             raise HTTPException(409, STALE)
     changed(owner)
     return snapshot(row)
+
+
+@router.post("/api/scan/start")
+def start_from_label(data: FirstLabel, request: Request, db=Depends(get_db)):
+    """Никакой выдачи при переходе по ссылке. В корзину попадают только действующие этикетки."""
+    key = phone_key(request)
+    item = labelled_item(db, data.label)
+    if bool(item.get("model_id")) != (data.kind == "model"):
+        raise HTTPException(404, "Проверьте этикетку.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM kiosk_scans WHERE phone=?", (key,)).fetchone()
+        if row:
+            # При потере первого ответа не добавляем ту же позицию дважды.
+            if row["owner"] != DIRECT or row["expires"] <= time.time():
+                raise HTTPException(410, EXPIRED)
+            return snapshot(row)
+        now = int(time.time())
+        db.execute("DELETE FROM kiosk_scans WHERE expires<=?", (now,))
+        db.execute("""INSERT INTO kiosk_scans(owner,phone,state,expires)
+                      VALUES(?,?,'live',?)""", (DIRECT, key, now + PHONE_IDLE))
+        row = db.execute("SELECT * FROM kiosk_scans WHERE phone=?", (key,)).fetchone()
+        return snapshot(edit_cart(db, row, Edit(action="scan", label=data.label, revision=0)))
+
+
+def direct_cart(db, key):
+    row, _ = by_phone(db, key)
+    if row["owner"] != DIRECT:
+        raise HTTPException(403, "Завершите эту выдачу на киоске.")
+    return row
+
+
+def checked_items(db, row):
+    items = json.loads(row["items"])
+    if row["state"] != "live" or not items:
+        raise HTTPException(409, "Нет активной корзины с позициями.")
+    for item in items:
+        try:
+            current = labelled_item(db, item["label"])
+        except HTTPException as error:
+            raise HTTPException(409, f"«{item['name']}» больше недоступно. Уберите позицию.") from error
+        if identity(item) != identity(current):
+            raise HTTPException(409, f"«{item['name']}» изменилось. Уберите позицию и отсканируйте заново.")
+        if current["balance"] < item["qty"]:
+            raise HTTPException(409, f"«{item['name']}» — недостаточно остатка. Измените количество.")
+    return items
+
+
+@router.get("/api/scan/recipients")
+def recipients(request: Request, db=Depends(get_db)):
+    # Только имена, доступные в киоске. Данные профилей и каталог не передаются.
+    with db:
+        db.execute("BEGIN")
+        row = direct_cart(db, phone_key(request))
+        checked_items(db, row)
+        return {"recipients": staff_names(db, "kiosk"), "revision": row["revision"]}
+
+
+@router.post("/api/scan/checkout")
+def checkout(data: Checkout, request: Request, db=Depends(get_db)):
+    key = phone_key(request)
+    direct_cart(db, key)
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = direct_cart(db, key)
+        # Одна корзина — одна выдача. Повтор после обрыва возвращает уже созданный номер.
+        if row["state"] == "done":
+            return snapshot(row)
+        if row["revision"] != data.revision:
+            raise HTTPException(409, STALE)
+        items = checked_items(db, row)
+        receipt = issue_from_phone(db, data.recipient, items)
+        db.execute("UPDATE kiosk_scans SET receipt=? WHERE id=?", (receipt, row["id"]))
+        return snapshot(transition(db, row, "done", []))
 
 
 @router.post("/api/scan/connect")
@@ -167,9 +255,10 @@ def change(op: Edit, request: Request, db=Depends(get_db)):
         db.execute("BEGIN IMMEDIATE")
         row, terminal = by_phone(db, key)
         row = edit_cart(db, row, op)
-        if op.action == "cancel":
+        if terminal and op.action == "cancel":
             audit(db, terminal, row["id"], "Отключена на телефоне")
-    changed(row["owner"])
+    if terminal:
+        changed(row["owner"])
     return snapshot(row)
 
 
