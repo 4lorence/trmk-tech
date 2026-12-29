@@ -425,7 +425,9 @@ def init_db() -> None:
         migrate_printers(c)
         from printer_history import init_history
         from notifications import migrate_notifications
+        from print_receiving import init_receiving
         init_history(c)
+        init_receiving(c)
         migrate_notifications(c)
         conn.commit()
 

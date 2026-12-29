@@ -101,7 +101,7 @@ def render_tech_warehouse_page(
     active_count=None,
     can_count: bool = False,
     can_report: bool = False,
-    page=1, pages=1, size="20", total=0, label_ref="", temporary=False,
+    page=1, pages=1, size="20", total=0, label_ref="", temporary=False, show_prints=False,
 ) -> str:
     from templates.warehouse import photo_html
     from templates.inventory import PANEL, status_banner
@@ -560,6 +560,7 @@ document.addEventListener('keydown', e => {{
   <div class="header">
     <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
     <h1>{store.title}</h1>
+    {'<a class="btn btn-ghost print-stock-link" href="/uchet/tech-warehouse?category=3d">3D-модели</a>' if show_prints else ""}
     <div class="header-actions stock-actions">{inventory_btn}
       {'<button type="button" class="btn btn-ghost mobile-add" onclick="openAddModal()">+ Позиция</button>' if can_create else ""}
       <details class="stock-more"><summary class="btn btn-ghost">Действия</summary>
@@ -577,6 +578,7 @@ document.addEventListener('keydown', e => {{
     <form method="get" action="{path}" id="stockSearch">
       <select class="select" aria-label="Раздел склада" name="category" onchange="this.form.requestSubmit()">
         <option value="all">Все разделы</option>{options(category)}
+        {'<option value="3d">3D-модели</option>' if show_prints else ""}
       </select>
       <input type="hidden" name="tab" value="{_esc(tab)}">
       {search_box(q)}

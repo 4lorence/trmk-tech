@@ -1,0 +1,159 @@
+"""Раздел ТЭЧ «3D-модели». Использует те же изделия, что и каталог и киоск."""
+import time
+from typing import Literal
+from urllib.parse import urlsplit
+
+from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
+from pydantic import BaseModel, Field
+
+from database import get_db
+from notifications import preferences
+from print_receiving import JOB, accept, can_receive, can_view, candidate, get_job
+from print_push import deliver, public_key, valid_endpoint, valid_keys
+from security import get_session_user, session_key
+
+router = APIRouter(prefix="/api/print-stock")
+
+
+def viewer(request: Request, db=Depends(get_db)):
+    user = get_session_user(request, db)
+    if not can_view(user):
+        raise HTTPException(403, "Требуется доступ к складу ТЭЧ и 3D-моделям.")
+    return user
+
+
+def receiver(user=Depends(viewer)):
+    if not can_receive(user):
+        raise HTTPException(403, "Для приёмки нужен доступ к ферме и учёту изготовления.")
+    return user
+
+
+def same_site(request: Request):
+    # Изменения разрешены только из интерфейса TRMK.
+    if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or
+            request.headers.get("content-type", "").split(";")[0] != "application/json"):
+        raise HTTPException(403, "Откройте склад ТЭЧ на сайте.")
+    origin = request.headers.get("origin")
+    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+        raise HTTPException(403, "Адрес сайта не совпадает.")
+
+
+@router.get("")
+def overview(user=Depends(viewer), db=Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        models = [dict(row) for row in db.execute("""SELECT id,title,material,category,made,issued,
+                      as_set,set_size,revision FROM print_models WHERE archived=0""")]
+        pending = []
+        if can_receive(user):
+            pending = [dict(row) for row in db.execute(JOB + " AND r.processed_at IS NULL ORDER BY r.job_id DESC")]
+        return dict(models=models, pending=pending)
+
+
+@router.get("/history")
+def history(page: int = Query(1, ge=1, le=1000000), user=Depends(receiver), db=Depends(get_db)):
+    # Только фактически зарегистрированные партии. Не восстанавливаем штучный
+    # приход из старых текстовых логов, где могли записываться комплекты.
+    rows = db.execute("""SELECT b.job_id,b.title,b.qty,b.unit,b.operator,b.created,r.printer,'' AS reason
+            FROM print_batches b LEFT JOIN print_receipts r ON r.job_id=b.job_id
+            UNION ALL SELECT job_id,'',0,'',operator,processed_at,printer,reason FROM print_receipts WHERE reason<>''
+            ORDER BY created DESC,job_id DESC,title LIMIT 51 OFFSET ?""", ((page-1)*50,)).fetchall()
+    return dict(items=[dict(r) for r in rows[:50]], more=len(rows)>50)
+
+
+job_number = Path(ge=1, le=999999999999999999)
+
+
+@router.get("/jobs/{job_id}")
+def detail(job_id: int = job_number, user=Depends(receiver), db=Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        job = get_job(db, job_id)
+        if job["processed_at"] is None:
+            job["candidate"] = candidate(db, job)
+        else:
+            job["lines"] = [dict(r) for r in db.execute(
+                "SELECT title,qty FROM print_batches WHERE job_id=? ORDER BY id", (job_id,))]
+        return job
+
+
+class Line(BaseModel, extra="forbid"):
+    model_id: int = Field(strict=True, gt=0, lt=2**63)
+    revision: int = Field(strict=True, gt=0, lt=2**63)
+    qty: int = Field(strict=True, ge=1, le=1000000)
+
+
+class Receipt(BaseModel, extra="forbid"):
+    lines: list[Line] = Field(max_length=50)
+    reason: Literal["", "Брак", "Тестовая печать", "Уже учтено"] = ""
+
+
+@router.post("/jobs/{job_id}", dependencies=[Depends(same_site)])
+def receive(data: Receipt, job_id: int = job_number, user=Depends(receiver), db=Depends(get_db)):
+    return accept(db, user, job_id, data)
+
+
+class Subscription(BaseModel, extra="forbid"):
+    endpoint: str = Field(max_length=2048)
+    p256dh: str = Field(max_length=90)
+    auth: str = Field(max_length=24)
+
+
+@router.get("/push")
+def device(request: Request, user=Depends(receiver), db=Depends(get_db)):
+    active = db.execute("SELECT 1 FROM print_push_devices WHERE session=? AND uid=?",
+                        (session_key(request), user["id"])).fetchone()
+    return dict(active=bool(active), key=public_key(),
+                enabled="print_finished" not in preferences(db, user["id"])[0])
+
+
+@router.post("/push", dependencies=[Depends(same_site)])
+def subscribe(data: Subscription, request: Request, user=Depends(receiver), db=Depends(get_db)):
+    if not valid_endpoint(data.endpoint):
+        raise HTTPException(422, "Служба уведомлений браузера не поддерживается. Используйте Chrome или Edge.")
+    if not public_key():
+        raise HTTPException(503, "Модуль Web Push не настроен на сервере.")
+    if not valid_keys(data.p256dh, data.auth):
+        raise HTTPException(422, "Подписка повреждена. Включите уведомления заново.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        if "print_finished" in preferences(db, user["id"])[0]:
+            raise HTTPException(409, "Включите «Печать завершена» в настройках уведомлений.")
+        key = session_key(request)
+        db.execute("DELETE FROM print_push_devices WHERE session=? OR endpoint=?", (key, data.endpoint))
+        db.execute("""INSERT INTO print_push_devices(uid,session,endpoint,p256dh,auth) VALUES(?,?,?,?,?)""",
+                   (user["id"], key, data.endpoint, data.p256dh, data.auth))
+    return {"ok": True}
+
+
+@router.delete("/push", dependencies=[Depends(same_site)])
+def unsubscribe(request: Request, db=Depends(get_db), user=Depends(viewer)):
+    with db:
+        db.execute("DELETE FROM print_push_devices WHERE session=? AND uid=?", (session_key(request), user["id"]))
+    return {"ok": True}
+
+
+@router.post("/push/test", dependencies=[Depends(same_site)])
+def test_device(request: Request, db=Depends(get_db), user=Depends(receiver)):
+    now = int(time.time())
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        row = db.execute("SELECT * FROM print_push_devices WHERE session=? AND uid=?",
+                         (session_key(request), user["id"])).fetchone()
+        if not row or "print_finished" in preferences(db, user["id"])[0]:
+            raise HTTPException(409, "Сначала включите уведомления о печати на этом устройстве.")
+        if row["tested"] > now - 60:
+            raise HTTPException(429, "Повторить проверку можно через минуту.")
+        db.execute("UPDATE print_push_devices SET tested=? WHERE id=?", (now, row["id"]))
+    # У теста нет номера партии. Внешний запрос выполняется без блокировки склада.
+    try:
+        result = deliver(row, test=True)
+    except Exception:
+        result = 0
+    if result in (404, 410):
+        with db:
+            db.execute("DELETE FROM print_push_devices WHERE id=?", (row["id"],))
+        raise HTTPException(409, "Подписка устарела. Включите уведомления заново.")
+    if not 200 <= result < 300:
+        raise HTTPException(502, "Не удалось отправить уведомление. Проверьте доступ сервера к службе Web Push.")
+    return {"ok": True}

@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Resp
 from PIL import Image
 
 from database import get_db
+from print_receiving import add_batch
 from security import require_perm, user_can
 from stock_labels import public_origin, qr_encoder, qr_matrix
 from templates.models import models_page
@@ -324,7 +325,5 @@ def produce(mid: int, qty: int = Form(..., gt=0, le=1000000), revision: int = Fo
         model = get_model(db, mid, user)
         if model['archived'] or revision != model['revision']:
             raise HTTPException(409, 'Карточка изменилась. Откройте её заново и проверьте тираж.')
-        db.execute('UPDATE print_models SET made=made+?, revision=revision+1 WHERE id=?', (qty, mid))
-        unit = 'компл.' if model['as_set'] and model['set_size']==1 else 'шт.'
-        audit(db, user, mid, 'update', f"{model['title']} · Изготовлено +{qty} {unit}")
+        add_batch(db, user, model, qty)
         return dict(db.execute('SELECT made,issued,revision FROM print_models WHERE id=?', (mid,)).fetchone())

@@ -11,6 +11,7 @@ from database import get_db
 from security import landing_page, get_session_user, make_session, pwd_context, user_can
 from templates.login import LOGIN_HTML
 from stock_labels import scan_destination
+from print_receiving import can_receive, job_url, return_job
 
 
 def _scan(request):
@@ -18,6 +19,9 @@ def _scan(request):
 
 
 def _login_target(request, user):
+    job = return_job(request.query_params.get("print_job"))
+    if job and can_receive(user):
+        return job_url(job)
     store, url = scan_destination(_scan(request))
     return url if store and user_can(user, "menu." + store.code) else landing_page(user)
 
@@ -25,6 +29,9 @@ def _login_target(request, user):
 def _failed(request, error="1"):
     scan = _scan(request)
     suffix = "&scan=" + scan if scan_destination(scan)[0] else ""
+    job = return_job(request.query_params.get("print_job"))
+    if job:
+        suffix = f"&print_job={job}"
     return RedirectResponse("/login?error=" + error + suffix, status_code=303)
 
 router = APIRouter()
@@ -38,7 +45,10 @@ def login_page(request: Request, error: str = "", db: sqlite3.Connection = Depen
     error_html = '<p role="alert">Неверный логин или пароль</p>' if error else ""
     html = LOGIN_HTML.replace("__ERROR__", error_html)
     scan = _scan(request)
-    if scan_destination(scan)[0]:
+    job = return_job(request.query_params.get("print_job"))
+    if job:
+        html = html.replace('action="/login"', f'action="/login?print_job={job}"')
+    elif scan_destination(scan)[0]:
         html = html.replace('action="/login"', f'action="/login?scan={scan}"')
     return HTMLResponse(html)
 

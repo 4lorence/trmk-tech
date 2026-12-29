@@ -5,6 +5,7 @@ from fastapi import HTTPException
 from inventory import key, prepare_search, set_note
 from routers.stock_cards import add_cards
 from stock_labels import resolve_label
+from print_receiving import can_view, can_receive
 from stock_details import LEVELS, COLUMNS, load_attachments, stock_selection, remove_details
 from stock_config import TECH, UNIT
 from stock_excel import EXPORT_COLUMNS, stage_import, replace_stock
@@ -174,6 +175,12 @@ def build_router(store):
         )
 
         scan = request.query_params.get("label")
+        show_prints = store == TECH and can_view(user)
+        if store == TECH and category == "3d" and scan is None:
+            if not show_prints:
+                raise HTTPException(403, "Требуется доступ к складу ТЭЧ и 3D-моделям.")
+            from templates.print_stock import print_page
+            return HTMLResponse(print_page(user, can_receive(user)))
         label_ref = ""
         temporary = request.query_params.get("once") == "1"
         if scan is not None:
@@ -281,7 +288,7 @@ def build_router(store):
             can_count=can_count, can_report=can_report,
             count_date=summary["latest"], count_caption=summary["caption"],
             active_count=active_count,
-            stock=visible, label_ref=label_ref, temporary=temporary,
+            stock=visible, label_ref=label_ref, temporary=temporary, show_prints=show_prints,
             state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),
             page=page, pages=pages, size=size, total=total,
             moves=moves,

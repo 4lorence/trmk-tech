@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Query
 from pydantic import BaseModel
 from database import get_db
 from security import is_kiosk
+from print_receiving import can_receive, job_url
 from notifications import allowed, preferences, visible_filter
 import json
 
@@ -41,6 +42,13 @@ def inbox(request: Request, unread: bool = False, before: int = Query(0, ge=0), 
             matches = [pid for pid, name in printers if r["body"].startswith(name + " · ")]
             if len(matches) == 1:
                 r["href"] += f"#printer-{matches[0]}"
+    if can_receive(user) and any(r["kind"] == "print_finished" for r in rows):
+        ids = [r["id"] for r in rows if r["kind"] == "print_finished"]
+        jobs = dict(db.execute("SELECT event_id,job_id FROM print_receipts WHERE event_id IN ("
+                               + ",".join("?" for _ in ids) + ")", ids))
+        for row in rows:
+            if row["id"] in jobs:
+                row["href"] = job_url(jobs[row["id"]])
     return {"items": rows[:50], "unread": count, "latest": latest, "more": len(rows)>50,
             "settings": {"toast": toast, "kinds": [{"kind": k, "label": v[0], "enabled": k not in disabled}
                                                  for k,v in allowed(user).items()]}}

@@ -15,3 +15,37 @@ self.addEventListener('fetch', event => {
     {status:503,headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-store'}}
   )));
 });
+
+// Уникальный номер задания одинаков во всех вкладках. Не доверяем ссылкам из push.
+self.addEventListener('push', event => {
+  let payload;
+  try {payload=event.data.json();} catch {return;}
+  if (payload?.test===true) {
+    event.waitUntil(self.registration.showNotification('TRMK · Проверка уведомлений',{
+      body:'Уведомления о завершении печати работают на этом устройстве.',
+      icon:'/pwa/tech-192.png',tag:'trmk-print-test',data:{test:true},lang:'ru'
+    }));
+    return;
+  }
+  if (!Number.isSafeInteger(payload?.job) || payload.job<1) return;
+  const printer=String(payload.printer||'Ферма 3D-печати').slice(0,100);
+  event.waitUntil(self.registration.showNotification('Печать завершена · '+printer,{
+    body:'Нажмите, чтобы указать количество и принять партию на склад ТЭЧ.',
+    icon:'/pwa/tech-192.png',tag:'trmk-print-'+payload.job,
+    data:{job:payload.job},lang:'ru'
+  }));
+});
+self.addEventListener('notificationclick',event=>{
+  const job=event.notification.data?.job;
+  const test=event.notification.data?.test===true;
+  if (!test&&(!Number.isSafeInteger(job)||job<1))return;
+  event.notification.close();
+  const link=new URL('/uchet/tech-warehouse?category=3d'+(test?'':'&job='+job),self.location.origin).href;
+  event.waitUntil((async()=>{
+    const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    const same=tabs.find(client=>client.url===link);
+    // Не уводим сотрудника со страницы с несохранёнными данными.
+    if(same)return same.focus();
+    return self.clients.openWindow(link);
+  })());
+});

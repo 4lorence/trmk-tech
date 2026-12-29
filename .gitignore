@@ -20,3 +20,4 @@ model_files/
 backups/
 
 .printer_secret
+.print-push.*
