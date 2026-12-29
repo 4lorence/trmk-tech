@@ -317,7 +317,7 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
   #sortLabel::after{content:"";flex:none;width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg)}
 }
 @media(max-width:520px){
-  .farm .farm-heading .farm-toolbar .btn span,#farmOptions>summary span,.farm #farmOptions>summary::after{display:none}
+  .farm .farm-heading .farm-toolbar .btn span:not(.history-title),#farmOptions>summary span,.farm #farmOptions>summary::after{display:none}
   .farm .farm-heading .farm-toolbar #addPrinter{font-size:22px;width:44px;padding:0}
   #farmOptions>summary svg{display:block}
   #farmOptions>summary{width:44px}
@@ -422,4 +422,48 @@ body.farm:has(#printerEditor[open]){overflow:hidden}
     content:"";display:block;width:100%;height:auto;margin-top:12px;aspect-ratio:16/9;
     border-radius:11px;background:var(--surface-1)
   }
+}
+
+/* Состояние Web Push без дополнительной строки над камерами. */
+.farm .farm-toolbar:has(#printPush){position:relative;align-items:center}
+.farm #printPush{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:7px;white-space:nowrap}
+body.farm:has(#drawer) #printPush[aria-pressed=true]{
+  color:var(--success);border-color:color-mix(in srgb,var(--success) 38%,transparent);
+  background:color-mix(in srgb,var(--success) 10%,var(--surface-0));box-shadow:none
+}
+.farm #printPush[aria-pressed=true]::after{
+  content:"";width:6px;height:6px;transform:rotate(45deg);border:solid currentColor;
+  border-width:0 1.5px 1.5px 0;margin:0 1px 3px
+}
+.farm #printPush:is([data-state=retry],[data-state=repair],[data-state=info]){color:var(--warning)}
+#farmPushPanel{
+  position:absolute;z-index:30;top:calc(100% + 6px);left:0;width:min(322px,calc(100vw - 28px));
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));align-items:center;gap:10px;
+  max-height:72dvh;overflow:auto;padding:14px;background:var(--surface-0);color:var(--text-primary);
+  border:1px solid var(--border-focus);box-shadow:var(--shadow-md);border-radius:var(--radius-md);
+  box-sizing:border-box;font:14px/1.45 var(--font-sans);white-space:normal
+}
+#farmPushPanel #pushTitle,#farmPushPanel p{grid-column:1/-1;margin:0;text-align:left;overflow-wrap:anywhere}
+#pushTitle{padding-right:34px}
+#farmPushPanel p{color:var(--text-secondary)}
+#farmPushPanel .btn{width:100%;min-height:40px}
+#farmPushPanel #closePush{
+  position:absolute;right:4px;top:4px;background:none;border:0;color:var(--text-secondary);
+  width:40px;height:40px;line-height:1;font-size:22px;border-radius:var(--radius-sm);cursor:pointer
+}
+#farmPushPanel #closePush:hover{background:var(--surface-1)}
+@media(max-width:1050px){
+  .farm .farm-heading #printPush{width:44px;padding:0}
+  .farm #printPush span{display:none}
+  .farm #printPush[aria-pressed=true]::after{
+    position:absolute;right:4px;top:4px;width:9px;height:9px;margin:0;
+    background:var(--success);border:1px solid var(--surface-0);border-radius:50%
+  }
+  #farmPushPanel{left:auto;right:0}
+}
+.farm #historyOpen svg{display:none}
+@media(max-width:350px){
+  .farm .farm-heading .farm-toolbar:has(#printPush) #historyOpen{width:44px;padding:0}
+  .farm #printPush~#historyOpen .history-title{display:none}
+  .farm #printPush~#historyOpen svg{display:block}
 }

@@ -1,14 +1,30 @@
 """Начальная страница мониторинга принтеров."""
+from print_receiving import can_receive
 from security import user_can
-from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+from templates.shared import DRAWER_CSS, ICONS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+
+
+PUSH = """<button type="button" class="btn" id="printPush" aria-label="Уведомления о печати"
+      aria-controls="farmPushPanel" aria-expanded="false" disabled>""" + ICONS["bell"] + """<span>Уведомления о печати</span></button>
+    <div id="farmPushPanel" role="group" aria-labelledby="pushTitle" hidden>
+      <strong id="pushTitle"></strong>
+      <button type="button" id="closePush" aria-label="Закрыть">×</button>
+      <p id="deviceHint" role="status"></p>
+      <button type="button" class="btn" id="testPush" hidden>Проверить</button>
+      <button type="button" class="btn" id="disablePush" hidden>Отключить</button>
+    </div>"""
 
 
 def render_printers(user):
     manage = user_can(user, "printers.manage")
     camera = user_can(user, "printers.camera")
+    push = can_receive(user)
     return inject_pwa(PAGE.replace("__THEME__", THEME_INIT_SCRIPT)
                       .replace("__CSS__", DRAWER_CSS)
                       .replace("__MENU__", build_drawer(user, "printers"))
+                      .replace("__HISTORY__", ICONS["history"])
+                      .replace("__PUSH__", PUSH if push else "")
+                      .replace("__PUSH_SCRIPT__", '<script defer src="/static/js/farm-push.js?v=1"></script>' if push else "")
                       .replace("__CAMERA__", "1" if camera else "0")
                       .replace("__MANAGE__", "1" if manage else "0")
                       .replace("__ADD_HIDDEN__", "" if manage else "hidden")
@@ -39,6 +55,7 @@ if (matchMedia('(max-width:760px)').matches) {
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
 <script defer src="/static/js/printers.js?v=55"></script>
+__PUSH_SCRIPT__
 <link rel="stylesheet" href="/static/printers.css">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
@@ -46,7 +63,8 @@ __MENU__
 <header class="header farm-heading">
   <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма <span>3D-печати</span></h1>
   <div class="farm-toolbar">
-    <button class="btn" id="historyOpen" aria-label="История печати">История<span> печати</span></button>
+    __PUSH__
+    <button class="btn" id="historyOpen" aria-label="История печати" title="История печати">__HISTORY__<span class="history-title">История<span> печати</span></span></button>
     <button class="btn btn-primary" id="addPrinter" __ADD_HIDDEN__ aria-label="Добавить принтер" title="Добавить принтер">＋<span> Добавить</span></button>
   </div>
 </header>

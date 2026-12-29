@@ -32,7 +32,7 @@ def same_site(request: Request):
     # Изменения разрешены только из интерфейса TRMK.
     if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or
             request.headers.get("content-type", "").split(";")[0] != "application/json"):
-        raise HTTPException(403, "Откройте склад ТЭЧ на сайте.")
+        raise HTTPException(403, "Выполните действие на сайте TRMK.")
     origin = request.headers.get("origin")
     if origin and urlsplit(origin).netloc != request.headers.get("host"):
         raise HTTPException(403, "Адрес сайта не совпадает.")
@@ -120,10 +120,17 @@ def subscribe(data: Subscription, request: Request, user=Depends(receiver), db=D
         if "print_finished" in preferences(db, user["id"])[0]:
             raise HTTPException(409, "Включите «Печать завершена» в настройках уведомлений.")
         key = session_key(request)
+        # Повторный запрос с той же подпиской не удаляет очередь и не вызывает
+        # второе подтверждение, даже если на двух вкладках нажали одновременно.
+        existing = db.execute("""SELECT 1 FROM print_push_devices
+            WHERE session=? AND uid=? AND endpoint=? AND p256dh=? AND auth=?""",
+            (key, user["id"], data.endpoint, data.p256dh, data.auth)).fetchone()
+        if existing:
+            return {"ok": True, "active": True, "activated": False}
         db.execute("DELETE FROM print_push_devices WHERE session=? OR endpoint=?", (key, data.endpoint))
         db.execute("""INSERT INTO print_push_devices(uid,session,endpoint,p256dh,auth) VALUES(?,?,?,?,?)""",
                    (user["id"], key, data.endpoint, data.p256dh, data.auth))
-    return {"ok": True}
+    return {"ok": True, "active": True, "activated": True}
 
 
 @router.delete("/push", dependencies=[Depends(same_site)])

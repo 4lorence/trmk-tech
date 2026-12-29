@@ -1,13 +1,13 @@
 """Остатки каталога в ТЭЧ и приёмка конкретного задания с фермы."""
 from stock_config import TECH
-from templates.shared import DRAWER_CSS, ICONS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
+from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 
 
 def print_page(user, receive):
     sections = ''.join(f'<option value="{section}">{section.capitalize()}</option>' for section in TECH.categories)
     return inject_pwa(PAGE.replace('__THEME__', THEME_INIT_SCRIPT).replace('__CSS__', DRAWER_CSS)
                       .replace('__DRAWER__', build_drawer(user, TECH.code)).replace('__SECTIONS__', sections)
-                      .replace('__BELL__', ICONS["bell"]).replace('__RECEIVE__', '' if receive else 'hidden'))
+                      .replace('__RECEIVE__', '' if receive else 'hidden'))
 
 
 PAGE = """<!doctype html>
@@ -16,20 +16,15 @@ PAGE = """<!doctype html>
 <title>3D-модели · Склад ТЭЧ</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/print-stock.css?v=1">
-<script src="/static/js/print-stock.js?v=1" defer></script>
+<link rel="stylesheet" href="/static/print-stock.css?v=2">
+<script src="/static/js/print-stock.js?v=2" defer></script>
 </head><body class="print-stock">
 __DRAWER__
 <main class="wrap">
   <header class="header">
     <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button>
     <h1><a href="/uchet/tech-warehouse">Склад ТЭЧ</a> <span> / </span>3D-модели</h1>
-    <div id="deviceTools" __RECEIVE__>
-      <button type="button" class="btn" id="printPush" disabled>__BELL__<span>Уведомления о печати</span></button>
-      <button type="button" class="btn" id="testPush" hidden aria-label="Проверить доставку уведомлений">Проверить</button>
-    </div>
   </header>
-  <div id="deviceHint" role="status" hidden></div>
   <div class="print-line">
     <nav class="stock-tabs" aria-label="Учёт изделий">
       <button class="tab active" data-view="stock" aria-pressed="true">Остатки</button>

@@ -74,6 +74,9 @@ def run():
     job=API+'/jobs/'+str(one)
     href=SECTION+'&job='+str(one)
     assert 'value="3d"' in admin.get('/uchet/tech-warehouse').text
+    assert 'id="printPush"' not in admin.get(SECTION).text
+    assert 'id="printPush"' in operator.get('/printers').text
+    assert 'id="printPush"' not in reader.get('/printers').text
     assert 'value="3d"' not in admin.get('/uchet/warehouse').text
     assert 'value="3d"' not in stock.get('/uchet/tech-warehouse').text
     assert stock.get(SECTION).status_code==403
@@ -104,7 +107,9 @@ def run():
     assert admin.post(API+'/push',json=dict(device,endpoint='https://example.org/a')).status_code==422
     assert admin.post(API+'/push',json=dict(device,auth='nope')).status_code==422
     assert admin.post(API+'/push',json=device,headers={'Sec-Fetch-Site':'cross-site'}).status_code==403
-    assert admin.post(API+'/push',json=device).is_success
+    with ThreadPoolExecutor(2) as pool:
+        saves=list(pool.map(lambda _: admin.post(API+'/push',json=device).json(), range(2)))
+    assert all(r['active'] for r in saves) and sum(r['activated'] for r in saves)==1
     assert admin.get(API+'/push').json()['active']
     assert not operator.get(API+'/push').json()['active']
     with patch('requests.post') as send:
@@ -119,8 +124,11 @@ def run():
     second=finish(db,3,'Plate 1','cover-v2.gcode',printer=2)
     finish(db,4,phase='FAILED')
     assert admin.get(API+'/jobs/'+str(second)).json()['candidate']==2
+    assert not admin.post(API+'/push',json=device).json()['activated']
+    assert admin.post(API+'/push/test',json={}).status_code==429
     assert db.execute("SELECT job_id FROM print_push_queue").fetchall()==[(second,)]
     init_db()
+    assert admin.get(API+'/push').json()['active']
     assert admin.get(API+'/push').json()['key']==key
     with patch('requests.post') as send:
         send.return_value.status_code=201

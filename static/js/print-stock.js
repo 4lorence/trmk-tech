@@ -17,7 +17,7 @@
   const date = t => new Date(t*1000).toLocaleString('ru-RU',{dateStyle:'short',timeStyle:'short'});
   const fold = s => s.trim().toLowerCase().replaceAll('ё','е');
   const tabs = [...document.querySelectorAll('.stock-tabs [data-view]')];
-  const writable = !$('deviceTools').hidden;
+  const writable = !document.querySelector('.stock-tabs [data-view="queue"]').hidden;
   const list = $('printList'), dialog = $('receipt'), lines = $('receiptLines');
   const endpoint = '/api/print-stock';
   const base = location.pathname+'?category=3d';
@@ -316,72 +316,4 @@
   if(writable && /^[1-9]\d{0,17}$/.test(target||''))view='queue';
   else target=null;
   load();
-
-  const push=$('printPush'), hint=$('deviceHint');
-  const deviceStatus=text=>{hint.textContent=text;hint.hidden=!text;};
-  $('testPush').onclick=async()=>{
-    $('testPush').disabled=push.disabled=true;
-    deviceStatus('Отправляем пробное уведомление…');
-    try{
-      await api('/push/test',send('POST',{}));
-      deviceStatus('Пробное уведомление отправлено. Если оно не появилось, проверьте настройки уведомлений браузера и Windows.');
-    }catch(e){deviceStatus(e.message);}
-    finally{
-      $('testPush').disabled=false;
-      await pushSettings();
-    }
-  };
-  async function pushSettings(){
-    if(!writable)return;
-    const label=push.querySelector('span');
-    if(!window.isSecureContext || !('Notification' in window) || !('serviceWorker' in navigator) || !('PushManager' in window)){
-      label.textContent='Уведомления недоступны';
-      deviceStatus('Для уведомлений откройте сайт по HTTPS в Chrome или Edge. Очередь приёмки доступна всегда.');
-      return;
-    }
-    try{
-      const data=await api('/push');
-      if(!data.key){
-        label.textContent='Web Push не настроен';
-        deviceStatus('Администратору нужно установить зависимости из requirements-printers.txt и проверить доступ к ключу Web Push.');
-        return;
-      }
-      const reg=await navigator.serviceWorker.ready;
-      const manager=reg.pushManager;
-      const sub=await manager.getSubscription();
-      const active=!!sub && data.active && Notification.permission==='granted';
-      label.textContent=active?'Уведомления включены':'Включить уведомления';
-      push.title=active?'Отключить на этом устройстве':'Сообщать о завершении печати даже при закрытой вкладке';
-      push.setAttribute('aria-pressed',String(active));
-      $('testPush').hidden=!active||!data.enabled;
-      if(!data.enabled){
-        deviceStatus('Печать отключена в настройках уведомлений. Включите «Печать завершена» и обновите страницу.');
-      }
-      push.disabled=!active&&!data.enabled;
-      push.onclick=async()=>{
-        push.disabled=true;
-        $('testPush').hidden=true;
-        try{
-          if(active){
-            await api('/push',send('DELETE',{}));
-            await sub.unsubscribe();
-            deviceStatus('Уведомления о печати на этом устройстве отключены.');
-          }else{
-            if(await Notification.requestPermission()!=='granted'){
-              deviceStatus('Разрешите уведомления в настройках сайта в браузере и повторите попытку.');
-              return;
-            }
-            const bytes=Uint8Array.from(atob(data.key.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
-            if(sub&&String(new Uint8Array(sub.options.applicationServerKey))!==String(bytes))await sub.unsubscribe();
-            const current=await manager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});
-            const info=current.toJSON();
-            await api('/push',send('POST',{endpoint:info.endpoint,p256dh:info.keys.p256dh,auth:info.keys.auth}));
-            deviceStatus('После завершения печати нажмите уведомление, чтобы принять партию. Выход из учётной записи отключает доставку на это устройство.');
-          }
-        }catch(e){deviceStatus(e.status?e.message:'Не удалось настроить уведомления. Проверьте разрешения браузера и доступ в интернет.');}
-        finally{await pushSettings();}
-      };
-    }catch{deviceStatus('Не удалось проверить подписку. Обновите страницу для повторной попытки.');}
-  }
-  pushSettings();
 })();
