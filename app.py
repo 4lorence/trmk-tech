@@ -18,7 +18,8 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import database
-from stock_labels import login_for_label
+from stock_labels import login_for_label, valid as valid_label
+from stock_config import TECH
 from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
@@ -35,6 +36,7 @@ from routers.admin import router as admin_router
 from routers.warehouse import router as warehouse_router
 from routers.tech_warehouse import router as tech_warehouse_router
 from routers.kiosk import router as kiosk_router
+from routers.scan import router as scan_router, PHONE_PATHS
 from routers.documents import router as documents_router
 from routers.models import router as models_router
 from routers.printers import router as printers_router
@@ -104,7 +106,8 @@ class NetworkLoggingMiddleware(BaseHTTPMiddleware):
             
             # Частый опрос терминалов не должен постоянно писать на SD-карту.
             poll = request.url.path == "/api/session/activity" or request.method == "GET" and (
-                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/models/counts",
+                request.url.path in ("/api/kiosk/items", "/api/kiosk/inventory", "/api/kiosk/scan",
+                                     "/api/scan/state", "/api/models/counts",
                                      "/api/printers/status", "/api/notifications")
                 or (request.url.path == "/api/items" and status_code == 304)
                 or request.url.path.endswith("/inventory/status"))
@@ -211,12 +214,33 @@ async def access_control(request: Request, call_next):
     path = request.url.path.rstrip("/") or "/"
     if request.method in ("GET", "HEAD") and request.url.path in PWA_ASSETS:
         return await call_next(request)
+    # Только оболочка сканера и API корзины с отдельным ключом телефона.
+    # Ни один обычный маршрут киоска или склада сюда не входит.
+    if (request.method, request.url.path) in PHONE_PATHS:
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "private, no-store"
+        response.headers["Referrer-Policy"] = "no-referrer"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Permissions-Policy"] = "camera=(self), microphone=()"
+        return response
     resource = path.startswith(("/api/", "/static/"))
     page = request.method == "GET" and not resource
     user = None
     if request.cookies.get("session"):
         user = await asyncio.to_thread(session_user, request)
     request.state.visit_user = user
+
+    # Напечатанные этикетки остаются рабочими. Открытие URL не меняет остатки.
+    label = request.query_params.get("label")
+    if (page and path in (TECH.path, "/models") and valid_label(label)
+            and not is_kiosk(user) and set(request.query_params) == {"label"}):
+        agent = request.headers.get("user-agent", "").lower()
+        mobile = request.headers.get("sec-ch-ua-mobile") == "?1" or "mobile" in agent or "android" in agent
+        if mobile or (not user and "text/html" in request.headers.get("accept", "")):
+            kind = "tech" if path == TECH.path else "model"
+            card = "&card=1" if user_can(user, SECTION_PATHS[path]) else ""
+            return RedirectResponse(f"/scan#item={kind}.{label}{card}", status_code=303,
+                                    headers={"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
 
     if path == "/logout":
         return await call_next(request)
@@ -274,6 +298,7 @@ app.include_router(admin_router)
 app.include_router(warehouse_router)
 app.include_router(tech_warehouse_router)
 app.include_router(kiosk_router)
+app.include_router(scan_router)
 app.include_router(documents_router)
 app.include_router(models_router)
 app.include_router(printers_router)

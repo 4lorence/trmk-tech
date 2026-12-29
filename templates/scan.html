@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+  <meta name="theme-color" content="#111c29">
+  <meta name="robots" content="noindex,nofollow">
+  <title>Сканер · TRMK</title>
+  <style>__STYLE__</style>
+</head>
+<body>
+  <main>
+    <div id="view">
+      <video id="camera" muted playsinline autoplay></video>
+      <div id="aim" hidden aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <div class="top">
+        <b id="phoneTitle">TRMK Scan</b>
+        <button id="light" hidden aria-pressed="false">Фонарик</button>
+        <button id="end" hidden>Выйти</button>
+      </div>
+      <div id="guide">
+        <strong id="headline">Подключаемся…</strong>
+        <span id="hint"></span>
+        <button id="restart" hidden>Включить камеру</button>
+        <button id="retry" hidden>Повторить</button>
+      </div>
+    </div>
+    <div id="sheet" hidden>
+      <div id="message" role="status" aria-live="polite"></div>
+      <div id="latest"></div>
+      <div class="actions">
+        <button id="listButton">Корзина</button>
+        <button id="ready">Готово</button>
+      </div>
+      <small id="footnote"></small>
+      <a id="openCard" hidden>Открыть карточку на сайте</a>
+    </div>
+  </main>
+  <dialog id="all" aria-labelledby="cartTitle">
+    <div class="title"><h1 id="cartTitle">Корзина</h1><button id="close" aria-label="Закрыть">×</button></div>
+    <div id="cartError" role="alert"></div>
+    <div id="reviewScroll">
+      <div id="lines"></div>
+      <section id="choose" aria-labelledby="peopleTitle" hidden>
+        <h2 id="peopleTitle">Кто получает?</h2>
+        <input id="findPerson" type="search" autocomplete="off" placeholder="Найти себя в списке" aria-label="Поиск получателя">
+        <div id="people" role="group" aria-labelledby="peopleTitle"></div>
+        <small id="peopleHint" role="status"></small>
+      </section>
+    </div>
+    <div id="confirmation" hidden>
+      <button id="chosen" hidden></button>
+      <button id="confirmIssue" disabled>Подтвердить получение</button>
+    </div>
+    <button id="backToScan">Продолжить сканирование</button>
+  </dialog>
+  <script>__SCRIPT__</script>
+</body>
+</html>

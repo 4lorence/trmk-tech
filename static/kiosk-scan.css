@@ -1,0 +1,52 @@
+#pairButton,#phoneStrip button,#leaveScan {
+  color:var(--text-primary);background:var(--accent-glow);border:1px solid var(--border-color)
+}
+#pairButton {
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;margin-left:auto;
+  padding:6px 12px;font-size:15px;min-height:42px;white-space:nowrap;letter-spacing:normal
+}
+#pairButton svg,#leaveScan {color:var(--accent)}
+.catalog h2:has(#pairButton) {flex-wrap:wrap}
+.catalog #reset {margin-left:auto}
+@media(min-width:761px) and (max-width:980px) {
+  .catalog h2:has(#pairButton) {font-size:16px;gap:6px}
+  #pairButton {font-size:14px;padding-inline:8px;gap:4px}
+}
+#phoneCount {background:#08775f;color:white;border-radius:20px;min-width:20px;font-size:13px;padding:2px 6px}
+#phoneStrip:not([hidden]) {
+  display:flex;flex:none;gap:8px;overflow-x:auto;margin:0 0 12px;scrollbar-width:thin;padding:2px
+}
+#phoneStrip button {
+  text-align:left;max-width:min(100%,360px);flex:none;min-height:46px;
+  padding:7px 12px;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:center;gap:3px 12px
+}
+#phoneStrip button::before {content:"";width:9px;height:9px;background:var(--green);border-radius:50%;grid-row:span 2}
+#phoneStrip button[data-state=ready] {border-color:var(--green)}
+#phoneStrip small {overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#leaveScan {font-size:14px;padding:6px 10px;flex:none;margin-bottom:8px}
+#scanDialog {
+  position:fixed;inset:0;margin:auto;box-sizing:border-box;width:min(420px,94vw);padding:20px;
+  max-height:92dvh;border:1px solid var(--border-color);border-radius:24px;
+  color:var(--text-primary);background:var(--surface-0);box-shadow:var(--shadow-lg);overflow:auto
+}
+#scanDialog::backdrop {background:#08152888;backdrop-filter:blur(6px)}
+#scanDialog .scan-title {display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+#scanDialog h2 {margin:0;font-size:21px}
+#scanDialog p {line-height:1.45;font-size:15px}
+#scanDialog .scan-tip {color:var(--text-secondary);font-size:14px;margin-top:14px}
+#pairCode:not(:empty) {background:white;width:min(280px,100%,46dvh);margin:14px auto 10px;border-radius:14px}
+#pairCode svg {width:100%;display:block;aspect-ratio:1}
+#pairTime {text-align:center;font-variant-numeric:tabular-nums}
+#scanLines {max-height:46dvh;overflow:auto}
+#scanLines div {padding:12px 0;border-bottom:1px solid var(--border-color);overflow-wrap:anywhere}
+#scanClose {font-size:22px;width:46px;padding:0;flex:none}
+#scanDialog :is(#scanTake,#scanCancel,#pairAgain) {width:100%;margin-top:12px}
+#scanDialog .scan-primary {background:var(--primary);color:white}
+#scanError:not(:empty) {margin-top:12px;color:var(--danger)}
+@media(max-width:440px){
+  #pairButton {font-size:14px;padding-inline:8px;gap:4px}
+  .catalog h2:has(#pairButton) {font-size:16px;gap:6px}
+  #scanDialog {padding:16px}
+}
+@media(max-width:360px){#pairButton svg {display:none}}
+@media(prefers-reduced-transparency:reduce){#scanDialog::backdrop {backdrop-filter:none}}

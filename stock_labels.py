@@ -1,4 +1,4 @@
-"""Постоянные адреса этикеток. Код обозначает позицию, но не даёт прав на неё."""
+"""Постоянные адреса этикеток. Карточки доступны по правам, самостоятельная выдача — по коду ТЭЧ или 3D."""
 import re
 from urllib.parse import urlsplit
 from uuid import uuid4
@@ -59,10 +59,7 @@ def scan_destination(value):
     return None, None
 
 
-def issue_label(db, store, identity, request):
-    row = db.execute('SELECT token FROM stock_labels WHERE store=? AND name=? AND category=? AND unit=?',
-                     (store.code, *identity)).fetchone()
-    token = row[0] if row else uuid4().hex
+def public_origin(request):
     # В браузере Origin содержит внешний адрес HTTPS даже за обратным прокси.
     origin = request.headers.get('origin') or str(request.base_url).rstrip('/')
     try:
@@ -74,7 +71,14 @@ def issue_label(db, store, identity, request):
         _ = address.port
     except ValueError as exc:
         raise HTTPException(422, 'Откройте сайт напрямую и попробуйте ещё раз.') from exc
-    url = origin + store.path + '?label=' + token
+    return origin
+
+
+def issue_label(db, store, identity, request):
+    row = db.execute('SELECT token FROM stock_labels WHERE store=? AND name=? AND category=? AND unit=?',
+                     (store.code, *identity)).fetchone()
+    token = row[0] if row else uuid4().hex
+    url = public_origin(request) + store.path + '?label=' + token
     if not row:
         bind_label(db, store, identity, token)
     return url

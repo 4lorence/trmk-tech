@@ -70,7 +70,7 @@ def _issue_row(group, can_delete, path):
     amounts = " · ".join(f"{_fmt(n)} {_esc(unit)}" for unit, n in totals.items())
     return f"""<tr class="issue-row"><td colspan="9">
         <details class="issue">
-          <summary><span class="chip badge-out">Киоск</span>
+          <summary><span class="chip badge-out">{"С телефона" if first["month_label"] == "С телефона" else "Киоск"}</span>
             <strong>Выдача №{first["issue_id"]}</strong><time>{_esc(first["issued_at"])}</time>
             <span class="recipient">Получатель · <b>{_esc(first["user_name"])}</b></span>
             <span>Позиций: {len(group)}</span><b>{amounts}</b>
@@ -494,8 +494,9 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<link rel="stylesheet" href="/static/stock-actions.css?v=55">
-<script src="/static/js/stock-actions.js?v=55" defer></script>
+<link rel="stylesheet" href="/static/stock-actions.css?v=56">
+<script src="/static/js/labels.js?v=56" defer></script>
+<script src="/static/js/stock-actions.js?v=56" defer></script>
 <script src="/static/js/stock.js?v=55" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>

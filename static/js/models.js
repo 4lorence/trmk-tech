@@ -316,11 +316,16 @@ function showFile(file) {
       ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать оригинал ${esc(file.format)} · v${file.version}</a>` : ''}
       ${m.notes ? '<div><h3>О модели и печати</h3><p>'+esc(m.notes)+'</p></div>' : ''}
       <div class="actions">
-        ${rights.has('edit') && !m.archived ? '<button class="btn btn-ghost" id="editModel">Изменить</button>' : ''}
+        ${rights.has('edit') && !m.archived ? '<button class="btn btn-ghost" id="editModel">Изменить</button><button class="btn btn-ghost" id="modelLabel">QR-этикетка</button>' : ''}
         ${rights.has('archive') ? '<button class="btn btn-ghost" id="moveModel">'+(m.archived?'Восстановить':'В архив')+'</button>' : ''}
       </div>
     </div>`;
   setupPlates(file,url);
+  if ($('modelLabel')) $('modelLabel').onclick = () => window.trmkLabel({
+    title: '3D-изделие · №' + m.id, name: m.title,
+    meta: m.as_set ? 'Комплект' + (m.set_size>1 ? ' · '+m.set_size+' шт.' : '') : 'Поштучно',
+    url: '/api/models/'+m.id+'/label?revision='+m.revision
+  });
   const batch=$('produce');
   if(batch)batch.onsubmit=async e=>{
     e.preventDefault();

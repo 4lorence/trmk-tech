@@ -109,63 +109,12 @@ window.trmkStockActions = ({table, tools, name, open, current, movement, copyTex
 
   const printLabel = byId('cardLabel');
   if (!printLabel) return;
-  const dialog = document.createElement('dialog');
-  dialog.id = 'stockLabel';
-  dialog.setAttribute('aria-labelledby','labelTitle');
-  dialog.innerHTML = '<header><h2 id="labelTitle">QR-этикетка</h2><button class="btn" aria-label="Закрыть" type="button">×</button></header>' +
-    '<p role="status"></p><section hidden><article><small></small><strong></strong><div></div><span></span></article>' +
-    '<p>По коду откроется карточка. Для просмотра нужен доступ к этому складу.</p>' +
-    '<footer><a class="btn" target="_blank" rel="noopener">Открыть ссылку</a>' +
-    '<button class="btn btn-primary" type="button">Печать</button></footer></section>';
-  document.body.append(dialog);
-  dialog.querySelector('header button').onclick = () => dialog.close();
-  dialog.querySelector('footer button').onclick = () => window.print();
-  const status = dialog.querySelector('[role=status]');
-  const section = dialog.querySelector('section');
-  let generation = 0;
-  dialog.onclose = () => { generation++; };
-  printLabel.onclick = async () => {
-    if (dialog.open) return;
+  printLabel.onclick = () => {
     const row = current();
-    const id = ++generation;
-    section.hidden = true;
-    status.textContent = 'Готовим этикетку…';
-    dialog.showModal();
-    try {
-      const response = await fetch(tools.dataset.path + '/card/' + row.dataset.ref + '/label', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({item:[name(row), row.dataset.category, row.dataset.unit]})
-      });
-      const result = await response.json();
-      if (generation !== id || !dialog.open) return;
-      if (!response.ok) throw Error(result.detail || 'Не удалось создать этикетку.');
-      const link = new URL(result.url);
-      if (link.origin !== location.origin) throw Error('Адрес этикетки не совпадает с адресом сайта.');
-      const size = result.matrix.length + 8;
-      const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-      svg.setAttribute('viewBox','0 0 '+size+' '+size);
-      svg.setAttribute('shape-rendering','crispEdges');
-      svg.setAttribute('aria-label','QR-код позиции');
-      svg.setAttribute('role','img');
-      const path = document.createElementNS(svg.namespaceURI,'path');
-      let d = '';
-      result.matrix.forEach((line,y) => {
-        for (const run of line.matchAll(/1+/g)) {
-          d += 'M'+(run.index+4)+' '+(y+4)+'h'+run[0].length+'v1h-'+run[0].length+'z';
-        }
-      });
-      path.setAttribute('d',d);
-      path.setAttribute('fill','#000');
-      svg.append(path);
-      section.querySelector('div').replaceChildren(svg);
-      section.querySelector('small').textContent = tools.dataset.title;
-      section.querySelector('strong').textContent = name(row);
-      section.querySelector('span').textContent = row.dataset.category+' · '+row.dataset.unit;
-      section.querySelector('a').href = link.href;
-      section.hidden = false;
-      status.textContent = '';
-    } catch (error) {
-      if (generation === id) status.textContent = error.message || 'Проверьте соединение и повторите попытку.';
-    }
+    window.trmkLabel({
+      title:tools.dataset.title, name:name(row), meta:row.dataset.category+' · '+row.dataset.unit,
+      url:tools.dataset.path + '/card/' + row.dataset.ref + '/label',
+      payload:{item:[name(row), row.dataset.category, row.dataset.unit]}
+    });
   };
 };
