@@ -40,7 +40,35 @@ def group(title, rows, css):
     return f'<section class="hub {css}"><h2>{title}</h2><div>{"".join(rows)}</div></section>'
 
 
-def dashboard(user, cards, charts, links, actions, alerts, day):
+def farm(rows, camera):
+    cards = []
+    for row in rows:
+        printer = row["id"]
+        name = _esc(row["name"])
+        shot = (f'<button type="button" aria-label="Кадр с камеры {name}" title="Кадр с камеры">{ICONS["video"]}</button>'
+                if camera and row["preview"] else "")
+        cards.append(f'<div data-printer="{printer}"><a href="/printers#printer-{printer}">'
+                     f'<strong>{name}</strong><small>Подключение…</small></a>{shot}</div>')
+    return f"""<section class="hub" data-widget="farm">
+        <h2>Ферма 3D-печати<a href="/printers">Открыть ферму {ICONS['arrow']}</a></h2>
+        <div class="board-machines">{''.join(cards) or '<small>Принтеров пока нет</small>'}</div></section>"""
+
+
+def production(rows):
+    items = []
+    for row in rows:
+        unit = "компл." if row["as_set"] and row["set_size"] == 1 else "шт."
+        label = f'шт. · по {row["set_size"]} в комплекте' if row["set_size"] > 1 else unit
+        items.append(f'<a href="/models#model-{row["id"]}"><strong>{_esc(row["title"])} <small>· {label}</small></strong>'
+                     f'<span>{row["made"]}</span><span>{row["issued"]}</span><span>{row["made"] - row["issued"]}</span></a>')
+    headings = '<div><span>Изделие</span><span>Сделано</span><span>Выдано</span><span>Остаток</span></div>'
+    return f"""<section class="hub" data-widget="products">
+        <h2>Готовые изделия<a href="/models">Все модели {ICONS['arrow']}</a></h2>
+        <div class="board-products">{headings + ''.join(items) if items else '<small>Изделий пока нет</small>'}</div>
+        <small>До пяти моделей по дате изменения.</small></section>"""
+
+
+def dashboard(user, cards, charts, links, actions, alerts, day, extras=()):
     name = _esc(user["username"])
     notice = group("Требует внимания", alerts, "attention")
     quick = group("Быстрые действия", actions, "quick")
@@ -50,7 +78,9 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
     return f"""<!doctype html><html lang="ru"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Главная · TRMK TECH</title><script>{THEME_INIT_SCRIPT}</script>
-<style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css"></head>
+<style>{DRAWER_CSS}</style><link rel="stylesheet" href="/static/overview.css">
+<link rel="stylesheet" href="/static/board.css?v=55" media="screen and (min-width:1100px)">
+<script src="/static/js/board.js?v=55" defer></script></head>
 <body class="dashboard-page">
 {build_drawer(user,"dashboard")}
 <main class="wrap overview">
@@ -66,4 +96,5 @@ def dashboard(user, cards, charts, links, actions, alerts, day):
 <div class="work">{notice}{quick}</div>
 <div class="charts">{''.join(charts)}</div>
 {jumps}
+<template id="boardExtras">{''.join(extras)}</template>
 </main></body></html>"""

@@ -194,11 +194,11 @@
   box.oncancel=e=>{e.preventDefault();close();};
   box.onclick=e=>{if(e.target===box && e.clientX<box.getBoundingClientRect().left)close();};
   byId('copyName').onclick=()=>copyText(name(current));
-  async function movement(op) {
-    const menu=byId('row-menu-'+current.dataset.index);
+  async function movement(op, row=current) {
+    const menu=byId('row-menu-'+row.dataset.index);
     if(!menu || saving)return;
-    if(!await close())return;
-    if(menu.style.display!=='table-row') current.querySelector('.row-arrow-btn').click();
+    if(box.open && !await close())return;
+    if(menu.style.display!=='table-row') row.querySelector('.row-arrow-btn').click();
     menu.querySelector('[name=operation]').value=op;
     menu.scrollIntoView({block:'center'});
     menu.querySelector('[name=qty]').focus();
@@ -250,16 +250,19 @@
     if(!res.ok) throw Error(value.detail||'Не удалось открыть карточку');
     return value;
   }
+  function purchaseLink(row, data) {
+    const difference=Math.round((data.minimum-data.balance)*100)/100;
+    return '/registry#order?'+new URLSearchParams({
+      itemTitle:name(row),itemQuantity:difference>0?fmt(difference)+' '+row.dataset.unit:'',
+      itemComment:tools.dataset.title+' · '+row.dataset.category+' · Остаток '+fmt(data.balance)+' · Минимум '+fmt(data.minimum)
+    });
+  }
   function purchase(data) {
     if (!order) return;
     order.hidden=!(data.minimum && data.balance<=data.minimum);
-    const difference=Math.round((data.minimum-data.balance)*100)/100;
-    order.href='/registry#order?'+new URLSearchParams({
-      itemTitle:name(current),itemQuantity:difference>0?fmt(difference)+' '+current.dataset.unit:'',
-      itemComment:tools.dataset.title+' · '+current.dataset.category+' · Остаток '+fmt(data.balance)+' · Минимум '+fmt(data.minimum)
-    });
+    order.href=purchaseLink(current,data);
   }
-  async function open(row) {
+  async function open(row, target='') {
     current=row;
     const token=++revision;
     byId('stockTitle').textContent=name(row);
@@ -288,6 +291,10 @@
       renderHistory(data);purchase(data);
       body.hidden=false;workUI.track(form);
       message.textContent='';
+      if(target==='edit') (title && !title.disabled ? title : minimum).focus();
+      if(target==='history') byId('cardPlot').scrollIntoView({block:'center'});
+      if(target==='order' && order) location.assign(purchaseLink(row,data));
+      if(target==='label') byId('cardLabel')?.click();
     } catch(e) {if(token===revision)message.textContent=e.message;}
   }
   table.addEventListener('click',e=>{
@@ -356,4 +363,18 @@
     }
     finally {saving=false;body.inert=false;}
   };
+  window.trmkStockActions?.({table, tools, name, open, current:()=>current, movement, copyText, request, fmt});
+  if (table.dataset.labelRef) {
+    const row=table.querySelector('.stock-line[data-ref="'+table.dataset.labelRef+'"]');
+    if(row) {
+      row.scrollIntoView({block:'center'});
+      open(row);
+    } else {
+      const warning=document.createElement('p');
+      warning.setAttribute('role','alert');
+      warning.className='label-expired';
+      warning.textContent='Этикетка больше не действует. Проверьте склад и запросите новую этикетку.';
+      document.querySelector('.stock-bar').after(warning);
+    }
+  }
 })();

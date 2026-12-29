@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.base import BaseHTTPMiddleware
 
 import database
+from stock_labels import login_for_label
 from security import SECTIONS, get_session_user, is_kiosk, landing_page, user_can
 from fastapi.responses import RedirectResponse, JSONResponse
 from config import DB_NAME
@@ -222,7 +223,7 @@ async def access_control(request: Request, call_next):
     if not user:
         if path != "/login":
             if page:
-                return RedirectResponse("/login", status_code=303)
+                return RedirectResponse(login_for_label(path, request.query_params.get("label")), status_code=303)
             return JSONResponse({"detail": "Требуется вход"}, status_code=401)
     else:
         kiosk_path = path == "/kiosk" or path.startswith("/api/kiosk/")

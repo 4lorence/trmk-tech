@@ -10,7 +10,7 @@ from inventory import coverage, current_count, count_summary, read_draft
 from security import get_session_user, user_can
 from stock_details import needs_order
 from stock_config import TECH, UNIT
-from templates.dashboard import dashboard, distribution, metric, shortcut
+from templates.dashboard import dashboard, distribution, metric, shortcut, production, farm
 from templates.shared import inject_pwa
 
 router = APIRouter()
@@ -79,14 +79,20 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
         }, "Нет назначенных задач"))
         actions.append(shortcut("Создать задачу", "/tasks#new", "tasks"))
 
+    stock_alerts = []
     for store in (UNIT, TECH):
         if not user_can(user, "menu." + store.code):
             continue
         label = "Склад" if store == UNIT else store.title
-        count = db.execute(f"""
-            SELECT COUNT(*) FROM (SELECT 1 FROM {store.moves} WHERE archived=0 GROUP BY name, category, unit)
-        """).fetchone()[0]
+        count, empty = db.execute(f"""
+            SELECT COUNT(*), COUNT(*) FILTER (WHERE balance<=0) FROM (
+                SELECT ROUND(SUM(CASE WHEN operation='in' THEN qty ELSE -qty END),2) AS balance
+                FROM {store.moves} WHERE archived=0 GROUP BY name, category, unit
+            )""").fetchone()
         low_stock = needs_order(db, store)
+        for kind, title, amount in (("empty", "Нет в наличии", empty), ("order", "К закупке", low_stock)):
+            stock_alerts.append(shortcut(label + " · " + title, store.path + "?category=all&once=1&level=" + kind,
+                                         "warehouse", str(amount)))
         if low_stock:
             alerts.append(shortcut(label + " · Достигнут минимум", store.path + "?level=order&category=all",
                                    "warehouse", str(low_stock)))
@@ -148,5 +154,22 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     months = "января февраля марта апреля мая июня июля августа сентября октября ноября декабря".split()
     weekday = "Понедельник Вторник Среда Четверг Пятница Суббота Воскресенье".split()[today.weekday()]
     date = f"{weekday}, {today.day} {months[today.month - 1]} {today.year}"
-    html = dashboard(user, cards, charts, links, actions, alerts, date)
+    extras = []
+    if stock_alerts:
+        extras.append('<section class="hub" data-widget="shortages"><h2>Дефицит на складах</h2>' +
+                      "".join(stock_alerts) + "</section>")
+    if user_can(user, "menu.printers"):
+        rows = db.execute("""SELECT id,name,enabled AND camera_preview AND access_cipher!='' AS preview
+                             FROM farm_printers ORDER BY name COLLATE NOCASE,id""")
+        extras.append(farm(rows, user_can(user, "printers.camera")))
+    if user_can(user, "menu.models"):
+        rows = db.execute("""SELECT id,title,made,issued,as_set,set_size FROM print_models
+                             WHERE archived=0 AND made>0 ORDER BY updated DESC,id DESC LIMIT 5""")
+        extras.append(production(rows))
+    if extras and not (cards or charts or links):
+        if user_can(user, "menu.printers"):
+            links.append(shortcut("Ферма 3D-печати", "/printers", "printer"))
+        if user_can(user, "menu.models"):
+            links.append(shortcut("3D-модели", "/models", "models"))
+    html = dashboard(user, cards, charts, links, actions, alerts, date, extras)
     return HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})

@@ -38,7 +38,7 @@ if (matchMedia('(max-width:760px)').matches) {
 </script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=53"></script>
+<script defer src="/static/js/printers.js?v=55"></script>
 <link rel="stylesheet" href="/static/printers.css">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__

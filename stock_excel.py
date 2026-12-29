@@ -103,6 +103,9 @@ def replace_stock(db, store):
     """)
     db.execute(f"""UPDATE {store.moves} SET archived=1
                    WHERE archived=0 AND (name,category,unit) NOT IN (SELECT * FROM unchanged)""")
+    # Выведенные из обращения этикетки не должны открывать будущие одноимённые товары.
+    db.execute("""DELETE FROM stock_labels WHERE store=? AND (name,category,unit) NOT IN
+                  (SELECT name,category,unit FROM pending_import)""", (store.code,))
     db.execute("DELETE FROM pending_import WHERE (name,category,unit) IN (SELECT * FROM unchanged)")
     # Метаданных в Excel нет. Сохраняем их по точному ключу внутри этого склада,
     # в том числе для временно отсутствующих позиций.

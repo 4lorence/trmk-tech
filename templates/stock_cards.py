@@ -15,6 +15,7 @@ def tools(state, sort, preferences, store, can_order, can_edit):
           <small id="renameHint" hidden>Идёт инвентаризация. Название можно изменить в её черновике.</small>
     """ if can_edit else ""
     order = '<a id="makeOrder" class="btn btn-ghost" hidden>Создать заявку на закупку</a>' if can_order else ""
+    label = '<button type="button" class="btn btn-ghost" id="cardLabel">QR-этикетка</button>' if can_edit else ""
     return f"""
     <div id="stockTools" data-key="{preferences}" data-path="{store.path}" data-title="{store.title}">
       <details id="stockFilters">
@@ -39,6 +40,7 @@ def tools(state, sort, preferences, store, can_order, can_edit):
         <div id="cardComment"></div>
         <div class="card-actions">
           <button type="button" id="copyName" class="btn btn-ghost">Копировать название</button>
+          {label}
           <button type="button" id="cardIn" class="btn btn-primary" {edit}>Приход</button>
           <button type="button" id="cardOut" class="btn btn-ghost" {edit}>Расход</button>
         </div>

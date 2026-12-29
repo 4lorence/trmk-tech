@@ -12,6 +12,7 @@ from inventory import amount, check, current_count, key
 from security import require_perm
 from stock_config import TECH
 from stock_details import save_details
+from stock_labels import issue_label, qr_encoder, qr_matrix
 
 
 def _normalized(name):
@@ -37,6 +38,8 @@ def rename_position(db, store, identity, ref, name):
         check(not db.execute(f"SELECT 1 FROM {table} WHERE {condition}", (name, category, unit)).fetchone(),
               "У этого названия уже есть данные. Выберите другое.")
         db.execute(f"UPDATE {table} SET name=? WHERE {condition}", (name, *identity))
+    db.execute(f"UPDATE stock_labels SET name=? WHERE store=? AND {condition}",
+               (name, store.code, *identity))
     return name, category, unit
 
 
@@ -65,6 +68,20 @@ def add_cards(router, store, audit):
         return dict(name=identity[0], counting=bool(current_count(db, store)),
                     balance=current[1], moves=[dict(row) for row in moves],
                     minimum=attrs[0] if attrs else 0, location=attrs[1] if attrs else "")
+
+    @router.post(path + "/card/{ref}/label")
+    def label(ref: int, data: dict, request: Request, db: sqlite3.Connection = Depends(get_db)):
+        require_perm(request, db, "menu." + store.code)
+        user = require_perm(request, db, store.code + ".edit")
+        encoder = qr_encoder()
+        with db:
+            db.execute("BEGIN IMMEDIATE")
+            identity = position(db, ref)
+            check(list(identity) == data.get("item"), "Позиция изменилась. Откройте карточку заново.")
+            url = issue_label(db, store, identity, request)
+            audit(db, ref, "update", user, f"QR-этикетка [{identity[1]}] {identity[0]} ({identity[2]})")
+        # Генерация изображения не удерживает блокировку SQLite.
+        return {"url": url, "matrix": qr_matrix(url, encoder)}
 
     @router.post(path + "/card/{ref}")
     def update_card(ref: int, data: dict, request: Request, db: sqlite3.Connection = Depends(get_db)):

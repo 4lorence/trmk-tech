@@ -1,5 +1,6 @@
 """Данные карточек живут отдельно от снимков инвентаризации."""
 from stock_config import UNIT, TECH
+from stock_labels import forget_label
 
 
 def migrate_cards(cursor):
@@ -27,6 +28,7 @@ def save_details(db, store, identity, minimum, location):
 
 
 def remove_details(db, store, identity):
+    forget_label(db, store, identity)
     save_details(db, store, identity, 0, "")
     db.execute(f"DELETE FROM {store.photos} WHERE name=? AND category=? AND unit=?", identity)
 

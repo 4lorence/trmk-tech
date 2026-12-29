@@ -9,6 +9,7 @@ from uuid import uuid4
 from fastapi import HTTPException
 from stock_config import TECH, UNIT
 from stock_details import details, save_details, remove_details
+from stock_labels import bind_label, label_map
 
 
 CATEGORIES = TECH.categories
@@ -435,6 +436,7 @@ def process(db, user, data, can_delete, audit, store=TECH):
         notes = notes_by_key(db, store=store)
         photos = photos_by_key(db, store)
         cards = details(db, store)
+        labels = label_map(db, store)
         for i, old in base.items():
             if i not in items or key(old) != key(items[i]):
                 archive(db, old, store=store)
@@ -455,6 +457,8 @@ def process(db, user, data, can_delete, audit, store=TECH):
                 set_note(db, key(r), notes[key(old)], store=store)
             if old and key(old) != key(r) and key(old) in photos:
                 db.execute(f"INSERT OR REPLACE INTO {store.photos} VALUES(?,?,?,?)", (*key(r), photos[key(old)]))
+            if old and key(old) != key(r) and key(old) in labels:
+                bind_label(db, store, key(r), labels[key(old)])
             if old and key(old) != key(r) and key(old) in cards:
                 save_details(db, store, key(r), *cards[key(old)])
             audit(
