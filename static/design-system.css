@@ -95,6 +95,26 @@ body.kiosk .user-chip[aria-pressed=true]{color:var(--accent);background:var(--ac
 body.kiosk #submitBtn{background:var(--primary);color:var(--primary-ink);border-color:transparent}
 body.kiosk #submitBtn:enabled:hover{background:var(--primary-hover)}
 body.kiosk #submitBtn:disabled{opacity:.55}
+/* The standalone terminal embeds this sheet and needs no application navigation assets. */
+@media screen and (min-width:1100px) and (pointer:fine) and (prefers-contrast:no-preference) {
+  body.kiosk {
+    background:
+      radial-gradient(circle,#698cbe16 .8px,transparent 1px) 0 0/18px 18px,
+      radial-gradient(ellipse at top left,#29d4b52a,transparent 52%),
+      radial-gradient(ellipse at top right,#508bff36,transparent 62%),var(--bg-base)
+  }
+  body.kiosk section {
+    background:color-mix(in srgb,var(--surface-0) 92%,transparent);
+    border-radius:20px;box-shadow:inset 0 1px #ffffff18,var(--shadow-sm)
+  }
+  body.kiosk :is(.user-chip,#searchInput,#findUser,#category,#submitBtn){border-radius:14px}
+}
+@media (prefers-reduced-transparency:reduce) {
+  body.kiosk section{background:var(--surface-0)}
+}
+@media print {
+  .desk-person,.desk-segments,#quickSections{display:none!important}
+}
 @media(max-width:760px){
   body:has(#drawer) :is(.tab-btn,.view-tab,.filter-btn,.filter-chip,.editor-tab){min-height:var(--control)}
   body.search-page .search-bar button{padding-inline:10px;min-height:var(--touch)}

@@ -242,6 +242,7 @@ UI_ASSETS = {
         "fonts/fonts.css", "workspace.css", "mobile.css", "design-system.css",
         "notifications.css", "mobile-glass.css", "js/workspace.js", "js/app.js",
         "js/activity.js", "js/notifications.js", "js/mobile-glass.js", "js/sheets.js", "interaction.css",
+        "desktop.css", "js/desktop.js",
     )
 }
 
@@ -262,6 +263,8 @@ CACHED_ASSETS = {**UI_ASSETS, **STYLE_VERSIONS}
 def _asset_tag(path: str, version: str) -> str:
     if path.endswith(".css"):
         media = ' media="screen"' if path.endswith("/mobile-glass.css") else ""
+        if path.endswith("/desktop.css"):
+            media = ' media="screen and (min-width:1100px)"'
         return f'<link rel="stylesheet" href="{path}?{version}"{media}>\n'
     # workUI нужен в том числе встроенным скриптам шаблонов.
     defer = "" if path.endswith("/workspace.js") else " defer"
@@ -304,6 +307,7 @@ SEARCH_MODAL_HTML = """
       <select id="searchScopes" aria-label="Где искать"></select>
       <a class="search-all" hidden>Все результаты →</a>
     </div>
+    <nav id="quickSections" aria-label="Быстрый переход" hidden></nav>
     <div class="search-results" id="searchResults" aria-live="polite"></div>
   </div>
 </div>
