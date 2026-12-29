@@ -38,9 +38,11 @@ self.addEventListener('push', event => {
 self.addEventListener('notificationclick',event=>{
   const job=event.notification.data?.job;
   const test=event.notification.data?.test===true;
-  if (!test&&(!Number.isSafeInteger(job)||job<1))return;
+  const farm=test || event.notification.data?.enabled===true;
+  if (!farm && (!Number.isSafeInteger(job)||job<1))return;
   event.notification.close();
-  const link=new URL('/uchet/tech-warehouse?category=3d'+(test?'':'&job='+job),self.location.origin).href;
+  const path=farm?'/printers':'/uchet/tech-warehouse?category=3d&job='+job;
+  const link=new URL(path,self.location.origin).href;
   event.waitUntil((async()=>{
     const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
     const same=tabs.find(client=>client.url===link);

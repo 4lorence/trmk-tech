@@ -6,10 +6,7 @@ body.print-stock {font:14px/1.45 var(--font-sans);color:var(--text-primary)}
 .print-stock h1 a:hover,.print-name:hover {color:var(--accent);text-decoration:underline}
 .print-stock h1 span {font-weight:400;color:var(--text-muted)}
 .print-stock :is(small,time) {display:block;font-size:13px;font-weight:400;color:var(--text-secondary)}
-#deviceTools {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-left:auto}
-#printPush {gap:8px}
-#printPush[aria-pressed=true] {color:var(--success);background:var(--success-glow,var(--surface-0))}
-#deviceHint,#printStatus:not(:empty),#receiptError:not(:empty) {padding:10px 14px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-0);overflow-wrap:anywhere}
+#printStatus:not(:empty),#receiptError:not(:empty) {padding:10px 14px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-0);overflow-wrap:anywhere}
 #printStatus:empty {display:none}
 #printStatus[data-error=true],#receiptError:not(:empty) {color:var(--danger)}
 .print-line,.print-stock .stock-tabs,.print-footer,#receipt :is(header,footer) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}

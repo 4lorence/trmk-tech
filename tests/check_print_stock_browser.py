@@ -24,7 +24,8 @@ PUSH = """async job=>{
     self.dispatchEvent(event);
     return task;
   }
-  await fire('push',{data:{json:()=>job?({job,printer:'H2S № 1',href:'https://invalid.invalid'}):({test:true})}});
+  if (typeof job === 'object' && job) notice=job;
+  else await fire('push',{data:{json:()=>job?({job,printer:'H2S № 1',href:'https://invalid.invalid'}):({test:true})}});
   await fire('notificationclick',{notification:{...notice,close(){}}});
   return {notice,link};
 }"""
@@ -45,13 +46,27 @@ def exercise(base):
         device=subscription()
         p.add_init_script("""(() => {
             const device="""+json.dumps(device)+""";
-            Object.defineProperty(Notification,'permission',{get:()=>'granted'});
-            Notification.requestPermission=async()=>'granted';
-            let sub=null;
-            PushManager.prototype.getSubscription=async()=>sub;
-            PushManager.prototype.subscribe=async options=>(sub={options,
+            const store=sessionStorage;
+            Object.defineProperty(Notification,'permission',{get:()=>store.permission||'default'});
+            Notification.requestPermission=async()=>store.permission='granted';
+            const local=()=>({
+                options:{applicationServerKey:Uint8Array.from(JSON.parse(store.subscriptionKey))},
                 toJSON:()=>({endpoint:device.endpoint,keys:{auth:device.auth,p256dh:device.p256dh}}),
-                unsubscribe:async()=>{sub=null;return true;}});
+                unsubscribe:async()=>{delete store.subscriptionKey;return true;}});
+            PushManager.prototype.getSubscription=async()=>{
+                // Эмулируем задержку чтения после первой успешной подписки.
+                if (store.wait){delete store.wait;return null;}
+                return store.subscriptionKey ? local() : null;
+            };
+            PushManager.prototype.subscribe=async options=>{
+                store.subscriptionKey=JSON.stringify([...options.applicationServerKey]);
+                store.wait='1';
+                return local();
+            };
+            ServiceWorkerRegistration.prototype.showNotification=async(title,opts)=>{
+                store.confirmations=String(Number(store.confirmations||0)+1);
+                store.confirmation=JSON.stringify({title,...opts});
+            };
         })()""")
 
         def fits(name):
@@ -72,15 +87,43 @@ def exercise(base):
         p.set_viewport_size(dict(width=1366,height=768))
         p.select_option('#stockSearch [name=category]','3d')
         p.wait_for_selector('.print-name[href]')
-        expect(p.locator('#printPush')).to_be_enabled(timeout=16000)
-        p.click('#printPush')
-        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','true',timeout=12000)
+        assert not p.locator('#printPush').count()
+        fits('stock')
+        p.goto(base+'/printers')
+        toggle=p.locator('#printPush')
+        expect(toggle).to_have_accessible_name('Включить уведомления',timeout=16000)
+        fits('off')
+        toggle.click()
+        expect(toggle).to_have_accessible_name('Уведомления включены')
+        expect(toggle).to_have_attribute('aria-pressed','true')
+        p.wait_for_function("sessionStorage.confirmations==='1'")
+        assert p.evaluate("sessionStorage.wait==='1'")
+        confirmation=p.evaluate("JSON.parse(sessionStorage.confirmation)")
+        assert 'Уведомления включены' in confirmation['title']
         assert db.execute('SELECT COUNT(*) FROM print_push_devices').fetchone()==(1,)
-        p.click('#printPush')
-        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','false',timeout=10000)
-        p.click('#printPush')
-        expect(p.locator('#printPush')).to_have_attribute('aria-pressed','true',timeout=10000)
+        p.reload()
+        expect(toggle).to_have_accessible_name('Уведомления включены',timeout=16000)
+        assert p.evaluate("sessionStorage.confirmations==='1'")
+        fits('on')
+        toggle.click()
         expect(p.locator('#testPush')).to_be_visible()
+        for w in (320,360,390,540,768,1024,1366):
+            p.set_viewport_size(dict(width=w,height=740))
+            fits('controls-'+str(w))
+            box=p.locator('#farmPushPanel').bounding_box()
+            assert box['x']>=0 and box['x']+box['width']<=w+1,(w,box)
+            assert p.evaluate('''() => document.querySelector('.farm-heading h1 span').getBoundingClientRect().right
+                < document.getElementById('printPush').getBoundingClientRect().left'''),w
+        p.keyboard.press('Escape')
+        expect(p.locator('#farmPushPanel')).to_be_hidden()
+        toggle.click()
+        p.click('#disablePush')
+        expect(toggle).to_have_accessible_name('Включить уведомления')
+        assert db.execute('SELECT COUNT(*) FROM print_push_devices').fetchone()==(0,)
+        assert p.evaluate("sessionStorage.confirmations==='1'")
+        toggle.click()
+        p.wait_for_function("sessionStorage.confirmations==='2'")
+        toggle.click()
         with patch("routers.print_stock.deliver",return_value=201) as send:
             p.click('#testPush')
             expect(p.locator('#deviceHint')).to_contain_text('Пробное уведомление отправлено')
@@ -93,7 +136,7 @@ def exercise(base):
         mixed=finish(db,12,'Plate 1',printer=2)
         finish(db,13,phase='FAILED',printer=3)
         finish(db,14,'Крышка',printer=4)
-        fits('stock')
+        fits('farm')
         worker=ctx.service_workers[0]
         msg=worker.evaluate(PUSH,first)
         assert 'H2S № 1' in msg['notice']['title']
@@ -101,7 +144,9 @@ def exercise(base):
         p.goto(msg['link'])
         trial=worker.evaluate(PUSH,None)
         assert 'Проверка уведомлений' in trial['notice']['title']
-        assert trial['link']==base+SECTION
+        assert trial['link']==base+'/printers'
+        assert worker.evaluate(PUSH,confirmation)['link']==base+'/printers'
+        assert p.evaluate("sessionStorage.confirmations==='2'")
         p.wait_for_selector('#receipt[open]')
         assert p.input_value('#receipt .model-input')=='Крепление'
         assert p.eval_on_selector('#receipt .qty','el=>document.activeElement===el')
@@ -152,6 +197,24 @@ def exercise(base):
         assert '3 шт.' in p.inner_text('.print-row:not(.head)')
         assert db.execute('SELECT made FROM print_models ORDER BY id').fetchall()==[(19,),(3,)]
         assert db.execute("SELECT COUNT(*) FROM print_batches WHERE job_id=?",(mixed,)).fetchone()==(2,)
+        # Нет повторного подтверждения при возвращении с приёмки. Неудачная
+        # пробная отправка не отменяет подписку, запрет Windows не имитирует успех.
+        p.goto(base+'/printers')
+        expect(toggle).to_have_accessible_name('Уведомления включены',timeout=16000)
+        toggle.click()
+        with patch("routers.print_stock.deliver",return_value=503):
+            with db:
+                db.execute("UPDATE print_push_devices SET tested=0")
+            p.click('#testPush')
+            expect(p.locator('#deviceHint')).to_contain_text('Не удалось отправить')
+            expect(toggle).to_have_attribute('aria-pressed','true')
+        p.click('#disablePush')
+        expect(toggle).to_have_accessible_name('Включить уведомления')
+        p.evaluate("Notification.requestPermission=async()=>'denied'; sessionStorage.permission='default'")
+        toggle.click()
+        expect(toggle).to_have_accessible_name('Уведомления запрещены')
+        assert p.evaluate("sessionStorage.confirmations==='2'")
+        assert db.execute('SELECT COUNT(*) FROM print_push_devices').fetchone()==(0,)
         assert not errors, errors
         browser.close()
     db.close()
