@@ -124,15 +124,9 @@ def usage_report(db, days, printer_id, now):
     return data
 
 
-def job_report(db, days, printer_id, now, limit=100, offset=0, q='', status='', sort='newest', summary_only=False):
-    from inventory import prepare_search
+def active_jobs(db, now, printer_id=0):
     from printer_service import snapshot
 
-    start, zone = report_period(days, now)
-    result = {"items": [], "total": 0, "summary": {}, "metrics": {}, "start": start, "zone": zone}
-    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_print_history'").fetchone():
-        return result
-    prepare_search(db)
     # Decide before filtering. Searching for an old job must not make it active again.
     active = set()
     seen = set()
@@ -154,6 +148,18 @@ def job_report(db, days, printer_id, now, limit=100, offset=0, q='', status='', 
             if key != row['job_key'] and not (key is None and row['job_key'].startswith('local:')):
                 continue
         active.add(row['id'])
+    return active
+
+
+def job_report(db, days, printer_id, now, limit=100, offset=0, q='', status='', sort='newest', summary_only=False):
+    from inventory import prepare_search
+
+    start, zone = report_period(days, now)
+    result = {"items": [], "total": 0, "summary": {}, "metrics": {}, "start": start, "zone": zone}
+    if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='farm_print_history'").fetchone():
+        return result
+    prepare_search(db)
+    active = active_jobs(db, now, printer_id)
     markers = ','.join('?' for _ in active) or 'NULL'
     # Do not invent a completion time or rewrite source records after a missed FINISH.
     query = f"""WITH jobs AS (

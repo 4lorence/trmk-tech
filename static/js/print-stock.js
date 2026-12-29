@@ -26,7 +26,7 @@
 
   async function api(path='', options={}) {
     const controller = new AbortController();
-    const timer = setTimeout(()=>controller.abort(),15000);
+    const timer = setTimeout(()=>controller.abort(),options.body instanceof FormData?180000:15000);
     try {
       const response = await fetch(endpoint+path, {cache:'no-store',signal:controller.signal,...options});
       const result = await response.json();
@@ -61,7 +61,7 @@
     const name=el(m?'a':'span',m?m.title:'Наименование','print-name');
     if(m){
       name.href='/models#model-'+m.id;
-      const desc=[m.category,m.material].filter(Boolean).join(' · ');
+      const desc=[m.category,m.material,!m.has_file?'Без модели':''].filter(Boolean).join(' · ');
       if(desc)name.append(el('small',desc));
     }
     row.append(name);
@@ -174,32 +174,98 @@
     }
   }
 
-  function addLine(id=null){
+  function updateLines(){
+    $('addLine').disabled=lines.children.length>=50;
+    $('rememberMatch').hidden=true;
+    for(const row of lines.children)row.refresh();
+  }
+  function addLine(id=null,first=false){
     const row=$('productLine').content.firstElementChild.cloneNode(true);
-    const input=row.querySelector('.model-input'), qty=row.querySelector('.qty'), hint=row.querySelector('small');
-    if(id)input.value=[...choices].find(([,model])=>model.id===id)?.[0]||'';
-    const update=()=>{
-      const m=choices.get(input.value);
-      input.setCustomValidity(m?'':'Выберите изделие из каталога.');
-      if(m?.as_set && m.set_size===1){
+    const get=selector=>row.querySelector(selector);
+    const input=get('.model-input'), qty=get('.qty'), hint=get('.line-hint'), title=get('.new-title');
+    const toggle=get('.switch-product'), parts=get('.parts'), select=get('select'), file=get('[type=file]');
+    const matches=get('.matches'), state=get('.line-state');
+    const label=mid=>[...choices].find(([,model])=>model.id===mid)?.[0]||'';
+    const options=first?job.matches:[];
+    let create=job.can_create&&(!models.length||(first&&!options.length&&!!job.suggested_title));
+    if(id)input.value=label(id);
+    if(first)title.value=job.suggested_title;
+    if(options.length>1){
+      matches.append(el('small','Несколько совпадений. Выберите подходящее изделие.'));
+      for(const mid of options){
+        const name=label(mid);
+        if(name)matches.append(button(name,()=>{
+          input.value=name;
+          clearFile();
+          row.refresh();
+          qty.focus();
+        }));
+      }
+    }
+    const fileLabel=get('.attach-file span'), fileHint=fileLabel.textContent;
+    function clearFile(){
+      fileLabel.textContent=fileHint;
+      file.value='';
+      file.setCustomValidity('');
+      get('.remove-file').hidden=true;
+    }
+    row.refresh=()=>{
+      const m=create?null:choices.get(input.value), kit=create&&select.value==='kit';
+      const disabled=$('receiveFields').hidden;
+      state.textContent=create?'Новое изделие':m?'Из каталога':options.length>1?'Уточните изделие':'Выбор изделия';
+      if(lines.children.length===1){
+        const matches=job.matches;
+        $('rememberMatch').hidden=!job.suggested_title||matches.length>1||
+          (matches.length===1&&m?.id!==matches[0]);
+      }
+      toggle.hidden=!job.can_create||!models.length;
+      toggle.textContent=create?'Найти в каталоге':'＋ Новое изделие';
+      toggle.setAttribute('aria-label',create?'Найти существующую модель':'Новое изделие');
+      matches.hidden=create||options.length<2;
+      title.parentElement.hidden=!create;
+      input.parentElement.hidden=create;
+      get('.new-mode').hidden=!create;
+      parts.parentElement.hidden=!kit;
+      get('.attach-file').hidden=!create&&(!m||m.has_file);
+      for(const field of row.querySelectorAll('input,select'))field.disabled=disabled||!!field.closest('[hidden]');
+      input.setCustomValidity(create||m?'':'Выберите изделие из каталога.');
+      if(create){
+        const qtyValue=qty.valueAsNumber, n=parts.valueAsNumber;
+        hint.textContent=kit&&parts.validity.valid&&qtyValue>0?
+          'К выдаче '+Math.floor(qtyValue/n)+' компл. · вне комплектов '+(qtyValue%n)+' шт.':
+          'На склад попадёт только указанное количество годных деталей.';
+      }else if(m?.as_set && m.set_size===1){
         hint.textContent='Укажите размер комплекта в карточке модели для приёмки в штуках.';
         input.setCustomValidity(hint.textContent);
-        return;
+      }else{
+        hint.textContent=m?'На складе '+fmt(m.made-m.issued)+' шт. · '+pack(m):'Выберите изделие из каталога 3D-моделей.';
+        if(m?.set_size>1 && qty.valueAsNumber>0 && qty.validity.valid)
+          hint.textContent+=' → станет '+pack({...m,made:m.made+qty.valueAsNumber});
+        if(m&&!m.has_file)hint.textContent+=' · Файл модели отсутствует';
       }
-      hint.textContent=m?'На складе '+fmt(m.made-m.issued)+' шт. · '+pack(m):'Выберите изделие из каталога 3D-моделей.';
-      if(m?.set_size>1 && qty.valueAsNumber>0 && qty.validity.valid)
-        hint.textContent+=' → станет '+pack({...m,made:m.made+qty.valueAsNumber});
     };
-    row.querySelector('button').onclick=()=>{
+    toggle.onclick=()=>{
+      create=!create;
+      clearFile();
+      row.refresh();
+      (create?title:input).focus();
+    };
+    file.onchange=()=>{
+      file.setCustomValidity(file.files[0]?.size>50*1024*1024?'Размер файла не должен превышать 50 МБ.':'');
+      fileLabel.textContent=file.files[0]?.name||fileHint;
+      get('.remove-file').hidden=!file.files.length;
+    };
+    get('.remove-file').onclick=clearFile;
+    get('.remove-line').onclick=()=>{
       if(lines.children.length>1)row.remove();
-      $('addLine').disabled=false;
+      updateLines();
     };
-    input.oninput=qty.oninput=update;
+    input.oninput=()=>{clearFile();row.refresh();};
+    qty.oninput=parts.oninput=select.onchange=row.refresh;
     input.onfocus=()=>input.select();
     lines.append(row);
-    $('addLine').disabled=lines.children.length>=50;
-    update();
-    return input.value?qty:input;
+    updateLines();
+    return create?(title.value?qty:title):(input.value?qty:input);
   }
   $('addLine').onclick=()=>addLine().focus();
 
@@ -209,7 +275,7 @@
     $('skipFields').hidden=!skip||done;
     $('reason').disabled=!skip||done;
     $('reason').required=skip&&!done;
-    for(const input of lines.querySelectorAll('input'))input.disabled=skip||done;
+    for(const row of lines.children)row.refresh();
     $('skip').hidden=done;
     $('skip').textContent=skip?'Вернуться':'Без прихода';
     $('accept').textContent=done?'Готово':skip?'Закрыть без прихода':'Принять на склад';
@@ -223,7 +289,7 @@
       if(requestId!==opening||dialog.open)return;
       job=data;
       history.replaceState(null,'',base+'&job='+data.job_id);
-      $('sourcePrinter').textContent=data.printer+' · №'+data.job_id;
+      $('sourcePrinter').textContent=data.printer+' · Задание №'+data.job_id;
       $('sourceTitle').textContent=data.task_name||data.filename||'Задание печати';
       $('sourceDate').textContent=[data.filename!==data.task_name?data.filename:'','Завершено '+date(data.ended_at)].filter(Boolean).join(' · ');
       $('receiptResult').replaceChildren();
@@ -242,8 +308,9 @@
         $('receiveTitle').textContent='Приёмка с печати';
         buildChoices();
         mode();
-        focus=addLine(data.candidate);
-        if(!models.length)$('receiptError').textContent='Сначала добавьте изделие в каталог 3D-моделей.';
+        $('rememberMatch').querySelector('input').checked=true;
+        focus=addLine(data.candidate,true);
+        if(!models.length&&!job.can_create)$('receiptError').textContent='Сначала добавьте изделие в каталог 3D-моделей.';
       }
       dialog.showModal();
       dialog.querySelector('.receipt-scroll').scrollTop=0;
@@ -265,23 +332,41 @@
     if(posting||!job)return;
     if(job.processed_at!=null){dialog.close();return;}
     const reason=$('reason').disabled?'':$('reason').value;
-    const items=[];
+    const items=[], uploads=[];
     if(!reason){
       for(const row of lines.children){
-        const m=choices.get(row.querySelector('.model-input').value);
-        if(!m){$('receiptError').textContent='Выберите изделие из списка.';return;}
-        if(items.some(r=>r.model_id===m.id)){
-          $('receiptError').textContent='Сложите количество одинаковых изделий в одной строке.';return;
+        const item={qty:row.querySelector('.qty').valueAsNumber};
+        const title=row.querySelector('.new-title'), parts=row.querySelector('.parts');
+        if(!title.disabled){
+          item.title=title.value.trim();
+          item.set_size=parts.disabled?1:parts.valueAsNumber;
+          item.known_match=job.candidate;
+        }else{
+          const m=choices.get(row.querySelector('.model-input').value);
+          if(!m){$('receiptError').textContent='Выберите изделие из списка.';return;}
+          if(items.some(r=>r.model_id===m.id)){
+            $('receiptError').textContent='Сложите количество одинаковых изделий в одной строке.';return;
+          }
+          item.model_id=m.id;
+          item.revision=m.revision;
         }
-        items.push({model_id:m.id,revision:m.revision,qty:row.querySelector('.qty').valueAsNumber});
+        const file=row.querySelector('[type=file]');
+        if(!file.disabled&&file.files.length){item.attach=true;uploads.push(file.files[0]);}
+        items.push(item);
       }
     }
+    const payload={lines:items,reason,remember:!$('rememberMatch').hidden&&$('rememberMatch').querySelector('input').checked};
     posting=true;
     const id=job.job_id;
     $('receiptForm').inert=true;
     $('accept').textContent='Сохраняем…';
     try{
-      await api('/jobs/'+id,send('POST',{lines:items,reason}));
+      if(uploads.length){
+        const body=new FormData();
+        body.set('payload',JSON.stringify(payload));
+        for(const file of uploads)body.append('uploads',file);
+        await api('/jobs/'+id+'/files',{method:'POST',headers:{'X-TRMK-Receipt':'1'},body});
+      }else await api('/jobs/'+id,send('POST',payload));
       status(reason?'Партия №'+id+' закрыта без прихода.':
         'Принято на склад · '+fmt(items.reduce((sum,r)=>sum+r.qty,0))+' шт. · '+job.printer);
       dialog.close();

@@ -1,10 +1,13 @@
 """Библиотека файлов для печати."""
+from print_receiving import can_receive
 from security import user_can
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 
 
 def models_page(user):
     rights = ' '.join(k for k in ('download', 'create', 'edit', 'archive') if user_can(user, 'models.' + k))
+    if can_receive(user):
+        rights += ' receive'
     return inject_pwa(PAGE.replace('__THEME__', THEME_INIT_SCRIPT).replace('__CSS__', DRAWER_CSS)
                       .replace('__RIGHTS__', rights).replace('__MENU__', build_drawer(user, 'models'))
                       .replace('__CREATE__', '' if user_can(user, 'models.create') else 'hidden')
@@ -17,10 +20,10 @@ PAGE = """<!doctype html>
 <title>3D-модели · TRMK TECH</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/models.css">
+<link rel="stylesheet" href="/static/models.css?v=60">
 <link rel="stylesheet" href="/static/stock-actions.css?v=56">
 <script src="/static/js/labels.js?v=56" defer></script>
-<script type="module" src="/static/js/models.js?v=56"></script>
+<script type="module" src="/static/js/models.js?v=60"></script>
 </head><body class="models" data-rights="__RIGHTS__">
 __MENU__
 <main class="wrap">
@@ -46,6 +49,18 @@ __MENU__
       <small id="found" aria-live="polite"></small>
     </div>
   </section>
+  <div id="productTools" hidden>
+    <div id="fileFilters" role="group" aria-label="Наличие файла модели">
+      <button class="btn" type="button" data-file="all" aria-pressed="true">Все изделия <b></b></button>
+      <button class="btn" type="button" data-file="with" aria-pressed="false">С моделью <b></b></button>
+      <button class="btn" type="button" data-file="missing" aria-pressed="false">Без модели <b></b></button>
+    </div>
+    <button type="button" id="missingNote" class="btn btn-ghost"><span></span> Посмотреть</button>
+  </div>
+  <details id="productionDrafts" hidden>
+    <summary></summary>
+    <div id="draftCards"></div>
+  </details>
   <div id="gallery"><div class="mobile-loading" role="status">Загружаем модели…</div></div>
   <button class="btn btn-ghost" id="more" hidden>Показать ещё</button>
 </main>
@@ -61,7 +76,12 @@ __MENU__
 </dialog>
 <dialog id="details" aria-labelledby="modelTitle">
   <header><h2 id="modelTitle"></h2><button class="btn btn-ghost close" aria-label="Закрыть">✕</button></header>
+  <div id="modelTabs" role="group" aria-label="Информация об изделии" hidden>
+    <button type="button" class="btn" aria-pressed="true" id="modelOverview" aria-controls="detailsBody">Изделие</button>
+    <button type="button" class="btn" aria-pressed="false" id="modelHistory" aria-controls="productLedger">История</button>
+  </div>
   <div id="detailsBody"></div>
+  <section id="productLedger" aria-live="polite" hidden></section>
   <p role="alert"></p>
 </dialog>
 <dialog id="sheetDialog" aria-labelledby="sheetHeading">

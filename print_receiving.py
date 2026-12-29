@@ -1,10 +1,14 @@
 """Приёмка напечатанных деталей. Единственный источник остатков — print_models."""
 import re
 import time
+from datetime import datetime
+from typing import Literal, Optional, Union
 
 from fastapi import HTTPException
+from pydantic import BaseModel, Field
 
 from maintenance import audit
+from print_products import Products, init_products, remember
 from security import user_can
 from stock_config import TECH
 
@@ -38,6 +42,7 @@ def init_receiving(db):
         id INTEGER PRIMARY KEY, job_id INTEGER, model_id INTEGER NOT NULL, title TEXT NOT NULL,
         qty INTEGER NOT NULL CHECK(qty>0), unit TEXT NOT NULL, operator TEXT NOT NULL, created INTEGER NOT NULL,
         UNIQUE(job_id,model_id))""")
+    init_products(db)
     db.execute("""CREATE TABLE IF NOT EXISTS print_push_devices(
         id INTEGER PRIMARY KEY AUTOINCREMENT, uid INTEGER NOT NULL, session TEXT NOT NULL UNIQUE,
         endpoint TEXT NOT NULL UNIQUE, p256dh TEXT NOT NULL, auth TEXT NOT NULL, tested INTEGER NOT NULL DEFAULT 0)""")
@@ -75,38 +80,62 @@ def get_job(db, job_id):
     return dict(job)
 
 
-def _identity(value):
-    name = value.replace("\\", "/").rsplit("/", 1)[-1].strip().casefold()
-    name = re.sub(r"(?:\.(?:3mf|gcode|stl|obj|step))+$", "", name)
-    name = re.sub(r"[\s_-]+", " ", name).strip()
-    # Номера столов не уникальны даже в пределах одного принтера.
-    if not name or re.fullmatch(r"(?:(?:plate|стол|sheet|build plate|задание печати) *)?(?:№? *\d+)?", name):
-        return ""
-    return name
+class ProductLine(BaseModel, extra="forbid"):
+    qty: int = Field(strict=True, ge=1, le=1000000)
+    attach: bool = Field(False, strict=True)
 
 
-def candidate(db, job):
-    keys = {_identity(job[k]) for k in ("task_name", "filename")} - {""}
-    if not keys:
-        return None
-    # Только текущие версии, без разбора геометрии и чтения файлов на диске.
-    matches = set()
-    for mid, label in db.execute("""WITH active AS (SELECT id,title,version FROM print_models WHERE archived=0),
-            files AS (SELECT m.id,f.filename,f.token FROM active m JOIN print_files f
-                      ON m.id=f.model_id AND m.version=f.version
-                      UNION ALL SELECT m.id,p.filename,p.token FROM active m JOIN print_plates p
-                      ON m.id=p.model_id AND m.version=p.version)
-            SELECT id,title FROM active UNION ALL SELECT id,filename FROM files
-            UNION ALL SELECT f.id,s.label FROM files f JOIN print_sheet_state s ON f.token=s.token
-            WHERE s.removed=0 AND s.label<>''"""):
-        if _identity(label) in keys:
-            matches.add(mid)
-            if len(matches) > 1:
-                return None
-    return next(iter(matches), None)
+class Line(ProductLine):
+    model_id: int = Field(strict=True, gt=0, lt=2**63)
+    revision: int = Field(strict=True, gt=0, lt=2**63)
 
 
-def accept(db, user, job_id, data):
+class NewLine(ProductLine):
+    title: str = Field(strict=True, max_length=140)
+    set_size: int = Field(1, strict=True, ge=1, le=1000000)
+    known_match: Optional[int] = Field(None, strict=True, gt=0, lt=2**63)
+
+
+class Receipt(BaseModel, extra="forbid"):
+    lines: list[Union[Line, NewLine]] = Field(max_length=50)
+    remember: bool = Field(True, strict=True)
+    reason: Literal["", "Брак", "Тестовая печать", "Уже учтено"] = ""
+
+
+def _new_product(db, user, line, products):
+    if not user_can(user, "models.create"):
+        raise HTTPException(403, "Для нового изделия нужно право добавления 3D-моделей.")
+    title = line.title.strip()
+    if not title or not title.isprintable():
+        raise HTTPException(422, "Укажите название изделия.")
+    products.check_new(title)
+    mid = db.execute("""INSERT INTO print_models(
+            title,category,material,tags,notes,updated,version,as_set,set_size)
+            VALUES(?,'Без категории','','','',?,0,?,?)""",
+            (title, datetime.now().isoformat(timespec="seconds"), line.set_size > 1, line.set_size)).lastrowid
+    mode = f"комплекты по {line.set_size} шт." if line.set_size > 1 else "поштучно"
+    audit(db, user, f"{title} · Новое изделие · {mode}", mid, "model", "create")
+    return mid
+
+
+def _attach(db, user, model, attachment):
+    mid = model["id"]
+    if db.execute("SELECT 1 FROM print_files WHERE model_id=?", (mid,)).fetchone():
+        raise HTTPException(409, "Файл уже есть. Новые версии загружайте из карточки изделия.")
+    token, (name, size, fmt, dimensions, preview) = attachment
+    now = datetime.now().isoformat(timespec="seconds")
+    db.execute("""INSERT INTO print_files(model_id,version,filename,token,size,format,author,
+                  created,dimensions,preview,changes) VALUES(?,1,?,?,?,?,?,?,?,?,'')""",
+               (mid, name, token, size, fmt, user["username"], now, dimensions, preview))
+    # Номер редакции изменится при добавлении партии в той же транзакции.
+    db.execute("UPDATE print_models SET version=1,updated=? WHERE id=?", (now, mid))
+    audit(db, user, f"{model['title']} · v1 · {name}", mid, "model")
+
+
+def accept(db, user, job_id, data, attachments=()):
+    if sum(line.attach for line in data.lines) != len(attachments):
+        raise HTTPException(422, "Проверьте выбранные файлы.")
+    files = iter(attachments)
     with db:
         db.execute("BEGIN IMMEDIATE")
         job = get_job(db, job_id)
@@ -114,17 +143,31 @@ def accept(db, user, job_id, data):
             raise HTTPException(409, "Эта партия уже обработана. Повторного прихода не будет.")
         if bool(data.lines) == bool(data.reason):
             raise HTTPException(422, "Добавьте изделия или укажите причину закрытия без прихода.")
-        if len({line.model_id for line in data.lines}) != len(data.lines):
-            raise HTTPException(422, "Укажите общее количество одного изделия в одной строке.")
         source = f"Печать №{job_id} · {job['printer']} · "
+        products = Products(db) if data.lines else None
+        match = products.match(job) if products else None
+        seen = set()
         for line in data.lines:
-            model = db.execute("SELECT * FROM print_models WHERE id=? AND archived=0",
-                               (line.model_id,)).fetchone()
-            if not model or model["revision"] != line.revision:
+            if isinstance(line, NewLine):
+                # За время заполнения формы другой принтер мог привязать то же задание.
+                if len(data.lines) == 1 and match["candidate"] and match["candidate"] != line.known_match:
+                    raise HTTPException(409, "Для этой печати уже нашли изделие. Обновите партию и проверьте его.")
+                mid = _new_product(db, user, line, products)
+            else:
+                mid = line.model_id
+            if mid in seen:
+                raise HTTPException(422, "Укажите общее количество одного изделия в одной строке.")
+            seen.add(mid)
+            model = db.execute("SELECT * FROM print_models WHERE id=? AND archived=0", (mid,)).fetchone()
+            if not model or (isinstance(line, Line) and model["revision"] != line.revision):
                 raise HTTPException(409, "Модель изменилась. Проверьте выбранные изделия ещё раз.")
             if model["as_set"] and model["set_size"] == 1:
                 raise HTTPException(422, "Для приёмки в штуках укажите размер комплекта в карточке модели.")
+            if line.attach:
+                _attach(db, user, model, next(files))
             add_batch(db, user, model, line.qty, job_id=job_id, source=source)
+            if len(data.lines) == 1 and data.remember:
+                remember(db, job, mid, user, match)
         if data.reason:
             audit(db, user, source + "Без прихода · " + data.reason, job_id, "printer")
         db.execute("UPDATE print_receipts SET processed_at=?,operator=?,reason=? WHERE job_id=?",

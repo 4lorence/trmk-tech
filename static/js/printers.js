@@ -36,6 +36,7 @@
     $('densityOption').hidden=view!=='compact';
     savePrefs();
     applyView();
+    showDrafts();
   }
   function setAms(show){
     prefs.ams=show;
@@ -989,6 +990,45 @@
     feed.title=lastSuccess?'Последнее обновление: '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'';
     feed.textContent=feedOK?'Данные актуальны':'Нет связи с сервером'+(lastSuccess?' · последний ответ '+new Date(lastSuccess).toLocaleTimeString('ru-RU'):'');
   }
+  // Отдельно от пятисекундного опроса телеметрии. Не пересоздаём видео и
+  // не запрашиваем имена изделий, если у сотрудника нет доступа к приёмке.
+  let draftKey='',draftTime=0,draftRequest=0,drafts=new Map();
+  function showDrafts(){
+    for(const [id,el] of cards){
+      const card=el.parentElement, job=drafts.get(id);
+      const old=card.querySelector('.farm-draft');
+      if(!job){old?.remove();continue;}
+      const frame=card.querySelector('.farm-camera-frame');
+      const summary=matchMedia('(max-width:760px)').matches&&el.querySelector('.farm-files summary');
+      const target=frame&&prefs.view!=='tv'?frame:prefs.view==='compact'?
+        summary||el.querySelector('.farm-quick-task'):el.querySelector('p.farm-task-name');
+      if(!target)continue;
+      const link=old||node('a','','farm-draft');
+      link.textContent={new:'Новое изделие',choose:'Уточнить изделие',file:'Без модели'}[job.state];
+      link.href=job.model_id?'/models#model-'+job.model_id:'/models#draft-'+job.job_id;
+      link.title=job.model_id?'Открыть карточку и добавить файл':'Посмотреть черновик в каталоге';
+      if(link.parentElement!==target)target.prepend(link);
+    }
+  }
+  async function syncDrafts(){
+    if(!$('printPush'))return;
+    const active=[...readings].filter(([,s])=>s.status==='connected'&&
+      ['RUNNING','PAUSE','PREPARE','SLICING'].includes(s.gcode_state));
+    const key=JSON.stringify(active.map(([id,s])=>[id,s.subtask_name,s.gcode_file,s.task_id,s.subtask_id]));
+    if(key!==draftKey){draftKey=key;draftTime=0;drafts.clear();draftRequest++;}
+    showDrafts();
+    if(!active.length||Date.now()-draftTime<30000)return;
+    const seq=++draftRequest;
+    draftTime=Date.now();
+    try{
+      const response=await fetch('/api/print-stock/drafts?pending=false',{cache:'no-store'});
+      const rows=response.ok?await response.json():[];
+      if(seq!==draftRequest)return;
+      drafts=new Map(rows.map(job=>[String(job.printer_id),job]));
+      showDrafts();
+    }catch{ /* Сбой подсказок не должен прерывать трансляцию. */ }
+  }
+
   async function refresh(firstStatus){
     if(polling)return;
     const token=++pollGeneration;polling=true;
@@ -1004,7 +1044,7 @@
       feedOK=false;
       for(const [id,el] of cards){const s={status:'unknown',last_seen:readings.get(id)?.last_seen};readings.set(id,s);drawStatus(el,s);}
     }finally{
-      if(token===pollGeneration){summary();applyView();polling=false;}
+      if(token===pollGeneration){summary();applyView();polling=false;syncDrafts();}
     }
   }
   setAms(prefs.ams!==false);
