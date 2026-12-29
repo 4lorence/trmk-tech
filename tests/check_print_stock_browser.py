@@ -221,7 +221,7 @@ def exercise(base):
     print('OK: push opt-in/out, SW click, queue, auto-match, phone, multi-model, already accepted, skip, balances')
 
 
-if __name__=='__main__':
+def run_browser(check):
     sys.path.insert(0,str(ROOT))
     with tempfile.TemporaryDirectory() as tmp,socket.socket() as sock:
         os.chdir(tmp)
@@ -237,7 +237,11 @@ if __name__=='__main__':
                     break
                 time.sleep(.05)
             assert server.started
-            exercise('http://127.0.0.1:'+str(sock.getsockname()[1]))
+            check('http://127.0.0.1:'+str(sock.getsockname()[1]))
         finally:
             server.should_exit=True
             thread.join(5)
+
+
+if __name__=='__main__':
+    run_browser(exercise)

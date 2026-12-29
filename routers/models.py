@@ -6,12 +6,12 @@ from typing import Optional
 from uuid import uuid4
 from zipfile import BadZipFile
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse, Response
 from PIL import Image
 
 from database import get_db
-from print_receiving import add_batch
+from print_receiving import add_batch, can_receive
 from security import require_perm, user_can
 from stock_labels import public_origin, qr_encoder, qr_matrix
 from templates.models import models_page
@@ -55,7 +55,7 @@ def catalog(archive: bool = False, user=Depends(viewer), db=Depends(get_db)):
     if archive:
         check(user, 'archive')
     return [dict(row) for row in db.execute(f"""SELECT m.*, {FIELDS} FROM print_models m
-        JOIN print_files f ON m.id=f.model_id AND m.version=f.version
+        LEFT JOIN print_files f ON m.id=f.model_id AND m.version=f.version
         WHERE m.archived=? ORDER BY m.updated DESC,m.id DESC""", (archive,))]
 
 
@@ -71,7 +71,9 @@ def get_model(db, mid, user):
 @router.get('/api/models/counts')
 def counts(user=Depends(viewer), db=Depends(get_db)):
     return [dict(row) for row in db.execute(
-        'SELECT id,made,issued,as_set,set_size FROM print_models WHERE archived=0 AND made>0')]
+        """SELECT id,made,issued,as_set,set_size,EXISTS(SELECT 1 FROM print_files f
+           WHERE f.model_id=m.id AND f.version=m.version) AS has_file
+           FROM print_models m WHERE archived=0 AND made>0""")]
 
 
 def visible_sheets(db, token):
@@ -134,6 +136,8 @@ def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
         labels = visible_sheets(db, row['token'])
         versions[row['version']].update(sheets=list(labels), labels=labels)
     for row in db.execute("SELECT * FROM print_plates WHERE model_id=? ORDER BY version,id", (mid,)):
+        if row['version'] not in versions:
+            continue
         plate = dict(row)
         labels = visible_sheets(db, plate.pop('token'))
         if not labels:
@@ -141,6 +145,25 @@ def detail(mid: int, user=Depends(viewer), db=Depends(get_db)):
         plate.update(sheets=list(labels), labels=labels)
         versions[row['version']]['plates'].append(plate)
     return dict(model, files=list(versions.values()))
+
+
+@router.get('/api/models/{mid}/history')
+def history(mid: int, page: int = Query(1, ge=1, le=1000000), user=Depends(viewer), db=Depends(get_db)):
+    get_model(db, mid, user)
+    # У выдач хранится местное время с точностью до минуты. Размер комплекта
+    # берём из выдачи, независимо от действующего сегодня способа выдачи.
+    rows = db.execute("""SELECT b.id, 'made' AS kind, b.qty, b.unit, 1 AS set_size,
+                strftime('%Y-%m-%d %H:%M',b.created,'unixepoch','localtime') AS stamp,
+                CASE WHEN ? THEN r.printer END AS printer, NULL AS recipient, b.job_id IS NOT NULL AS farm
+            FROM print_batches b LEFT JOIN print_receipts r ON r.job_id=b.job_id WHERE b.model_id=?
+            UNION ALL
+            SELECT id, 'issued', qty, unit, set_size,
+                substr(issued_at,7,4)||'-'||substr(issued_at,4,2)||'-'||substr(issued_at,1,2)||' '||
+                substr(issued_at,12,5), NULL, CASE WHEN ? THEN recipient END, 0
+            FROM print_issues WHERE model_id=?
+            ORDER BY stamp DESC, kind, id DESC LIMIT 51 OFFSET ?""",
+            (can_receive(user), mid, user.get('role') == 'admin', mid, (page-1)*50)).fetchall()
+    return dict(items=[dict(r) for r in rows[:50]], more=len(rows)>50)
 
 
 @router.get('/api/models/{mid}/{version}/{kind}')
@@ -245,7 +268,9 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
         with db:
             if mid:
                 changed = db.execute("""UPDATE print_models SET title=?,category=?,material=?,tags=?,notes=?,
-                    updated=?,revision=revision+1,version=version+? WHERE id=? AND revision=? AND archived=0""",
+                    updated=?,revision=revision+1,version=CASE WHEN ? THEN
+                    COALESCE((SELECT MAX(version) FROM print_files WHERE model_id=print_models.id),0)+1
+                    ELSE version END WHERE id=? AND revision=? AND archived=0""",
                     (*values, bool(upload), mid, revision))
                 if not changed.rowcount:
                     raise HTTPException(409, 'Карточка изменилась. Откройте её заново перед сохранением')
@@ -265,6 +290,8 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
                 db.execute("UPDATE print_models SET as_set=?,set_size=? WHERE id=?", (mode, parts, mid))
                 audit(db, user, mid, action, f"{title} · Выдача в киоске: {before} → {after}")
             version = model['version']
+            if attachments and not upload and not project_file(db, mid, version, 0):
+                raise HTTPException(422, 'Сначала выберите основной файл модели.')
             if upload:
                 db.execute("""INSERT INTO print_files(model_id,version,filename,token,size,format,author,
                     created,dimensions,preview,changes) VALUES(?,?,?,?,?,?,?,?,?,?,?)""",
@@ -275,7 +302,7 @@ def save(title: str = Form(..., max_length=140), category: str = Form('', max_le
                               VALUES(?,?,?,?,?,?,?,?)""",
                            (mid, version, filename, token, length, user['username'], now, cover))
                 audit(db, user, mid, action, f'{title} · v{version} · Стол 3MF · {filename}')
-            audit(db, user, mid, action, f'{title} · v{version} · ' + (name if upload else 'Карточка'))
+            audit(db, user, mid, action, f'{title} · ' + (f'v{version} · ' if version else '') + (name if upload else 'Карточка'))
     except Exception:
         for target in paths:
             target.unlink(missing_ok=True)

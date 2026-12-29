@@ -56,7 +56,13 @@ def render_kiosk_page(users_list: list, theme_init: str, drawer_css: str, termin
 <div id="picker">
 <div class="stock-search"><div class="lookup">{ICONS["search"]}<input type="search" id="searchInput" placeholder="Название или код со сканера" aria-label="Поиск позиции" autocomplete="off"></div>
 <button id="syncStock" title="Обновить остатки без сброса корзины" aria-label="Обновить остатки"><svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12a9 9 0 1 1-3-7l2 2M20 2v5h-5"/></svg> Обновить<small id="stockTime">…</small></button></div>
-<div class="filters"><select id="category" aria-label="Раздел"><option value="">Все разделы</option>{sections}<option value="3D-печать">3D-печать</option></select>
+<div class="filters">
+<div id="stockSources" role="group" aria-label="Источник позиций">
+<button type="button" data-source="" aria-pressed="true">Все</button>
+<button type="button" data-source="tech" aria-pressed="false">Склад ТЭЧ</button>
+<button type="button" data-source="3D-печать" aria-pressed="false">3D-печать</button>
+</div>
+<select id="category" aria-label="Раздел"><option value="">Все разделы</option><option value="tech">Все разделы ТЭЧ</option>{sections}<option value="3D-печать">3D-печать</option></select>
 <label><input id="available" type="checkbox"> В наличии</label>
 <small id="matches" aria-live="polite"></small><button type="button" id="resetFilters" hidden>Сбросить фильтры</button></div>
 <button id="showAllSections" hidden></button>
@@ -159,6 +165,16 @@ header a:hover{color:var(--accent)}
 #reset{margin-left:auto;font-size:14px;background:none;border:none;color:var(--accent);padding:4px;min-height:36px}
 .filters{flex-wrap:wrap}
 .filters label{display:flex;align-items:center;gap:7px;min-height:44px;cursor:pointer;font-size:14px}
+#stockSources{display:flex;align-items:stretch;gap:2px;background:var(--surface-1);padding:3px;border-radius:13px;flex:1 0 auto;max-width:100%}
+#stockSources button{flex:1 0 auto;box-shadow:none;padding:6px 9px;border:0;border-radius:10px;font-size:14px;min-height:40px;background:transparent;color:var(--text-secondary)}
+#stockSources button[aria-pressed=true]{background:var(--surface-0);box-shadow:var(--shadow-sm);color:var(--accent)}
+#picker .filters{gap:6px 10px;margin:9px 0}
+#picker .filters select{min-width:0;max-width:min(170px,62%)}
+#picker #resultsList .print-totals{color:var(--text-secondary);text-transform:none;font-variant-numeric:tabular-nums;line-height:1.35}
+@media(max-width:980px){
+  #stockSources{flex-basis:100%}
+  #stockSources button{font-size:13px;padding:5px 3px}
+}
 #available{width:19px;height:19px;accent-color:#315fd5}
 #matches{margin-left:auto}
 #banner{line-height:1.55}
@@ -386,15 +402,20 @@ async function refreshCount(){
 }
 function matches(all=false){
   const section=$('category').value,q=fold(search.value);
-  // Без запроса сохраняем прежний список готовых к выдаче 3D-изделий.
-  return items.filter(r=>(q||!r.model_id||r.balance>0)&&
-    (all||((!$('available').checked||r.balance>0)&&(!section||r.category===section)))&&
+  // Без поиска не заполняем терминал изделиями, которые ещё ни разу не производили.
+  return items.filter(r=>(q||!r.model_id||r.balance>0||r.remaining>0||r.issued>0)&&
+    (all||((!$('available').checked||r.balance>0)&&
+    (!section||(section==='tech'?!r.model_id:r.category===section))))&&
     fold(r.name+' '+r.category).includes(q));
 }
 function render(){
+  const section=$('category').value, source=section&&section!=='3D-печать'?'tech':section;
+  $('category').hidden=source==='3D-печать';
+  for(const button of $('stockSources').children)
+    button.setAttribute('aria-pressed',String(button.dataset.source===source));
   const found=matches(),top=list.scrollTop;
   $('matches').textContent='Найдено '+found.length;
-  $('resetFilters').hidden=!(search.value||$('category').value||$('available').checked);
+  $('resetFilters').hidden=!(search.value||section!==source||$('available').checked);
   const hidden=fold(search.value)&&($('category').value||$('available').checked)
     ? matches(true).length-found.length : 0;
   showAll.hidden=!hidden;
@@ -407,6 +428,15 @@ function render(){
     row.className='item-row';name.className='grow';balance.className='balance';
     name.textContent=r.name;category.textContent=sectionOf(r);name.append(category);
     balance.textContent=r.balance>0?fmt(r.balance)+' '+r.unit:'Нет в наличии';
+    if(r.model_id&&Number.isFinite(r.issued)&&Number.isFinite(r.remaining)){
+      category.style.textTransform='none';
+      const totals=document.createElement('small');
+      const unit=r.set_size>1?'шт.':r.unit;
+      totals.className='print-totals';
+      totals.textContent='Выдано '+fmt(r.issued)+' '+unit+' · Осталось '+fmt(r.remaining)+' '+unit;
+      if(r.set_size>1&&r.remaining>0&&!r.balance)totals.textContent+=' · Не хватает до комплекта';
+      name.append(totals);
+    }
     row.dataset.key=keyOf(r);row.dataset.section=sectionOf(r);
     row.disabled=r.balance<=0;row.onclick=()=>add(r);
     row.append(name,balance);list.append(row);
@@ -507,7 +537,7 @@ function update(){
     !user?'Получатель ↑':'Корзина · '+cart.size+' ↑';
   $('jump').disabled=busy;
   $('emptyCart').hidden=!!cart.size;
-  $('reset').hidden=!(cart.size||user||search.value||$('category').value||$('available').checked||$('findUser').value);
+  $('reset').hidden=!(cart.size||user||$('findUser').value||!$('resetFilters').hidden);
   const status=$('remaining');
   status.textContent=!online?'Нет связи':cart.size&&!valid?'Проверьте количество':
     user?user:cart.size?'Выберите сотрудника':'Корзина пуста';
@@ -566,6 +596,12 @@ function filterStock(){
 $('resetFilters').onclick=()=>{if(busy)return;search.value='';$('category').value='';$('available').checked=false;clearTimeout(searchTimer);filterStock();update();search.focus();};
 showAll.onclick=()=>{
   $('category').value='';$('available').checked=false;
+  filterStock();
+};
+$('stockSources').onclick=e=>{
+  const button=e.target.closest('button[data-source]');
+  if(!button||busy)return;
+  $('category').value=button.dataset.source;
   filterStock();
 };
 $('category').onchange=$('available').onchange=filterStock;

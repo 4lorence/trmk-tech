@@ -1,17 +1,18 @@
 """Раздел ТЭЧ «3D-модели». Использует те же изделия, что и каталог и киоск."""
 import os
 import time
-from typing import Literal
 from urllib.parse import urlsplit
+from uuid import uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Query, Request
-from pydantic import BaseModel, Field
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, UploadFile
+from pydantic import BaseModel, Field, ValidationError
 
 from database import get_db
 from notifications import preferences
-from print_receiving import JOB, accept, can_receive, can_view, candidate, get_job
+from print_products import Products, drafts
+from print_receiving import JOB, NewLine, Receipt, accept, can_receive, can_view, get_job
 from print_push import deliver, public_key, valid_endpoint, valid_keys
-from security import get_session_user, session_key
+from security import get_session_user, session_key, user_can
 
 router = APIRouter(prefix="/api/print-stock")
 
@@ -55,6 +56,18 @@ def same_site(request: Request):
     if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or
             request.headers.get("content-type", "").split(";")[0] != "application/json"):
         raise HTTPException(403, "Выполните действие на сайте TRMK.")
+    check_origin(request)
+
+
+def upload_origin(request: Request):
+    if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or
+            request.headers.get("x-trmk-receipt") != "1" or
+            request.headers.get("content-type", "").split(";")[0] != "multipart/form-data"):
+        raise HTTPException(403, "Загрузите файл на сайте TRMK.")
+    check_origin(request)
+
+
+def check_origin(request: Request):
     origins = request.headers.getlist("origin")
     if not origins:
         return  # Совместимость с прямыми JSON-клиентами без Origin.
@@ -69,11 +82,20 @@ def overview(user=Depends(viewer), db=Depends(get_db)):
     with db:
         db.execute("BEGIN")
         models = [dict(row) for row in db.execute("""SELECT id,title,material,category,made,issued,
-                      as_set,set_size,revision FROM print_models WHERE archived=0""")]
+                      as_set,set_size,revision,EXISTS(SELECT 1 FROM print_files f
+                          WHERE f.model_id=m.id AND f.version=m.version) AS has_file
+                      FROM print_models m WHERE archived=0""")]
         pending = []
         if can_receive(user):
             pending = [dict(row) for row in db.execute(JOB + " AND r.processed_at IS NULL ORDER BY r.job_id DESC")]
         return dict(models=models, pending=pending)
+
+
+@router.get("/drafts")
+def product_drafts(pending: bool = True, user=Depends(receiver), db=Depends(get_db)):
+    with db:
+        db.execute("BEGIN")
+        return drafts(db, pending)
 
 
 @router.get("/history")
@@ -96,27 +118,46 @@ def detail(job_id: int = job_number, user=Depends(receiver), db=Depends(get_db))
         db.execute("BEGIN")
         job = get_job(db, job_id)
         if job["processed_at"] is None:
-            job["candidate"] = candidate(db, job)
+            job.update(Products(db).match(job), can_create=user_can(user, "models.create"))
         else:
             job["lines"] = [dict(r) for r in db.execute(
                 "SELECT title,qty FROM print_batches WHERE job_id=? ORDER BY id", (job_id,))]
         return job
 
 
-class Line(BaseModel, extra="forbid"):
-    model_id: int = Field(strict=True, gt=0, lt=2**63)
-    revision: int = Field(strict=True, gt=0, lt=2**63)
-    qty: int = Field(strict=True, ge=1, le=1000000)
-
-
-class Receipt(BaseModel, extra="forbid"):
-    lines: list[Line] = Field(max_length=50)
-    reason: Literal["", "Брак", "Тестовая печать", "Уже учтено"] = ""
-
-
 @router.post("/jobs/{job_id}", dependencies=[Depends(same_site)])
 def receive(data: Receipt, job_id: int = job_number, user=Depends(receiver), db=Depends(get_db)):
     return accept(db, user, job_id, data)
+
+
+@router.post("/jobs/{job_id}/files", dependencies=[Depends(upload_origin)])
+def receive_files(payload: str = Form(..., max_length=50000), uploads: list[UploadFile] = File(...),
+                  job_id: int = job_number, user=Depends(receiver), db=Depends(get_db)):
+    from routers.models import ROOT, store
+    try:
+        data = Receipt.model_validate_json(payload)
+    except ValidationError:
+        raise HTTPException(422, "Проверьте данные изделий.")
+    if len(uploads) != sum(line.attach for line in data.lines):
+        raise HTTPException(422, "Проверьте выбранные файлы.")
+    if any(isinstance(line, NewLine) for line in data.lines) and not user_can(user, "models.create"):
+        raise HTTPException(403, "Для нового изделия нужно право добавления 3D-моделей.")
+    if get_job(db, job_id)["processed_at"] is not None:
+        raise HTTPException(409, "Эта партия уже обработана.")
+    paths, attachments = [], []
+    try:
+        # Геометрию проверяем до захвата блокировки SQLite. Порядок файлов —
+        # порядок строк с attach=true. Ошибка любой строки отменяет всю партию.
+        for upload in uploads:
+            path = ROOT / uuid4().hex
+            paths.append(path)
+            attachments.append((path.name, store(upload, path)))
+        return accept(db, user, job_id, data, attachments)
+    except Exception:
+        for path in paths:
+            path.unlink(missing_ok=True)
+            path.with_suffix(".png").unlink(missing_ok=True)
+        raise
 
 
 class Subscription(BaseModel, extra="forbid"):

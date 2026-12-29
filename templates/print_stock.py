@@ -16,8 +16,8 @@ PAGE = """<!doctype html>
 <title>3D-модели · Склад ТЭЧ</title>
 <script>__THEME__</script>
 <style>__CSS__</style>
-<link rel="stylesheet" href="/static/print-stock.css?v=2">
-<script src="/static/js/print-stock.js?v=2" defer></script>
+<link rel="stylesheet" href="/static/print-stock.css?v=60">
+<script src="/static/js/print-stock.js?v=60" defer></script>
 </head><body class="print-stock">
 __DRAWER__
 <main class="wrap">
@@ -58,6 +58,7 @@ __DRAWER__
       <div id="receiptResult" hidden></div>
       <div id="receiveFields">
         <div id="receiptLines"></div>
+        <label id="rememberMatch" hidden><input type="checkbox" checked> Запомнить изделие для следующих печатей</label>
         <datalist id="products"></datalist>
         <button class="btn" type="button" id="addLine">＋ Ещё изделие</button>
       </div>
@@ -77,10 +78,27 @@ __DRAWER__
 </dialog>
 <template id="productLine">
   <div class="product-line">
+    <div class="line-tools">
+      <strong class="line-state"></strong>
+      <button class="btn switch-product" type="button" hidden>＋ Новое изделие</button>
+    </div>
+    <div class="matches" hidden></div>
+    <label hidden>Название изделия<input class="input new-title" maxlength="140" placeholder="Например, держатель кабеля"></label>
     <label>Изделие<input class="input model-input" list="products" autocomplete="off" placeholder="Выберите или введите название" required></label>
     <label>Годных, шт.<input class="input qty" type="number" step="1" min="1" max="1000000" inputmode="numeric" placeholder="0" required></label>
     <button type="button" class="btn remove-line" aria-label="Убрать изделие">×</button>
-    <small></small>
+    <div class="new-mode" hidden>
+      <label>Выдача в киоске<select class="select"><option value="one">Поштучно</option><option value="kit">Комплектами</option></select></label>
+      <label hidden>Шт. в комплекте<input class="input parts" type="number" step="1" min="2" max="1000000" inputmode="numeric" placeholder="2" required></label>
+    </div>
+    <small class="line-hint"></small>
+    <div class="attach-file" hidden>
+      <label><strong>＋ Загрузить 3D-модель</strong>
+        <span>Необязательно · до 50 МБ</span>
+        <input type="file" accept=".stl,.obj,.3mf,.step,.stp" aria-label="Загрузить 3D-модель">
+      </label>
+      <button type="button" class="btn remove-file" hidden>Убрать файл</button>
+    </div>
   </div>
 </template>
 <div class="toasts" id="toasts"></div>

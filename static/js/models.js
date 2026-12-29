@@ -3,13 +3,14 @@ const rights = new Set(document.body.dataset.rights.split(' '));
 const form = $('modelForm'), editor = $('editor'), details = $('details');
 const filters = {category:'Все категории', material:'Все материалы', format:'Все форматы'};
 let items = [], archive = false, limit = 24, current, editing, loadId = 0, detailId = 0;
+let fileFilter = 'all';
 const size = n => n < 1048576 ? Math.ceil(n / 1024) + ' КБ' : (n / 1048576).toFixed(1) + ' МБ';
 const date = value => new Date(value).toLocaleDateString('ru-RU');
 const fold = value => value.toLowerCase().replaceAll('ё', 'е');
 const art = (id, file) => file.preview ?
   `<img loading="lazy" alt="Предпросмотр модели" src="/api/models/${id}/${file.version}/preview">` :
   `<span class="placeholder"><svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2">
-  <path d="M24 3 5 14v20l19 11 19-11V14L24 3ZM5 14l19 11 19-11M24 25v20M14 9l19 11v9"/></svg>${esc(file.format)}</span>`;
+  <path d="M24 3 5 14v20l19 11 19-11V14L24 3ZM5 14l19 11 19-11M24 25v20M14 9l19 11v9"/></svg>${esc(file.format||'Файл модели отсутствует')}</span>`;
 
 async function request(path, data) {
   const response = await fetch('/api/models' + path, data ? {method:'POST', body:data} : {});
@@ -38,13 +39,60 @@ function applyCounts(m){
     });
   }
 }
+// Источник черновика — конкретное задание, даже когда совпадают названия.
+let draftSequence=0, lastDraftTarget='', lastDraftContent='';
+async function syncDrafts(){
+  if(!rights.has('receive')||archive||document.hidden)return;
+  const token=++draftSequence, panel=$('productionDrafts');
+  try{
+    const response=await fetch('/api/print-stock/drafts',{cache:'no-store'});
+    if(!response.ok)throw Error();
+    const rows=await response.json();
+    if(token!==draftSequence||archive)return;
+    const target=location.hash.match(/^#draft-(\d+)$/)?.[1];
+    const found=rows.some(r=>String(r.job_id)===target);
+    if(found)rows.sort((a,b)=>Number(String(b.job_id)===target)-Number(String(a.job_id)===target));
+    panel.hidden=!rows.length&&!target;
+    panel.querySelector('summary').textContent='Черновики с фермы · '+rows.length;
+    const html=rows.map(r=>{
+      const state={new:'Новое изделие',choose:'Уточните изделие',file:'Без модели'}[r.state];
+      const title=r.title||r.task_name||r.filename||'Задание печати';
+      const url=r.ready?'/uchet/tech-warehouse?category=3d&job='+r.job_id:
+        r.model_id?'/models#model-'+r.model_id:'/printers#printer-'+r.printer_id;
+      const link=r.ready?'Принять на склад':r.model_id?'Открыть изделие':'На ферму';
+      return `<article id="draft-${r.job_id}">
+        <small>${esc(r.printer)} · №${r.job_id} · ${r.ready?'К приёмке':'Идёт печать'}</small>
+        <strong>${esc(title)}</strong>
+        <span>${state}${!r.ready&&!r.model_id?' · Название и файл можно указать при приёмке':''}</span>
+        <a href="${url}">${link} →</a>
+      </article>`;
+    }).join('');
+    const content=target&&!found?'<p>Это задание уже обработано или больше не активно.</p>'+html:html;
+    if(lastDraftContent!==content){
+      $('draftCards').innerHTML=content;
+      lastDraftContent=content;
+    }
+    if(target&&lastDraftTarget!==target){
+      panel.open=true;
+      ($('draft-'+target)||panel).scrollIntoView({block:'center'});
+      lastDraftTarget=target;
+    }
+  }catch{if(token===draftSequence)panel.hidden=true;}
+}
+
 let checking=false;
 async function syncCounts(){
   if(document.hidden||archive||checking)return;
   checking=true;
   try{
+    syncDrafts();
     const rows=await request('/counts');
     const known=new Map(items.map(m=>[m.id,m]));
+    if(!editor.open&&!panel.open&&!details.open&&
+        rows.some(r=>!known.has(r.id)||!!known.get(r.id).filename!==!!r.has_file)){
+      await load();
+      return;
+    }
     for(const row of rows){
       const changed=m=>m?.id===row.id&&(m.made<row.made||m.issued<row.issued||m.set_size!==row.set_size||m.as_set!==row.as_set);
       if(changed(known.get(row.id))||changed(current))applyCounts(row);
@@ -59,12 +107,22 @@ window.addEventListener('focus',syncCounts);
 function matching(values) {
   const query = fold($('modelSearch').value.trim());
   const selected = Object.keys(filters).filter(k => values[k]);
-  const rows = items.filter(m => selected.every(k => m[k] === values[k]) &&
+  const rows = items.filter(m => (fileFilter==='all'||(fileFilter==='with')===!!m.filename) && selected.every(k => m[k] === values[k]) &&
     fold([m.title,m.category,m.tags,m.notes,m.filename,m.author,m.material].join(' ')).includes(query));
   return {query, selected, rows};
 }
 
 function render() {
+  const missing=items.filter(m=>!m.filename).length;
+  if(!missing)fileFilter='all';
+  const totals={all:items.length,with:items.length-missing,missing};
+  $('productTools').hidden=!missing;
+  for(const btn of $('fileFilters').children){
+    btn.setAttribute('aria-pressed',String(fileFilter===btn.dataset.file));
+    btn.querySelector('b').textContent=totals[btn.dataset.file];
+  }
+  $('missingNote').hidden=archive||fileFilter==='missing';
+  $('missingNote').querySelector('span').textContent='Изделий без файла модели · '+missing;
   const {query, selected, rows} = matching(workUI.values(Object.keys(filters)));
   $('modelFilterCount').hidden = !selected.length;
   $('modelFilterCount').textContent = selected.length;
@@ -72,16 +130,31 @@ function render() {
   if ($('order').selectedIndex === 1) rows.sort((a,b) => a.title.localeCompare(b.title,'ru',{numeric:true}));
   if ($('order').selectedIndex === 2) rows.sort((a,b) => b.size-a.size);
   $('found').textContent = rows.length + ' из ' + items.length;
-  workUI.filters(['modelSearch',...Object.keys(filters)],$('clear'),!!(query||selected.length||$('order').selectedIndex),$('found'));
+  workUI.filters(['modelSearch',...Object.keys(filters)],$('clear'),!!(query||selected.length||$('order').selectedIndex||fileFilter!=='all'),$('found'));
   $('more').hidden = rows.length <= limit;
   $('gallery').innerHTML = rows.slice(0, limit).map(m => `
     <button class="model-card" data-id="${m.id}">
-      <span class="model-art">${art(m.id,m)}<span class="card-top"><span>${esc(m.format)}</span><span>v${m.version}</span></span></span>
+      <span class="model-art${m.filename?'':' no-model'}">${art(m.id,m)}${m.filename?`<span class="card-top"><span>${esc(m.format)}</span><span>v${m.version}</span></span>`:''}</span>
       <span class="caption"><small>${esc(m.category)}${m.material ? ' · ' + esc(m.material) : ''}</small>
-      <strong>${esc(m.title)}</strong><small>${size(m.size)} · ${date(m.updated)}</small>${counters(m)}</span>
+      <strong>${esc(m.title)}</strong><small>${m.filename?size(m.size):'Без модели'} · ${date(m.updated)}</small>${counters(m)}</span>
     </button>`).join('') || `<div class="empty-models"><h2>${items.length ? 'Модели не найдены' : archive ? 'Архив пуст' : 'Здесь будут модели для печати'}</h2>
       <p>${items.length ? 'Измените запрос или сбросьте фильтры.' : !archive && rights.has('create') ? 'Нажмите «Добавить», чтобы загрузить первый файл.' : ''}</p></div>`;
 }
+
+function chooseFileFilter(filter){
+  fileFilter=filter;
+  if(filter==='missing')$('format').value='';
+  limit=24;
+  render();
+}
+$('fileFilters').onclick=e=>{
+  const btn=e.target.closest('button');
+  if(btn)chooseFileFilter(btn.dataset.file);
+};
+$('missingNote').onclick=()=>{
+  $('modelSearch').value=$('category').value=$('material').value='';
+  chooseFileFilter('missing');
+};
 
 const modelFields=['modelSearch',...Object.keys(filters),'order'];
 // В панели изменяются копии фильтров. Отмена и смена ширины не затрагивают каталог.
@@ -122,7 +195,7 @@ window.addEventListener('resize', () => {
 });
 let savedModels=location.hash?null:workUI.read();
 if(savedModels?.archive&&rights.has('archive'))archive=true;
-const modelView=()=>({...workUI.values(modelFields),limit,archive});
+const modelView=()=>({...workUI.values(modelFields),limit,archive,fileFilter});
 workUI.remember(()=>savedModels?null:modelView(),null,d=>({order:d.order,format:d.format,archive:d.archive}));
 async function load(reset=false) {
   const token = ++loadId;
@@ -130,7 +203,9 @@ async function load(reset=false) {
   $('newModel').hidden = archive || !rights.has('create');
   $('live').setAttribute('aria-pressed', String(!archive));
   $('archived').setAttribute('aria-pressed', String(archive));
-  if (reset) $('modelSearch').value = '';
+  if(reset){$('modelSearch').value='';fileFilter='all';}
+  if(archive)$('productionDrafts').hidden=true;
+  else syncDrafts();
   try {
     const data = await request('?archive=' + archive);
     if (token !== loadId) return;
@@ -145,6 +220,7 @@ async function load(reset=false) {
     limit = 24;
     if(savedModels&&!reset){
       workUI.apply(modelFields,savedModels);
+      if(['with','missing'].includes(savedModels.fileFilter))fileFilter=savedModels.fileFilter;
       limit=Math.max(24,Number(savedModels.limit)||24);
       workUI.restore(savedModels.pos);
     }
@@ -280,12 +356,60 @@ function setupPlates(file,url,initial=0) {
   display(Math.min(initial,select.length-1));
 }
 
-function showFile(file) {
+let historySequence=0;
+function productTab(history){
+  $('modelOverview').setAttribute('aria-pressed',String(!history));
+  $('modelHistory').setAttribute('aria-pressed',String(history));
+  $('detailsBody').hidden=history;
+  $('productLedger').hidden=!history;
+  details.scrollTop=0;
+  if(history)loadLedger();
+  else historySequence++;
+}
+$('modelOverview').onclick=()=>productTab(false);
+$('modelHistory').onclick=()=>productTab(true);
+async function loadLedger(page=1){
+  const token=++historySequence, ledger=$('productLedger');
+  if(page===1)ledger.textContent='Загружаем историю…';
+  else ledger.lastElementChild.remove();
+  try{
+    const data=await request('/'+current.id+'/history?page='+page);
+    if(token!==historySequence||!details.open)return;
+    if(page===1){
+      ledger.innerHTML='<p>Показаны зарегистрированные партии и выдачи. Ранние остатки могут быть без записи об изготовлении.</p>';
+      if(!data.items.length)ledger.textContent='Зарегистрированных партий и выдач пока нет.';
+    }
+    for(const entry of data.items){
+      const row=document.createElement('article');
+      const made=entry.kind==='made', n=entry.set_size, amount=entry.qty*n;
+      const source=made?(entry.farm?entry.printer||'С фермы':'Из каталога'):(entry.recipient||'Со склада');
+      const detail=n>1?' · '+entry.qty+' компл. × '+n+' шт.':'';
+      const [day,clock]=(entry.stamp||'').split(' ');
+      const when=clock?day.split('-').reverse().join('.')+' · '+clock:'Дата не указана';
+      row.dataset.kind=entry.kind;
+      row.innerHTML=`<time>${esc(when)}</time>
+        <div><strong>${made?'Изготовление':'Выдача'}</strong><small>${esc(source+detail)}</small></div>
+        <b>${made?'+':'−'}${amount.toLocaleString('ru-RU')} ${esc(n>1?'шт.':entry.unit)}</b>`;
+      ledger.append(row);
+    }
+    if(!data.more)return;
+    ledger.insertAdjacentHTML('beforeend','<button class="btn">Показать ещё</button>');
+    ledger.lastElementChild.onclick=()=>loadLedger(page+1);
+  }catch(e){
+    if(token!==historySequence)return;
+    if(page===1)ledger.textContent=e.message;
+    ledger.insertAdjacentHTML('beforeend','<button class="btn">Повторить загрузку</button>');
+    ledger.lastElementChild.onclick=()=>loadLedger(page);
+  }
+}
+
+function showFile(file={}) {
   const m = current, url = `/api/models/${m.id}/${file.version}/`;
   const interactive = rights.has('download') && ['STL','OBJ'].includes(file.format);
   $('detailsBody').innerHTML = `
     <div class="model-view">
-    <div class="stage" id="modelStage">${art(m.id,file)}${interactive ? '<button id="rotate" class="btn btn-primary">Открыть в 3D</button>' : ''}</div>
+    <div class="stage${file.filename?'':' no-model'}" id="modelStage">${art(m.id,file)}
+      ${!file.filename&&rights.has('edit')&&!m.archived?'<button class="btn btn-primary" id="attachModel">＋ Загрузить 3D-модель</button>':''}${interactive ? '<button id="rotate" class="btn btn-primary">Открыть в 3D</button>' : ''}</div>
     <div id="platePanel" hidden>
       <div class="stage" id="plateStage" hidden></div>
       <button class="plate-arrow prev" aria-label="Предыдущий стол">‹</button>
@@ -309,18 +433,19 @@ function showFile(file) {
         <button class="btn btn-primary" type="submit">+ Изготовлено</button>
         <small role="status">${m.set_size>1?'Вводите число деталей. Остаток перейдёт в следующий комплект.':'Готовые изделия появятся в киоске.'}</small>
       </form>`:''}
-      <select class="select" aria-label="Версия файла" id="versions"></select>
+      ${file.filename?`<select class="select" aria-label="Версия файла" id="versions"></select>
       <div><strong>${esc(file.filename)}</strong><br><small>${size(file.size)} · ${esc(file.author)} · ${date(file.created)}</small></div>
       ${file.changes ? '<p>'+esc(file.changes)+'</p>' : ''}
       ${file.dimensions ? '<div>Габариты X × Y × Z<br><strong>'+esc(file.dimensions)+'</strong><br><small>В единицах файла. Проверьте масштаб в слайсере.</small></div>' : ''}
-      ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать оригинал ${esc(file.format)} · v${file.version}</a>` : ''}
+      ${rights.has('download') ? `<a class="btn btn-primary" href="${url}download" download>↓ Скачать оригинал ${esc(file.format)} · v${file.version}</a>` : ''}`:''}
       ${m.notes ? '<div><h3>О модели и печати</h3><p>'+esc(m.notes)+'</p></div>' : ''}
       <div class="actions">
         ${rights.has('edit') && !m.archived ? '<button class="btn btn-ghost" id="editModel">Изменить</button><button class="btn btn-ghost" id="modelLabel">QR-этикетка</button>' : ''}
         ${rights.has('archive') ? '<button class="btn btn-ghost" id="moveModel">'+(m.archived?'Восстановить':'В архив')+'</button>' : ''}
       </div>
     </div>`;
-  setupPlates(file,url);
+  if(file.filename)setupPlates(file,url);
+  if($('attachModel'))$('attachModel').onclick=()=>{edit(m);form.elements.upload.focus();};
   if ($('modelLabel')) $('modelLabel').onclick = () => window.trmkLabel({
     title: '3D-изделие · №' + m.id, name: m.title,
     meta: m.as_set ? 'Комплект' + (m.set_size>1 ? ' · '+m.set_size+' шт.' : '') : 'Поштучно',
@@ -343,9 +468,11 @@ function showFile(file) {
     }catch(error){status.textContent=error.message;}
     finally{button.disabled=false;}
   };
-  $('versions').replaceChildren(...m.files.map(f => new Option(`v${f.version} · ${date(f.created)}${f.version === m.version ? ' · Текущая' : ''}`, f.version)));
-  $('versions').value = file.version;
-  $('versions').onchange = e => showFile(m.files.find(f => f.version === Number(e.target.value)));
+  if(file.filename){
+    $('versions').replaceChildren(...m.files.map(f => new Option(`v${f.version} · ${date(f.created)}${f.version === m.version ? ' · Текущая' : ''}`, f.version)));
+    $('versions').value = file.version;
+    $('versions').onchange = e => showFile(m.files.find(f => f.version === Number(e.target.value)));
+  }
   if ($('editModel')) $('editModel').onclick = () => edit(m);
   if ($('moveModel')) $('moveModel').onclick = async () => {
     if (!await workUI.ask((m.archived ? 'Восстановить' : 'Переместить в архив') + ' «' + m.title + '»?',m.archived?'Восстановить':'В архив',!m.archived)) return;
@@ -376,6 +503,8 @@ function showFile(file) {
 
 async function openModel(id) {
   const token = ++detailId;
+  $('modelTabs').hidden=true;
+  productTab(false);
   $('modelTitle').textContent = 'Загрузка…';
   $('detailsBody').replaceChildren();
   details.querySelector('[role=alert]').textContent = '';
@@ -387,6 +516,7 @@ async function openModel(id) {
     applyCounts({id:data.id,made:data.made,issued:data.issued,as_set:data.as_set,set_size:data.set_size});
     $('modelTitle').textContent = data.title;
     showFile(data.files[0]);
+    $('modelTabs').hidden=false;
     details.scrollTop = 0;
   } catch (e) { $('modelTitle').textContent = e.message; }
 }
@@ -419,7 +549,7 @@ function edit(m) {
   form.elements.upload.required = !m;
   $('formTitle').textContent = m ? 'Карточка и новая версия' : 'Добавить модель';
   $('versionHelp').hidden = !m;
-  $('plateHelp').textContent=m?'Столы добавятся к текущей версии. Если выбран новый основной файл, столы сохранятся с ним.':'Без основного файла модели первый проект 3MF станет основным.';
+  $('plateHelp').textContent=m?.files.length?'Столы добавятся к текущей версии. Если выбран новый основной файл, столы сохранятся с ним.':'Без основного файла модели первый проект 3MF станет основным.';
   $('changeBox').hidden = true;
   form.querySelector('[role=alert]').textContent = '';
   workUI.track(form);editor.showModal();
@@ -451,7 +581,7 @@ form.onsubmit = async e => {
   if (!form.elements.plates.files.length) data.delete('plates');
   if (!form.elements.upload.files.length) {
     data.delete('upload');
-    if(!editing&&data.has('plates')){
+    if(!editing?.files.length&&data.has('plates')){
       const [first,...rest]=data.getAll('plates');
       data.set('upload',first);
       data.delete('plates');
@@ -488,20 +618,21 @@ $('clear').onclick = () => {
   const saved=modelView(), pos=workUI.position();
   toast('Фильтры сброшены','info',()=>{
     workUI.apply(modelFields,saved);
-    limit=saved.limit;
+    limit=saved.limit;fileFilter=saved.fileFilter;
     render();
     workUI.restore(pos);
   });
   $('modelSearch').value = '';
   for (const k of Object.keys(filters)) $(k).value = '';
-  $('order').selectedIndex=0;limit=24;render();
+  fileFilter='all';$('order').selectedIndex=0;limit=24;render();
 };
 $('more').onclick = () => { limit += 24; render(); };
 document.querySelector('.library-tools').oninput = () => { savedModels=null; limit = 24; render(); };
-function followLink() {
+function followLink(changed=false) {
   const match = location.hash.match(/^#model-(\d+)$/);
   if (match) openModel(Number(match[1]));
+  else if(changed&&location.hash.startsWith('#draft-'))syncDrafts();
 }
-window.addEventListener('hashchange',followLink);
+window.addEventListener('hashchange',()=>followLink(true));
 load();
 followLink();

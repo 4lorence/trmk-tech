@@ -54,9 +54,9 @@ if (matchMedia('(max-width:760px)').matches) {
 </script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=55"></script>
+<script defer src="/static/js/printers.js?v=60"></script>
 __PUSH_SCRIPT__
-<link rel="stylesheet" href="/static/printers.css">
+<link rel="stylesheet" href="/static/printers.css?v=60">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 <main class="wrap">
