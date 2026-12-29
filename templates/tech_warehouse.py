@@ -101,7 +101,7 @@ def render_tech_warehouse_page(
     active_count=None,
     can_count: bool = False,
     can_report: bool = False,
-    page=1, pages=1, size="20", total=0,
+    page=1, pages=1, size="20", total=0, label_ref="", temporary=False,
 ) -> str:
     from templates.warehouse import photo_html
     from templates.inventory import PANEL, status_banner
@@ -330,6 +330,8 @@ def render_tech_warehouse_page(
 
     def link(label, css="btn btn-ghost", *, current=False, **changes):
         args = dict(category=category, tab=tab, q=q, size=size, level=state, sort=sort)
+        if temporary and "page" in changes:
+            args["once"] = 1
         args.update(changes)
         selected = ' aria-current="true"' if current else ''
         return f'<a class="{css}"{selected} href="{path}?{_esc(urlencode(args))}">{label}</a>'
@@ -344,7 +346,7 @@ def render_tech_warehouse_page(
             selector = '<input id="pickAll" type="checkbox" aria-label="Выбрать страницу">' if col=="name" else ""
             headers += f'<th data-col="{col}">{selector}{heading}</th>'
         table_html = f"""
-        <table id="stockTable">
+        <table id="stockTable" data-label-ref="{label_ref}">
           <script>{STOCK_LAYOUT}</script>
           <thead>
             <tr>
@@ -492,7 +494,9 @@ td.empty{{padding:32px;text-align:center;color:var(--text-secondary);font-size:1
 </style>
 <link rel="stylesheet" href="/static/stock.css">
 <link rel="stylesheet" href="/static/stock-summary.css?v=1">
-<script src="/static/js/stock.js?v=52" defer></script>
+<link rel="stylesheet" href="/static/stock-actions.css?v=55">
+<script src="/static/js/stock-actions.js?v=55" defer></script>
+<script src="/static/js/stock.js?v=55" defer></script>
 </head>
 <body class="stock-page" data-pref="{preferences}" {'data-list' if tab == 'stock' else ''}>
 {drawer_html}

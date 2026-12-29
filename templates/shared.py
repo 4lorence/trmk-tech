@@ -392,10 +392,13 @@ def build_drawer(current_user, active_page: str = "main") -> str:
         user_block = f'<div class="drawer-user-name">{avatar} <span>{_esc(current_user["username"])}</span></div>'
 
     account = int((current_user or {}).get("id") or 0)
+    create_unit = user_can(current_user, "menu.warehouse") and user_can(current_user, "warehouse.create")
+    create_tech = user_can(current_user, "menu.tech_warehouse") and user_can(current_user, "tech_warehouse.edit")
     draw = f"""
     <script data-account="{account}">{MOBILE_START}</script>
     <button class="rail-edge" aria-label="Открыть меню" aria-controls="drawer" aria-expanded="false"><span>›</span></button>
-    <aside class="drawer" id="drawer" data-account="{account}" data-area="{active_page}" aria-label="Навигация">
+    <aside class="drawer" id="drawer" data-account="{account}" data-area="{active_page}" aria-label="Навигация"
+           {"data-create-unit" if create_unit else ""} {"data-create-tech" if create_tech else ""}>
       <div class="drawer-head">
         {MARK}
         <div class="drawer-title">TRMK<span>TECH</span></div>

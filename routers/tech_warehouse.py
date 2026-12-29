@@ -4,6 +4,7 @@ from heapq import nsmallest
 from fastapi import HTTPException
 from inventory import key, prepare_search, set_note
 from routers.stock_cards import add_cards
+from stock_labels import resolve_label
 from stock_details import LEVELS, COLUMNS, load_attachments, stock_selection, remove_details
 from stock_config import TECH, UNIT
 from stock_excel import EXPORT_COLUMNS, stage_import, replace_stock
@@ -172,6 +173,11 @@ def build_router(store):
             else f'<span class="dot user"></span><span>👤 {_esc(user["username"])}</span>'
         )
 
+        scan = request.query_params.get("label")
+        label_ref = ""
+        temporary = request.query_params.get("once") == "1"
+        if scan is not None:
+            category, tab, q, page, focus_ref = "all", "stock", "", 1, 0
         preference = f"{store.code}_filters_{user['id']}"
         saved = request.cookies.get(preference, "").split(":")
         if not request.query_params and len(saved) == 3:
@@ -181,11 +187,13 @@ def build_router(store):
         else:
             state = request.query_params.get("level", "all")
             sort = request.query_params.get("sort", "name")
+        if scan is not None:
+            state, sort = "all", "name"
         if state not in LEVELS:
             state = "all"
         if sort.removeprefix("-") not in COLUMNS:
             sort = "name"
-        if store == UNIT and "sheet" in request.query_params and category == "all":
+        if scan is None and store == UNIT and "sheet" in request.query_params and category == "all":
             from config import WAREHOUSE_SHEET_LABELS
             category = WAREHOUSE_SHEET_LABELS.get(request.query_params["sheet"], {}).get("short", "all")
         if category not in store.categories:
@@ -234,6 +242,10 @@ def build_router(store):
             """, params).fetchone()[0]
         limit = max(total, 1) if size == "all" else int(size)
         pages = max(1, (total + limit - 1) // limit)
+        if scan is not None:
+            identity = resolve_label(db, store, scan)
+            focus_ref = next((r["ref"] for r in stock if key(r) == identity), 0)
+            label_ref = str(focus_ref)
         if focus_ref and tab == "stock":
             page = next((i // limit + 1 for i, row in enumerate(stock) if row["ref"] == focus_ref), page)
         page = max(1, min(page, pages))
@@ -269,7 +281,7 @@ def build_router(store):
             can_count=can_count, can_report=can_report,
             count_date=summary["latest"], count_caption=summary["caption"],
             active_count=active_count,
-            stock=visible,
+            stock=visible, label_ref=label_ref, temporary=temporary,
             state=state, sort=sort, preferences=preference, can_order=user_can(user, "menu.registry"),
             page=page, pages=pages, size=size, total=total,
             moves=moves,
@@ -287,10 +299,11 @@ def build_router(store):
             drawer_js=DRAWER_JS,
         )
         response = HTMLResponse(content=inject_pwa(html), headers={"Cache-Control": "no-store"})
-        if tab == "stock" and ("sort" in request.query_params or "level" in request.query_params):
+        if (scan is None and tab == "stock" and not temporary
+                and ("sort" in request.query_params or "level" in request.query_params)):
             section = store.categories.index(category) if category in store.categories else "all"
             response.set_cookie(preference, f"{section}:{state}:{sort}", max_age=31536000, samesite="lax", httponly=True)
-        if request.query_params.get("size"):
+        if scan is None and not temporary and request.query_params.get("size"):
             response.set_cookie(store.size_cookie,size,max_age=31536000,samesite="lax",httponly=True)
         return response
 

@@ -466,3 +466,32 @@
     #viewOptions label input[type=checkbox]::before {display:none}
   }
 }
+
+/* Предпросмотр остаётся вне прокрутки таблицы и не перехватывает клики. */
+.desk-preview:not([hidden]) {
+  position:fixed;z-index:90;pointer-events:none;display:grid;gap:8px;
+  width:326px;max-height:calc(100dvh - 24px);overflow:hidden;
+  color:var(--text-primary);background:var(--surface-0);box-shadow:var(--shadow-lg);
+  border-radius:18px;border:1px solid var(--desk-stroke);padding:16px;overflow-wrap:anywhere
+}
+.desk-preview :is(strong,div) {
+  display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;
+  overflow:hidden;line-height:1.45
+}
+.desk-preview strong {font-size:15px}
+.desk-preview small {font-size:12px;color:var(--text-secondary);border-top:1px solid var(--desk-stroke);padding-top:8px}
+.desk-preview div {font-size:13px;color:var(--text-secondary)}
+.desk-preview img {width:100%;height:min(24vh,186px);background:#f3f6fb;object-fit:contain;border-radius:12px}
+
+#searchModal #quickSections:has(.command-examples) {max-height:46dvh}
+#quickSections .command-examples {
+  display:flex;flex-wrap:wrap;gap:6px;grid-column:1/-1;
+  padding-top:10px;border-top:1px solid var(--desk-stroke);margin-top:5px
+}
+#quickSections .command-examples button {
+  background:var(--desk-pane);color:var(--accent);border:1px solid var(--desk-stroke);
+  border-radius:999px;padding:8px 11px;font:550 12px var(--font-sans);cursor:pointer
+}
+#quickSections .command-examples button:hover {background:var(--accent-glow)}
+#searchModal:has([data-command]) .quick-section {grid-column:1/-1}
+#searchModal:has([data-command]) .quick-section:only-of-type {border-color:var(--accent);color:var(--accent)}

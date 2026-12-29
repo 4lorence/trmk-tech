@@ -8,8 +8,24 @@ from fastapi import APIRouter, Depends, Form, Request
 from fastapi.responses import HTMLResponse, RedirectResponse
 
 from database import get_db
-from security import landing_page, get_session_user, make_session, pwd_context
+from security import landing_page, get_session_user, make_session, pwd_context, user_can
 from templates.login import LOGIN_HTML
+from stock_labels import scan_destination
+
+
+def _scan(request):
+    return request.query_params.get("scan", "")
+
+
+def _login_target(request, user):
+    store, url = scan_destination(_scan(request))
+    return url if store and user_can(user, "menu." + store.code) else landing_page(user)
+
+
+def _failed(request, error="1"):
+    scan = _scan(request)
+    suffix = "&scan=" + scan if scan_destination(scan)[0] else ""
+    return RedirectResponse("/login?error=" + error + suffix, status_code=303)
 
 router = APIRouter()
 
@@ -18,9 +34,13 @@ router = APIRouter()
 def login_page(request: Request, error: str = "", db: sqlite3.Connection = Depends(get_db)):
     user = get_session_user(request, db)
     if user:
-        return RedirectResponse(landing_page(user), status_code=303)
+        return RedirectResponse(_login_target(request, user), status_code=303)
     error_html = '<p role="alert">Неверный логин или пароль</p>' if error else ""
-    return HTMLResponse(LOGIN_HTML.replace("__ERROR__", error_html))
+    html = LOGIN_HTML.replace("__ERROR__", error_html)
+    scan = _scan(request)
+    if scan_destination(scan)[0]:
+        html = html.replace('action="/login"', f'action="/login?scan={scan}"')
+    return HTMLResponse(html)
 
 
 @router.get("/no-access", response_class=HTMLResponse)
@@ -43,13 +63,13 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     safe_password = pwd_bytes.decode('utf-8', errors='ignore')
     
     if not user or not user["password_hash"] or not pwd_context.verify(safe_password, user["password_hash"]):
-        return RedirectResponse(url="/login?error=Неверный+логин+или+пароль", status_code=303)
+        return _failed(request, "Неверный+логин+или+пароль")
         
     db.execute("BEGIN IMMEDIATE")
     if not db.execute("""SELECT 1 FROM users u LEFT JOIN admin_profiles p ON p.uid=u.id
             WHERE u.id=? AND username=? AND password_hash=? AND COALESCE(p.blocked,0)<=?""",
             (user["id"], user["username"], user["password_hash"], time.time())).fetchone():
-        return RedirectResponse("/login?error=1", status_code=303)
+        return _failed(request)
     token = make_session(user["id"], request, db)
     now = datetime.now().strftime("%d.%m.%Y %H:%M")
     ip = request.client.host if request and request.client else "неизвестен"
@@ -60,7 +80,7 @@ def login_post(username: str = Form(...), password: str = Form(...), request: Re
     )
     db.commit()
 
-    resp = RedirectResponse(url=landing_page(dict(user)), status_code=303)
+    resp = RedirectResponse(url=_login_target(request, dict(user)), status_code=303)
     resp.set_cookie("session", token, max_age=86400 * 30, httponly=True, samesite="lax")
     return resp
 

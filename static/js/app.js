@@ -261,12 +261,18 @@ document.addEventListener('keydown', e => {
   }
   if (e.target.id !== 'globalSearchInput' || e.isComposing) return;
   const items = Array.from(document.querySelectorAll('#quickSections:not([hidden]) a, #searchResults a'));
-  if (!items.length) return;
   const index = items.findIndex(el => el.classList.contains('chosen'));
+  if (e.key === 'Enter' && index < 0 && e.target.dataset.lookup?.length >= 2) {
+    e.preventDefault();
+    location.assign('/search?' + new URLSearchParams({q:e.target.dataset.lookup}));
+    return;
+  }
+  if (!items.length) return;
   if (e.key === 'Enter') {
     e.preventDefault();
-    // Enter still opens the first search result. Shortcuts require deliberate selection.
-    (items[index] || document.querySelector('#searchResults a'))?.click();
+    const single = e.target.dataset.command && items.length === 1;
+    const first = single ? items[0] : document.querySelector('#searchResults a');
+    (items[index] || first)?.click();
   } else if (['ArrowDown', 'ArrowUp'].includes(e.key)) {
     e.preventDefault();
     const next = e.key === 'ArrowDown' ? (index + 1) % items.length :
@@ -283,7 +289,15 @@ document.addEventListener('input', e => {
   searchRequest?.abort();
   const version = ++searchVersion;
   document.querySelector('#searchModal .search-all').hidden=true;
-  const value = e.target.value.trim();
+  const value = e.target.dataset.lookup || e.target.value.trim();
+  if (e.target.dataset.command) {
+    const message = document.createElement('div');
+    message.className = 'ui-empty';
+    message.textContent = document.querySelectorAll('#quickSections a').length > 1 ?
+      'Выберите склад' : 'Нажмите Enter или выберите команду';
+    document.getElementById('searchResults').replaceChildren(message);
+    return;
+  }
   document.getElementById('searchResults').innerHTML = value.length < 2 ?
       searchHint(value) : '<div class="search-hint">Идёт поиск…</div>';
   if (value.length >= 2) globalSearchTimer = setTimeout(() => performSearch(value, version), 250);

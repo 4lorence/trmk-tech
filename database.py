@@ -374,6 +374,8 @@ def init_db() -> None:
         migrate_coverage(c)
         from stock_details import migrate_cards
         migrate_cards(c)
+        from stock_labels import migrate_labels
+        migrate_labels(c)
         c.execute("CREATE INDEX IF NOT EXISTS idx_tech_balance ON tech_warehouse_moves(archived,name,category,unit,id,operation,qty)")
         c.execute("CREATE INDEX IF NOT EXISTS idx_unit_issue ON unit_moves(COALESCE(issue_id,-id))")
         c.execute("CREATE INDEX IF NOT EXISTS idx_visit_lookup ON visit_log(user_name,path,created_at)")

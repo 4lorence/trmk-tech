@@ -1,0 +1,57 @@
+/* Системное меню остаётся у ссылок, полей и сенсорных экранов. */
+#stockContext[hidden],#stockLabel [hidden] {display:none!important}
+#stockContext {
+  position:fixed;z-index:110;width:252px;max-height:calc(100dvh - 26px);padding:6px;overflow:auto;
+  border:1px solid var(--border-color);border-radius:18px;background:var(--surface-0);
+  color:var(--text-primary);box-shadow:var(--shadow-lg);overscroll-behavior:contain
+}
+#stockContext strong {
+  display:block;font-size:13px;border-bottom:1px solid var(--border-color);margin:2px 6px 5px;
+  padding:7px 3px 11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis
+}
+#stockContext button {
+  display:block;border:0;width:100%;border-radius:11px;text-align:left;background:none;
+  font:500 14px var(--font-sans);color:inherit;cursor:pointer;padding:10px 12px
+}
+#stockContext button:is(:hover,:focus-visible) {background:var(--accent-glow);color:var(--accent);outline-offset:-2px}
+#stockContext button.destructive {color:var(--danger);margin-top:6px;position:relative}
+#stockContext button.destructive::before {
+  content:"";position:absolute;inset:-4px 10px auto;height:1px;background:var(--border-color)
+}
+#stockContext button.destructive:is(:hover,:focus-visible) {background:var(--danger-glow)}
+.label-expired {color:var(--warning);background:var(--surface-0);padding:10px;border-radius:12px}
+#stockLabel {
+  margin:auto;position:fixed;inset:0;width:min(410px,94vw);max-height:92dvh;overflow:auto;
+  border:1px solid var(--border-color);border-radius:22px;background:var(--surface-0);padding:18px;
+  color:var(--text-primary);box-shadow:var(--shadow-lg)
+}
+#stockLabel::backdrop {background:#07122573}
+#stockLabel header,#stockLabel footer {display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+#stockLabel header {margin-bottom:14px}
+#stockLabel h2 {margin:0;font-size:19px}
+#stockLabel p {color:var(--text-secondary);font:400 14px/1.5 var(--font-sans);margin:12px 0}
+#stockLabel article {
+  display:grid;place-items:center;gap:3px;padding:14px;break-inside:avoid;
+  border:1px solid #d5dbe3;border-radius:16px;background:white;color:#101827;
+  font:500 16px/1.25 var(--font-sans);text-align:center;overflow-wrap:anywhere
+}
+#stockLabel article>* {min-width:0;max-width:100%}
+#stockLabel article div {width:min(222px,100%)}
+#stockLabel svg {display:block;width:100%;height:auto;aspect-ratio:1}
+#stockLabel :is(span,small) {font-size:13px}
+#stockLabel a {text-decoration:none}
+@media print {
+  html:has(#stockLabel[open]),body.stock-page:has(#stockLabel[open]) {
+    background:white!important;padding:0!important;margin:0!important;overflow:visible!important;height:auto!important
+  }
+  body:has(#stockLabel[open]) > :not(#stockLabel),
+  body:has(#stockLabel[open]) #stockCard,#stockLabel :is(header,footer,p) {display:none!important}
+  #stockCard::backdrop,#stockLabel::backdrop {display:none!important;background:none!important}
+  body.stock-page #stockLabel[open] {
+    position:static;inset:auto;margin:0;padding:0;border:none;width:62mm;max-width:100%;
+    max-height:none;overflow:visible;box-shadow:none;background:white
+  }
+  #stockLabel article {font-size:11pt;padding:2mm;border-radius:2mm;color:black}
+  #stockLabel article div {width:38mm}
+  #stockLabel :is(small,span) {font-size:9pt}
+}

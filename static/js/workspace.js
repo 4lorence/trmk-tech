@@ -301,7 +301,9 @@ window.workUI = (() => {
       if(saved.query)a.search=saved.query;
     }
     const box=document.querySelector('.wrap > .table-wrap');
-    if(paths.includes(location.pathname)&&id('stockSearch')){
+    const entry = new URLSearchParams(location.search);
+    // QR and one-off command results must not replace the operator's saved list.
+    if(paths.includes(location.pathname)&&id('stockSearch')&&!entry.has('label')&&entry.get('once')!=='1'){
       const query=()=>{
         const params=new URLSearchParams(location.search);
         for(const k of [...params.keys()])if(!['tab','category','q','page','size','sort','level'].includes(k))params.delete(k);

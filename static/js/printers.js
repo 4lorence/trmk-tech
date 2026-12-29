@@ -46,7 +46,7 @@
   }
   if(!canCamera)$('farmView').querySelector('[value=cameras]').remove();
   $('previewOption').hidden=!canCamera;
-  $('farmView').onchange=()=>{clearPrinterLink();setView($('farmView').value);};
+  $('farmView').onchange=()=>{clearIdle();clearPrinterLink();setView($('farmView').value);};
   $('toggleAms').onclick=()=>setAms(!prefs.ams);
   $('farmSort').value=prefs.sort;
   const showSort = () => { $('sortLabel').textContent = $('farmSort').selectedOptions[0].textContent; };
@@ -305,12 +305,20 @@
     });
   }
   let noticeTarget=null;
+  let idleOnly = new URLSearchParams(location.search).get('show') === 'idle';
+  function clearIdle() {
+    if (!idleOnly) return;
+    idleOnly = false;
+    const url = new URL(location.href);
+    url.searchParams.delete('show');
+    history.replaceState(null, '', url);
+  }
   function clearPrinterLink(){
     noticeTarget=null;
     if(/^#printer-\d+$/.test(location.hash))history.replaceState(null,'',location.pathname+location.search);
     for(const card of document.querySelectorAll('.farm-card.result-focus'))card.classList.remove('result-focus');
   }
-  $('farmReturn').onclick=()=>{clearPrinterLink();applyView();};
+  $('farmReturn').onclick=()=>{clearIdle();clearPrinterLink();applyView();};
   function revealPrinter(){
     const match=location.hash.match(/^#printer-(\d+)$/);
     if(!match){
@@ -336,10 +344,12 @@
   window.addEventListener('hashchange',revealPrinter);
   function applyView(){
     let shown=0;
-    $('farmReturn').hidden=true;
+    $('farmReturn').hidden=!idleOnly;
+    $('farmReturn').textContent=idleOnly ? 'Свободные принтеры · Снять фильтр' : 'Вернуться к списку проблем';
     for(const [id,el] of cards){
       const card=el.parentElement;
-      const filtered=prefs.view==='problems' && (!readings.has(id) || !problemStates.has(stateOf(readings.get(id))));
+      const filtered=idleOnly ? !['idle','finished'].includes(stateOf(readings.get(id)||{})) :
+        prefs.view==='problems' && (!readings.has(id) || !problemStates.has(stateOf(readings.get(id))));
       card.hidden=filtered && id!==noticeTarget;
       if(filtered && id===noticeTarget)$('farmReturn').hidden=false;
       card.querySelector('.farm-order').hidden=prefs.sort!=='manual';
@@ -349,7 +359,7 @@
     const empty=$('farmEmpty');
     if(empty){
       empty.hidden=shown>0;
-      if(cards.size&&!shown)empty.textContent=!readings.size?'Проверяем связь…':'Нет принтеров, требующих внимания';
+      if(cards.size&&!shown)empty.textContent=!readings.size?'Проверяем связь…':idleOnly?'Свободных принтеров нет':'Нет принтеров, требующих внимания';
     }
     $('farmShown').hidden=shown===cards.size;
     $('farmShown').textContent=shown+' из '+cards.size;
