@@ -57,6 +57,36 @@ def subscription(suffix='sample'):
                 auth=encode(os.urandom(16)))
 
 
+def check_proxy(job, db):
+    # Прокси завершает HTTPS и передаёт серверу внутренний адрес.
+    client = login('admin', base='http://backend.test:8000')
+    headers = {'Origin': 'https://trmk.tech', 'Sec-Fetch-Site': 'same-origin'}
+    device = subscription('proxy')
+    url = API+'/push'
+    for origin in ('null', '', 'https://other.test', 'https://trmk.tech.other.test',
+                   'http://trmk.tech', 'https://trmk.tech:8443', 'https://trmk.tech/path',
+                   'https://user@trmk.tech', 'https://trmk.tech:invalid', 'https://['):
+        wrong = {**headers, 'Origin': origin, 'X-Forwarded-Host': 'other.test'}
+        assert client.post(url, json=device, headers=wrong).status_code == 403, origin
+    for site in ('cross-site', 'same-site'):
+        assert client.post(url, json=device, headers={**headers, 'Sec-Fetch-Site': site}).status_code == 403
+    assert client.post(url, content='{}', headers={**headers, 'Content-Type': 'text/plain'}).status_code == 403
+    assert not client.get(url).json()['active']
+    assert client.post(url, json=device, headers=headers).json()['activated']
+    normalized = {**headers, 'Origin': 'https://TRMK.TECH:443'}
+    assert not client.post(url, json=device, headers=normalized).json()['activated']
+    with patch('routers.print_stock.deliver', return_value=201) as send:
+        assert client.post(url+'/test', json={}, headers=headers).is_success
+        assert send.call_count == 1
+    other = {**headers, 'Origin': 'https://other.test'}
+    assert client.request('DELETE', url, json={}, headers=other).status_code == 403
+    assert client.get(url).json()['active']
+    assert client.request('DELETE', url, json={}, headers=headers).is_success
+    assert not client.get(url).json()['active']
+    assert client.post(job, json={'lines': [], 'reason': 'Брак'}, headers=other).status_code == 403
+    assert not db.execute("SELECT 1 FROM print_receipts WHERE processed_at IS NOT NULL").fetchone()
+
+
 def run():
     from database import init_db
     from print_push import dispatch, valid_endpoint
@@ -72,6 +102,7 @@ def run():
     one=finish(db,1)
     failure=finish(db,2,phase='FAILED')
     job=API+'/jobs/'+str(one)
+    check_proxy(job, db)
     href=SECTION+'&job='+str(one)
     assert 'value="3d"' in admin.get('/uchet/tech-warehouse').text
     assert 'id="printPush"' not in admin.get(SECTION).text
@@ -159,7 +190,9 @@ def run():
     assert db.execute('SELECT count(*) FROM print_batches').fetchone()==(0,)
     assert db.execute("SELECT token FROM kiosk_catalog_version").fetchone()==saved
     with ThreadPoolExecutor(2) as pool:
-        result=list(pool.map(lambda client: client.post(job,json=dict(lines=[line(1,3),line(2,5)])),[admin,operator]))
+        proxy={'Origin':'https://trmk.tech','Host':'backend.test:8000','Sec-Fetch-Site':'same-origin'}
+        result=list(pool.map(lambda client: client.post(job,json=dict(lines=[line(1,3),line(2,5)]),
+                                                       headers=proxy),[admin,operator]))
     assert sorted(r.status_code for r in result)==[200,409], [r.text for r in result]
     assert db.execute('SELECT made FROM print_models ORDER BY id').fetchall()==[(13,),(5,)]
     assert db.execute("SELECT token FROM kiosk_catalog_version").fetchone()!=saved

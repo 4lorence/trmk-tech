@@ -1,4 +1,5 @@
 """Раздел ТЭЧ «3D-модели». Использует те же изделия, что и каталог и киоск."""
+import os
 import time
 from typing import Literal
 from urllib.parse import urlsplit
@@ -28,13 +29,38 @@ def receiver(user=Depends(viewer)):
     return user
 
 
+def _origin(value):
+    """Только схема, имя узла и порт. Origin не должен содержать путь или логин."""
+    try:
+        url = urlsplit(value)
+        host, port = url.hostname, url.port
+    except ValueError:
+        return None
+    if not host or url.scheme not in ("https", "http"):
+        return None
+    authority = f"[{host}]" if ":" in host else host
+    if port is not None:
+        authority += f":{port}"
+    if value.lower() != f"{url.scheme}://{authority}":
+        return None
+    return url.scheme, host, port if port is not None else (443 if url.scheme == "https" else 80)
+
+
+# Прокси может заменить Host и завершить TLS. Внешний адрес задаёт сервер,
+# произвольные Forwarded и X-Forwarded-Host не добавляют доверенных адресов.
+PUBLIC_ORIGIN = _origin(os.getenv("TRMK_PUBLIC_ORIGIN", "https://trmk.tech").rstrip("/"))
+
+
 def same_site(request: Request):
-    # Изменения разрешены только из интерфейса TRMK.
     if (request.headers.get("sec-fetch-site", "same-origin") != "same-origin" or
             request.headers.get("content-type", "").split(";")[0] != "application/json"):
         raise HTTPException(403, "Выполните действие на сайте TRMK.")
-    origin = request.headers.get("origin")
-    if origin and urlsplit(origin).netloc != request.headers.get("host"):
+    origins = request.headers.getlist("origin")
+    if not origins:
+        return  # Совместимость с прямыми JSON-клиентами без Origin.
+    source = _origin(origins[0]) if len(origins) == 1 else None
+    direct = _origin(f"{request.scope['scheme']}://{request.headers.get('host', '')}")
+    if not source or source not in (PUBLIC_ORIGIN, direct):
         raise HTTPException(403, "Адрес сайта не совпадает.")
 
 
