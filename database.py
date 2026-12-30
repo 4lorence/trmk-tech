@@ -428,6 +428,8 @@ def init_db() -> None:
         from print_receiving import init_receiving
         init_history(c)
         init_receiving(c)
+        from printer_idle import init_idle
+        init_idle(c)
         migrate_notifications(c)
         conn.commit()
 

@@ -1,4 +1,4 @@
-"""Web Push при завершении печати. Сеть и повторные попытки отделены от записи телеметрии."""
+"""Web Push при завершении печати и простое. Сеть и повторные попытки отделены от записи телеметрии."""
 import asyncio
 import base64
 import json
@@ -15,6 +15,7 @@ from urllib.parse import urlsplit
 from config import DB_NAME
 from notifications import preferences
 from print_receiving import can_receive
+from printer_idle import FIRST, FRESH, due_printers
 from security import session_user_by_key
 
 LOG = logging.getLogger(__name__)
@@ -79,12 +80,17 @@ class _Transport:
         return requests.post(url, allow_redirects=False, **kwargs)
 
 
-def deliver(row, *, test=False):
+def deliver(row, *, test=False, reminder=None):
     from pywebpush import WebPushException, webpush
     if not valid_endpoint(row["endpoint"]):
         return 410
-    payload = {"test": True} if test else {"job": row["job_id"], "printer": row["printer"]}
-    ttl = 120 if test else max(1, min(3600, row["created"] + LIFETIME - int(time.time())))
+    if reminder:
+        payload, ttl = reminder, 60
+    elif test:
+        payload, ttl = {"test": True}, 120
+    else:
+        payload = {"job": row["job_id"], "printer": row["printer"]}
+        ttl = max(1, min(3600, row["created"] + LIFETIME - int(time.time())))
     try:
         response = webpush(
             subscription_info={"endpoint": row["endpoint"],
@@ -105,8 +111,9 @@ def _claim(db, now):
     with db:
         db.execute("BEGIN IMMEDIATE")
         row = db.execute("""SELECT q.*,d.uid,d.session,d.endpoint,d.auth,d.p256dh,r.printer,
-                    r.processed_at,e.created FROM print_push_queue q
+                    r.processed_at,e.created,COALESCE(a.finished,1) AS finished FROM print_push_queue q
                 JOIN print_push_devices d ON d.id=q.device_id
+                LEFT JOIN farm_alert_settings a ON a.device_id=d.id
                 JOIN print_receipts r ON r.job_id=q.job_id
                 JOIN notification_events e ON e.id=r.event_id
                 WHERE q.due<=? ORDER BY q.due,q.job_id LIMIT 1""", (now,)).fetchone()
@@ -117,7 +124,7 @@ def _claim(db, now):
             db.execute("DELETE FROM print_push_devices WHERE id=?", (row["device_id"],))
             return {}
         key = (row["job_id"], row["device_id"])
-        if (row["processed_at"] is not None or now - row["created"] > LIFETIME or
+        if (not row["finished"] or row["processed_at"] is not None or now - row["created"] > LIFETIME or
                 "print_finished" in preferences(db, row["uid"])[0]):
             db.execute("DELETE FROM print_push_queue WHERE job_id=? AND device_id=?", key)
             return {}
@@ -161,3 +168,74 @@ async def monitor_push():
         except sqlite3.Error:
             LOG.warning("Не удалось проверить очередь печати")
         await asyncio.sleep(6)
+
+
+def _claim_idle(db, device_id):
+    from printer_service import snapshot
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        now = time.time()
+        row = db.execute("""SELECT a.*,d.uid,d.session,d.endpoint,d.auth,d.p256dh
+            FROM farm_alert_settings a JOIN print_push_devices d ON d.id=a.device_id
+            WHERE a.device_id=?""", (device_id,)).fetchone()
+        if not row:
+            return
+        printers = due_printers(db, row, now, snapshot)
+        if not printers:
+            return
+        user = session_user_by_key(db, row["session"])
+        if not can_receive(user) or user["id"] != row["uid"]:
+            db.execute("DELETE FROM print_push_devices WHERE id=?", (device_id,))
+            return
+        if "print_finished" in preferences(db, row["uid"])[0]:
+            return
+        # Один сеанс рассылки на интервал даже при нескольких процессах. Сеть — после COMMIT.
+        db.executemany("""INSERT INTO farm_alert_printers(device_id,printer_id,sent) VALUES(?,?,?)
+                ON CONFLICT(device_id,printer_id) DO UPDATE SET sent=excluded.sent""",
+                       [(device_id, p["id"], int(now)) for p in printers])
+        # Не превышаем размер Web Push даже при длинных названиях и большой ферме.
+        items = [dict(p, name=p["name"][:48]) for p in printers[:8]]
+        return row, dict(idle=items, total=len(printers), device=device_id, grouped=bool(row["grouped"]))
+
+
+def dispatch_idle():
+    now = time.time()
+    with closing(sqlite3.connect(DB_NAME, timeout=5)) as db:
+        db.row_factory = sqlite3.Row
+        # Обычно нет подписок или ещё рано. В таком случае не берём блокировку записи.
+        devices = db.execute("""SELECT a.device_id FROM farm_alert_settings a
+            WHERE a.idle=1 AND a.snooze_until<=? AND EXISTS(
+              SELECT 1 FROM farm_idle_state i LEFT JOIN farm_alert_printers p
+                ON p.printer_id=i.printer_id AND p.device_id=a.device_id
+              WHERE i.since<=? AND i.seen>=? AND COALESCE(p.muted_until,0)<=?
+                AND (p.sent IS NULL OR p.sent<i.since OR p.sent+a.minutes*60<=?))""",
+                             (now, now-FIRST, now-FRESH, now, now)).fetchall()
+        for device_id, in devices:
+            for _ in range(16):
+                claim = _claim_idle(db, device_id)
+                if not claim:
+                    break
+                row, reminder = claim
+                try:
+                    status = deliver(row, reminder=reminder)
+                except Exception:
+                    status = 0
+                if status in (404, 410):
+                    with db:
+                        db.execute("DELETE FROM print_push_devices WHERE id=?", (device_id,))
+                    break
+                if not 200 <= status < 300:
+                    # Старый простой не ставим в очередь. Через интервал заново проверим состояние.
+                    LOG.warning("Напоминание о простое не доставлено, код %s", status)
+                    break
+                if row["grouped"]:
+                    break
+
+
+async def monitor_idle():
+    while True:
+        try:
+            await asyncio.to_thread(dispatch_idle)
+        except sqlite3.Error:
+            LOG.warning("Не удалось проверить напоминания о простое")
+        await asyncio.sleep(10)
