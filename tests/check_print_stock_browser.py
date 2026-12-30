@@ -132,11 +132,13 @@ def exercise(base):
         p.set_viewport_size(dict(width=360,height=740))
         fits('mobile-active')
         p.set_viewport_size(dict(width=1366,height=768))
+        fits('farm')
+        # Без открытой фермы уведомление ведёт в привычное окно на складе.
+        p.goto(base+SECTION)
         first=finish(db,11)
         mixed=finish(db,12,'Plate 1',printer=2)
         finish(db,13,phase='FAILED',printer=3)
         finish(db,14,'Крышка',printer=4)
-        fits('farm')
         worker=ctx.service_workers[0]
         msg=worker.evaluate(PUSH,first)
         assert 'H2S № 1' in msg['notice']['title']

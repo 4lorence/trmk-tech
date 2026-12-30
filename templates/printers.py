@@ -1,6 +1,7 @@
 """Начальная страница мониторинга принтеров."""
 from print_receiving import can_receive
 from security import user_can
+from templates.print_stock import RECEIPT
 from templates.shared import DRAWER_CSS, ICONS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 
 
@@ -58,16 +59,33 @@ ALERTS = """<dialog id="farmAlerts" aria-labelledby="alertTitle">
 </dialog>"""
 
 
-def render_printers(user):
+RECEIPT_ASSETS = """<link rel="stylesheet" href="/static/print-receipt.css?v=62">
+<script type="module" src="/static/js/farm-receipts.js?v=62"></script>"""
+
+FARM_RECEIPT = RECEIPT + """
+<dialog id="farmReceiptList" aria-labelledby="farmReceiptTitle">
+  <header><strong id="farmReceiptTitle">К приёмке</strong>
+    <button class="btn" type="button" id="closeReceiptList" aria-label="Закрыть список">×</button></header>
+  <div id="farmReceiptJobs"></div>
+</dialog>
+<div id="farmReceiptStatus" role="status" hidden></div>"""
+
+
+def render_printers(user, queue=None):
     manage = user_can(user, "printers.manage")
     camera = user_can(user, "printers.camera")
     push = can_receive(user)
+    pending = (f'<button type="button" id="farmPending" data-queue="{queue or "0:0"}" '
+               'aria-haspopup="dialog" hidden>К приёмке <b></b></button>')
     return inject_pwa(PAGE.replace("__THEME__", THEME_INIT_SCRIPT)
                       .replace("__CSS__", DRAWER_CSS)
                       .replace("__MENU__", build_drawer(user, "printers"))
                       .replace("__HISTORY__", ICONS["history"])
                       .replace("__PUSH__", PUSH if push else "")
                       .replace("__ALERTS__", ALERTS if push else "")
+                      .replace("__RECEIPT_ASSETS__", RECEIPT_ASSETS if push else "")
+                      .replace("__RECEIPT__", FARM_RECEIPT if push else "")
+                      .replace("__PENDING__", pending if push else "")
                       .replace("__PUSH_SCRIPT__", '<script defer src="/static/js/farm-push.js?v=61"></script>' if push else "")
                       .replace("__CAMERA__", "1" if camera else "0")
                       .replace("__MANAGE__", "1" if manage else "0")
@@ -98,12 +116,14 @@ if (matchMedia('(max-width:760px)').matches) {
 </script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=61"></script>
+<script defer src="/static/js/printers.js?v=62"></script>
 __PUSH_SCRIPT__
-<link rel="stylesheet" href="/static/printers.css?v=61">
+__RECEIPT_ASSETS__
+<link rel="stylesheet" href="/static/printers.css?v=62">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
 __ALERTS__
+__RECEIPT__
 <main class="wrap">
 <header class="header farm-heading">
   <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма <span>3D-печати</span></h1>
@@ -147,7 +167,7 @@ __ALERTS__
       <button class="btn" id="farmFull">На весь экран</button>
     </div></details>
   </div>
-  <div class="farm-feed"><span id="farmShown" hidden></span><span id="farmPreviewInfo" __FEED_HIDDEN__>Камеры: …</span></div>
+  <div class="farm-feed">__PENDING__<span id="farmShown" hidden></span><span id="farmPreviewInfo" __FEED_HIDDEN__>Камеры: …</span></div>
 </section>
 <button type="button" class="btn" id="farmReturn" hidden>Вернуться к списку проблем</button>
 <section id="gallery" aria-label="Принтеры">

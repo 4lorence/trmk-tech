@@ -170,6 +170,55 @@ class WriterTests(unittest.TestCase):
                 child.wait(timeout=5)
         self.assertTrue(self.owner.record({}))
 
+    def test_finish_wakes_writer_once_before_next_poll(self):
+        import asyncio
+        import threading
+        import time
+        from types import SimpleNamespace
+        from unittest.mock import Mock
+        import printer_service as service
+
+        conn = object.__new__(service.Connection)
+        conn.id, conn.topic = 1, 'printer/report'
+        conn.signature = ('test','id','stub')
+        conn.check_health = Mock(return_value=True)
+        conn.close = Mock()
+
+        def connect(row, on_finish):
+            conn.on_finish = Mock(wraps=on_finish)
+            return conn
+
+        recorded = threading.Event()
+        record = service.Recorder.record
+
+        def observe(writer, states):
+            result = record(writer, states)
+            recorded.set()
+            return result
+
+        async def run():
+            row = dict(id=1, host='test', serial='id', access_cipher='stub')
+            state = dict(status='connected',task_id='42',gcode_state='RUNNING',last_seen=time.time())
+            with patch.object(service, 'DB_NAME', str(self.path)), patch.object(service, '_states', {1:state}), \
+                    patch.object(service, '_rows', return_value=[row]), patch.object(service,'Connection',connect), \
+                    patch.object(service.Recorder,'record',observe):
+                task = asyncio.create_task(service.monitor())
+                try:
+                    self.assertTrue(await asyncio.to_thread(recorded.wait, 3))
+                    recorded.clear()
+                    report = SimpleNamespace(topic=conn.topic,payload=b'{"print":{"gcode_state":"FINISH"}}')
+                    for _ in range(2):
+                        await asyncio.to_thread(conn.on_message,None,None,report)
+                    self.assertTrue(await asyncio.to_thread(recorded.wait, 3))
+                    conn.on_finish.assert_called_once()
+                    self.assertEqual(self.reader.execute("SELECT status FROM farm_print_history").fetchall(),
+                                     [('finished',)])
+                finally:
+                    task.cancel()
+                    with self.assertRaises(asyncio.CancelledError):
+                        await asyncio.wait_for(task, 4)
+        asyncio.run(run())
+
     def test_monitor_cancel_during_sql_write(self):
         import asyncio
         import threading

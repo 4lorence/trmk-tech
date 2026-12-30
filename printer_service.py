@@ -43,7 +43,8 @@ def clean_report(fields, allowed):
 
 
 class Connection:
-    def __init__(self, row):
+    def __init__(self, row, on_finish=None):
+        self.on_finish = on_finish
         import paho.mqtt.client as mqtt
         from printer_secrets import decrypt
         self.id = row["id"]
@@ -148,6 +149,7 @@ class Connection:
         if clean:
             with _lock:
                 state = _states.setdefault(self.id, {})
+                finished = clean.get("gcode_state") == "FINISH" and state.get("gcode_state") != "FINISH"
                 if any(k in clean and clean[k] != state.get(k) for k in ("task_id", "subtask_id", "project_id")):
                     for k in ("gcode_file", "subtask_name"):
                         state.pop(k, None)
@@ -156,6 +158,8 @@ class Connection:
                 if (state.get("gcode_state") and state["gcode_state"] not in ("IDLE", "FINISH")
                         or state.get("print_error")):
                     state["_busy_at"] = state["last_seen"]
+            if finished and self.on_finish:
+                self.on_finish()
 
     def close(self):
         try:
@@ -238,6 +242,14 @@ class Recorder:
 
 
 async def monitor():
+    # MQTT работает в другом потоке. На переходе в FINISH будим штатного
+    # писателя сразу, не ждём очередных десяти секунд и не пишем в БД из callback.
+    loop = asyncio.get_running_loop()
+    finished = asyncio.Event()
+
+    def on_finish():
+        loop.call_soon_threadsafe(finished.set)
+
     recorder = Recorder(DB_NAME)
     connections = {}
     retry_at = {}
@@ -245,6 +257,7 @@ async def monitor():
     signatures = {}
     try:
         while True:
+            finished.clear()
             try:
                 rows = await asyncio.to_thread(_rows)
                 wanted = {r["id"]: r for r in rows}
@@ -270,7 +283,7 @@ async def monitor():
                         signatures[key] = signature
                     if key not in connections and time.monotonic() >= retry_at.get(key, 0):
                         try:
-                            connections[key] = await asyncio.to_thread(Connection, row)
+                            connections[key] = await asyncio.to_thread(Connection, row, on_finish)
                             failures.pop(key, None)
                             retry_at.pop(key, None)
                         except Exception:
@@ -295,7 +308,10 @@ async def monitor():
                             _states.pop(key, None)
             except Exception:
                 log.warning("Printer monitor reconciliation failed")
-            await asyncio.sleep(10)
+            try:
+                await asyncio.wait_for(finished.wait(), 10)
+            except asyncio.TimeoutError:
+                pass
     finally:
         await asyncio.to_thread(recorder.close)
         for conn in connections.values():

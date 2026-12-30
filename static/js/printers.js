@@ -397,7 +397,12 @@
         const data = await response.json().catch(() => ({}));
         throw new Error(typeof data.detail === 'string' ? data.detail : 'Ошибка запроса');
       }
-      return await response.json();
+      const data=await response.json();
+      if(path==='/status'&&$('farmPending')){
+        const marker=response.headers.get('X-TRMK-Receipts');
+        if(marker)document.dispatchEvent(new CustomEvent('trmk:receipts',{detail:marker}));
+      }
+      return data;
     } finally { clearTimeout(timer); }
   }
   const previews = new Map();
@@ -460,7 +465,7 @@
     const state=stateOf(readings.get(p.id)||{});
     return feedOK&&!document.hidden&&(prefs.limit==='all'||p.visible)&&!v.closest('[hidden]')&&
       ['compact','detail','cameras','problems'].includes(prefs.view)&&
-      !document.querySelector('dialog[open]:not(#farmAlerts)')&&
+      !document.querySelector('dialog[open]:not(#farmAlerts,#receipt,#farmReceiptList)')&&
       state!=='unknown' && !noCamera.has(state);
   }
   function previewLabel(v,p,wanted,now){

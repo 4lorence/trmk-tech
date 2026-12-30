@@ -47,5 +47,7 @@ def index_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
 def printers_page(request: Request, db: sqlite3.Connection = Depends(get_db)):
     from security import require_perm
     from templates.printers import render_printers
+    from print_receiving import can_receive, receipt_marker
     user = require_perm(request, db, "menu.printers")
-    return HTMLResponse(render_printers(user), headers={"Cache-Control": "no-store"})
+    queue = receipt_marker(db) if can_receive(user) else None
+    return HTMLResponse(render_printers(user, queue), headers={"Cache-Control": "no-store"})

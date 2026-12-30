@@ -80,11 +80,19 @@ self.addEventListener('push', event => {
   }
   if (!Number.isSafeInteger(payload?.job) || payload.job<1) return;
   const printer=String(payload.printer||'Ферма 3D-печати').slice(0,100);
-  event.waitUntil(self.registration.showNotification('Печать завершена · '+printer,{
-    body:'Нажмите, чтобы указать количество и принять партию на склад ТЭЧ.',
-    icon:'/pwa/tech-192.png',tag:'trmk-print-'+payload.job,
-    data:{job:payload.job},lang:'ru'
-  }));
+  event.waitUntil(Promise.all([
+    self.registration.showNotification('Печать завершена · '+printer,{
+      body:'Нажмите, чтобы указать количество и принять партию на склад ТЭЧ.',
+      icon:'/pwa/tech-192.png',tag:'trmk-print-'+payload.job,
+      data:{job:payload.job},lang:'ru'
+    }),
+    self.clients.matchAll({type:'window',includeUncontrolled:true}).then(tabs=>{
+      for(const tab of tabs) {
+        if(new URL(tab.url).pathname==='/printers')
+          tab.postMessage({type:'trmk-print-finished',job:payload.job});
+      }
+    })
+  ]));
 });
 self.addEventListener('notificationclick',event=>{
   const job=event.notification.data?.job;
@@ -101,6 +109,16 @@ self.addEventListener('notificationclick',event=>{
   const link=new URL(path,self.location.origin).href;
   event.waitUntil((async()=>{
     const tabs=await self.clients.matchAll({type:'window',includeUncontrolled:true});
+    if(!farm && !idle){
+      const printers=tabs.find(tab=>new URL(tab.url).pathname==='/printers');
+      if(printers){
+        try {
+          await printers.focus();
+          printers.postMessage({type:'trmk-open-receipt',job});
+          return;
+        } catch { /* Вкладка могла закрыться. Сохраняем прямой переход на склад. */ }
+      }
+    }
     const same=tabs.find(client=>client.url===link);
     // Не уводим сотрудника со страницы с несохранёнными данными.
     if(same)return same.focus();
