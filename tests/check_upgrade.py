@@ -40,6 +40,14 @@ def exercise(seed):
             init_history(db)
             db.execute("""INSERT INTO farm_print_history(printer_id,job_key,first_seen,last_seen,status)
                 VALUES(1,'sample',1,2,'finished')""")
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='print_push_devices'").fetchone():
+                # Сохраняем подписку, очередь и её счётчик попыток при обоих запусках.
+                db.execute("""INSERT INTO print_push_devices(uid,session,endpoint,p256dh,auth,tested)
+                    SELECT uid,token,'https://push.invalid/test','test-key','test-auth',123
+                    FROM admin_sessions LIMIT 1""")
+                db.execute("""INSERT INTO print_push_queue(job_id,device_id,due,attempts)
+                    SELECT 1,id,1700000000,2 FROM print_push_devices""")
+                assert db.execute("SELECT COUNT(*) FROM print_push_queue").fetchone() == (1,)
             for n, store in enumerate((UNIT, TECH), 1):
                 db.executemany(f"""INSERT INTO {store.moves}(name,category,qty,operation,month_label,user_name)
                     VALUES('Кабель',?,?,?,'Киоск (планшет)','Оператор')""",

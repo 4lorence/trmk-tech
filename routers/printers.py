@@ -62,19 +62,25 @@ def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
 def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
     require_perm(request, db, "menu.printers")
     from printer_service import snapshot
+    from printer_idle import minutes_idle
     import time
+    now = time.time()
     result = {}
-    for row in db.execute("SELECT id,enabled,access_cipher != '' AS configured FROM farm_printers"):
+    for row in db.execute("""SELECT p.id,p.enabled,p.access_cipher != '' AS configured,i.since,i.seen,i.job
+                            FROM farm_printers p LEFT JOIN farm_idle_state i ON i.printer_id=p.id"""):
         state = snapshot(row["id"])
         status = state.get("status", "connecting")
         if not row["enabled"]:
             status = "disabled"
         elif not row["configured"]:
             status = "not_configured"
-        elif status == "connected" and (not state.get("last_seen") or state["last_seen"] < state.get("connected_at", 0) or time.time() - state["last_seen"] > 90):
+        elif status == "connected" and (not state.get("last_seen") or state["last_seen"] < state.get("connected_at", 0) or now - state["last_seen"] > 90):
             status = "waiting"
         if status != "connected":
             state = {k: v for k, v in state.items() if k == "last_seen"}
+        elif (minutes := minutes_idle(state, row, now)) is not None:
+            state["idle_minutes"] = minutes
+        state.pop("_busy_at", None)
         result[row["id"]] = {**state, "status": status}
     return result
 

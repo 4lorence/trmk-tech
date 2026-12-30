@@ -80,11 +80,12 @@ error_logger = logging.getLogger("app.error")
 async def lifespan(app):
     from printer_service import monitor
     from notifications import monitor_notifications
-    from print_push import monitor_push
+    from print_push import monitor_push, monitor_idle
     worker = asyncio.create_task(scheduler())
     printers = asyncio.create_task(monitor())
     notices = asyncio.create_task(monitor_notifications())
     push = asyncio.create_task(monitor_push())
+    idle = asyncio.create_task(monitor_idle())
     try:
         yield
     finally:
@@ -92,7 +93,8 @@ async def lifespan(app):
         printers.cancel()
         notices.cancel()
         push.cancel()
-        await asyncio.gather(worker, printers, notices, push, return_exceptions=True)
+        idle.cancel()
+        await asyncio.gather(worker, printers, notices, push, idle, return_exceptions=True)
 
 
 app = FastAPI(lifespan=lifespan, title="Реестр закупок")

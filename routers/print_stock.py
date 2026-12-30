@@ -3,6 +3,7 @@ import os
 import time
 from urllib.parse import urlsplit
 from uuid import uuid4
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from fastapi import APIRouter, Depends, File, Form, HTTPException, Path, Query, Request, UploadFile
 from pydantic import BaseModel, Field, ValidationError
@@ -12,6 +13,7 @@ from notifications import preferences
 from print_products import Products, drafts
 from print_receiving import JOB, NewLine, Receipt, accept, can_receive, can_view, get_job
 from print_push import deliver, public_key, valid_endpoint, valid_keys
+from printer_idle import INTERVALS, MUTES
 from security import get_session_user, session_key, user_can
 
 router = APIRouter(prefix="/api/print-stock")
@@ -168,9 +170,11 @@ class Subscription(BaseModel, extra="forbid"):
 
 @router.get("/push")
 def device(request: Request, user=Depends(receiver), db=Depends(get_db)):
-    active = db.execute("SELECT 1 FROM print_push_devices WHERE session=? AND uid=?",
-                        (session_key(request), user["id"])).fetchone()
-    return dict(active=bool(active), key=public_key(),
+    active = db.execute("""SELECT d.id AS device,COALESCE(a.finished,1) AS finished,
+        COALESCE(a.idle,0) AS idle,COALESCE(a.snooze_until,0) AS snooze_until
+        FROM print_push_devices d LEFT JOIN farm_alert_settings a ON a.device_id=d.id
+        WHERE d.session=? AND d.uid=?""", (session_key(request), user["id"])).fetchone()
+    return dict(active=bool(active), key=public_key(), alerts=dict(active) if active else None,
                 enabled="print_finished" not in preferences(db, user["id"])[0])
 
 
@@ -231,3 +235,106 @@ def test_device(request: Request, db=Depends(get_db), user=Depends(receiver)):
     if not 200 <= result < 300:
         raise HTTPException(502, "Не удалось отправить уведомление. Проверьте доступ сервера к службе Web Push.")
     return {"ok": True}
+
+
+class PrinterMute(BaseModel, extra="forbid", strict=True):
+    printer_id: int = Field(gt=0, lt=2**53)
+    minutes: int
+
+
+class AlertOptions(BaseModel, extra="forbid", strict=True):
+    device: int = Field(gt=0, lt=2**53)
+    revision: int = Field(ge=0, lt=2**53)
+    finished: bool
+    idle: bool
+    minutes: int
+    grouped: bool
+    quiet_start: int | None = Field(default=None, ge=0, lt=1440)
+    quiet_end: int | None = Field(default=None, ge=0, lt=1440)
+    zone: str = Field(default="UTC", max_length=80, pattern=r"^[a-zA-Z0-9_+/-]+$")
+    mutes: list[PrinterMute] = Field(default_factory=list, max_length=500)
+
+
+class AlertPause(BaseModel, extra="forbid", strict=True):
+    device: int = Field(gt=0, lt=2**53)
+    pause: bool
+
+
+def alert_device(db, request, user, expected=None):
+    row = db.execute("SELECT id FROM print_push_devices WHERE session=? AND uid=?",
+                     (session_key(request), user["id"])).fetchone()
+    if not row or expected is not None and row["id"] != expected:
+        raise HTTPException(409, "Подписка изменилась. Откройте настройки заново.")
+    if "print_finished" in preferences(db, user["id"])[0]:
+        raise HTTPException(409, "Включите «Печать завершена» в настройках уведомлений.")
+    return row["id"]
+
+
+def alert_options(db, did):
+    row = db.execute("SELECT * FROM farm_alert_settings WHERE device_id=?", (did,)).fetchone()
+    printers = db.execute("""SELECT p.id,p.name,COALESCE(a.muted_until,0) AS muted_until
+        FROM farm_printers p LEFT JOIN farm_alert_printers a ON p.id=a.printer_id AND a.device_id=?
+        ORDER BY p.name COLLATE NOCASE,p.id""", (did,))
+    return dict(device=did, revision=row["revision"] if row else 0,
+                finished=not row or bool(row["finished"]), idle=bool(row and row["idle"]),
+                minutes=row["minutes"] if row else 5, grouped=not row or bool(row["grouped"]),
+                quiet_start=row["quiet_start"] if row else None, quiet_end=row["quiet_end"] if row else None,
+                zone=row["zone"] if row else "UTC", snooze_until=row["snooze_until"] if row else 0,
+                now=int(time.time()), printers=[dict(p) for p in printers])
+
+
+@router.get("/push/alerts")
+def read_alerts(request: Request, user=Depends(receiver), db=Depends(get_db)):
+    return alert_options(db, alert_device(db, request, user))
+
+
+@router.put("/push/alerts", dependencies=[Depends(same_site)])
+def save_alerts(data: AlertOptions, request: Request, user=Depends(receiver), db=Depends(get_db)):
+    if not data.finished and not data.idle:
+        raise HTTPException(422, "Выберите хотя бы одно событие или отключите подписку.")
+    if data.minutes not in INTERVALS or any(m.minutes not in MUTES for m in data.mutes):
+        raise HTTPException(422, "Выберите интервал из списка.")
+    if (data.quiet_start is None) != (data.quiet_end is None) or (
+            data.quiet_start is not None and data.quiet_start == data.quiet_end):
+        raise HTTPException(422, "Укажите разное время начала и окончания тихих часов.")
+    try:
+        ZoneInfo(data.zone)
+    except (ZoneInfoNotFoundError, ValueError):
+        raise HTTPException(422, "Часовой пояс недоступен. Проверьте настройки времени.")
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        did = alert_device(db, request, user, data.device)
+        current = alert_options(db, did)
+        if current["revision"] != data.revision:
+            raise HTTPException(409, "Настройки изменились. Откройте их заново.")
+        ids = {p["id"] for p in current["printers"]}
+        changed = {m.printer_id for m in data.mutes}
+        if len(changed) != len(data.mutes) or not changed.issubset(ids):
+            raise HTTPException(422, "Список принтеров изменился. Откройте настройки заново.")
+        db.execute("""INSERT INTO farm_alert_settings
+            (device_id,finished,idle,minutes,grouped,quiet_start,quiet_end,zone,snooze_until,revision)
+            VALUES(?,?,?,?,?,?,?,?,?,?) ON CONFLICT(device_id) DO UPDATE SET
+            finished=excluded.finished,idle=excluded.idle,minutes=excluded.minutes,grouped=excluded.grouped,
+            quiet_start=excluded.quiet_start,quiet_end=excluded.quiet_end,zone=excluded.zone,
+            snooze_until=excluded.snooze_until,revision=excluded.revision""",
+                   (did, data.finished, data.idle, data.minutes, data.grouped, data.quiet_start,
+                    data.quiet_end, data.zone, current["snooze_until"] if data.idle else 0, data.revision+1))
+        if not data.finished or not current["finished"]:
+            db.execute("DELETE FROM print_push_queue WHERE device_id=?", (did,))
+        db.executemany("""INSERT INTO farm_alert_printers(device_id,printer_id,muted_until)
+            VALUES(?,?,?) ON CONFLICT(device_id,printer_id) DO UPDATE SET muted_until=excluded.muted_until""",
+                       [(did, m.printer_id, current["now"] + 60*m.minutes if m.minutes else 0)
+                        for m in data.mutes])
+        return alert_options(db, did)
+
+
+@router.post("/push/alerts/snooze", dependencies=[Depends(same_site)])
+def snooze_alerts(data: AlertPause, request: Request, user=Depends(receiver), db=Depends(get_db)):
+    with db:
+        db.execute("BEGIN IMMEDIATE")
+        did = alert_device(db, request, user, data.device)
+        saved = db.execute("""UPDATE farm_alert_settings SET snooze_until=?,revision=revision+1
+                           WHERE device_id=? AND idle=1""", (int(time.time())+1800 if data.pause else 0, did))
+        if not saved.rowcount:
+            raise HTTPException(409, "Напоминания о простое выключены.")
+        return alert_options(db, did)

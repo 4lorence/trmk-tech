@@ -75,6 +75,8 @@ class Connection:
             _states[self.id] = {"status": "waiting", "connected_at": time.time()}
             if last_seen is not None:
                 _states[self.id]["last_seen"] = last_seen
+                # Даже если обрыв и переподключение прошли между записями recorder.
+                _states[self.id]["_busy_at"] = _states[self.id]["connected_at"]
         client.subscribe(self.topic)
         # Запрос полного отчёта, без изменения параметров печати.
         self.request_report()
@@ -150,6 +152,10 @@ class Connection:
                     for k in ("gcode_file", "subtask_name"):
                         state.pop(k, None)
                 state.update(status="connected", last_seen=time.time(), **clean)
+                # Короткая пауза или новое задание могут попасть между проходами recorder.
+                if (state.get("gcode_state") and state["gcode_state"] not in ("IDLE", "FINISH")
+                        or state.get("print_error")):
+                    state["_busy_at"] = state["last_seen"]
 
     def close(self):
         try:
@@ -196,6 +202,7 @@ class Recorder:
     def record(self, states):
         from printer_history import init_history, observe
         from printer_usage import observe_usage
+        from printer_idle import observe_idle
         with self._guard:
             if self._closed or not self._claim():
                 return False
@@ -217,6 +224,7 @@ class Recorder:
                             observe(db, pid, states[pid])
                     from notifications import observe_printer_errors
                     observe_printer_errors(db, states, seen)
+                    observe_idle(db, states, now)
             self._previous, self._seen = previous, seen
             return True
 

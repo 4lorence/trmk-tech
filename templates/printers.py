@@ -10,9 +10,52 @@ PUSH = """<button type="button" class="btn" id="printPush" aria-label="Увед�
       <strong id="pushTitle"></strong>
       <button type="button" id="closePush" aria-label="Закрыть">×</button>
       <p id="deviceHint" role="status"></p>
+      <button type="button" class="btn" id="alertSettings" aria-haspopup="dialog" hidden>Настроить уведомления</button>
+      <button type="button" class="btn" id="alertSnooze" hidden>Отложить на 30 минут</button>
       <button type="button" class="btn" id="testPush" hidden>Проверить</button>
       <button type="button" class="btn" id="disablePush" hidden>Отключить</button>
     </div>"""
+
+
+ALERTS = """<dialog id="farmAlerts" aria-labelledby="alertTitle">
+  <form id="alertForm">
+    <header>
+      <div><strong id="alertTitle">Уведомления фермы</strong><small>На этом устройстве</small></div>
+      <button type="button" id="closeAlerts" class="btn" aria-label="Закрыть настройки">×</button>
+    </header>
+    <div class="alert-body">
+      <label class="alert-row">Печать завершена<input type="checkbox" role="switch" id="alertFinished"></label>
+      <label class="alert-row">Простой принтеров<input type="checkbox" role="switch" id="alertIdle"></label>
+      <small>Первое напоминание через 5 минут простоя. При запуске печати напоминания прекратятся.</small>
+      <div id="idleOptions" hidden>
+        <label class="alert-row">Повторять
+          <select id="alertMinutes">
+            <option value="5">Каждые 5 мин</option><option value="10">Каждые 10 мин</option>
+            <option value="15">Каждые 15 мин</option><option value="30">Каждые 30 мин</option>
+            <option value="60">Каждый час</option>
+          </select>
+        </label>
+        <label class="alert-row">Объединять в одну сводку<input type="checkbox" role="switch" id="alertGrouped"></label>
+        <label class="alert-row">Тихие часы<input type="checkbox" role="switch" id="alertQuiet"></label>
+        <div id="quietRange" hidden>
+          <div><label>С <input type="time" id="quietStart" required></label>
+            <label>До <input type="time" id="quietEnd" required></label></div>
+          <small id="quietZone"></small>
+        </div>
+        <details id="alertMutes">
+          <summary>Принтеры на обслуживании <span id="muteCount"></span></summary>
+          <small>Можно временно отключить напоминания о простое отдельных принтеров.</small>
+          <div id="muteList"></div>
+        </details>
+      </div>
+    </div>
+    <footer>
+      <p role="alert" id="alertError" hidden></p>
+      <button type="button" class="btn" id="cancelAlerts">Отмена</button>
+      <button type="submit" class="btn btn-primary" id="saveAlerts">Сохранить</button>
+    </footer>
+  </form>
+</dialog>"""
 
 
 def render_printers(user):
@@ -24,7 +67,8 @@ def render_printers(user):
                       .replace("__MENU__", build_drawer(user, "printers"))
                       .replace("__HISTORY__", ICONS["history"])
                       .replace("__PUSH__", PUSH if push else "")
-                      .replace("__PUSH_SCRIPT__", '<script defer src="/static/js/farm-push.js?v=1"></script>' if push else "")
+                      .replace("__ALERTS__", ALERTS if push else "")
+                      .replace("__PUSH_SCRIPT__", '<script defer src="/static/js/farm-push.js?v=61"></script>' if push else "")
                       .replace("__CAMERA__", "1" if camera else "0")
                       .replace("__MANAGE__", "1" if manage else "0")
                       .replace("__ADD_HIDDEN__", "" if manage else "hidden")
@@ -54,11 +98,12 @@ if (matchMedia('(max-width:760px)').matches) {
 </script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/models.css">
-<script defer src="/static/js/printers.js?v=60"></script>
+<script defer src="/static/js/printers.js?v=61"></script>
 __PUSH_SCRIPT__
-<link rel="stylesheet" href="/static/printers.css?v=60">
+<link rel="stylesheet" href="/static/printers.css?v=61">
 </head><body class="models farm" data-manage="__MANAGE__" data-camera="__CAMERA__">
 __MENU__
+__ALERTS__
 <main class="wrap">
 <header class="header farm-heading">
   <button class="burger" aria-label="Меню" onclick="toggleDrawer()">☰</button><h1>Ферма <span>3D-печати</span></h1>

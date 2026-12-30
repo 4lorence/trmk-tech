@@ -460,7 +460,7 @@
     const state=stateOf(readings.get(p.id)||{});
     return feedOK&&!document.hidden&&(prefs.limit==='all'||p.visible)&&!v.closest('[hidden]')&&
       ['compact','detail','cameras','problems'].includes(prefs.view)&&
-      !document.querySelector('dialog[open]')&&
+      !document.querySelector('dialog[open]:not(#farmAlerts)')&&
       state!=='unknown' && !noCamera.has(state);
   }
   function previewLabel(v,p,wanted,now){
@@ -909,16 +909,32 @@
     }
     quick.append(ams);el.append(quick);
   }
+  function idleTime(minutes){
+    const hours=Math.floor(minutes/60), rest=minutes%60;
+    if(hours>=24)return Math.floor(hours/24)+' д'+(hours%24?' '+hours%24+' ч':'');
+    return (hours?hours+' ч':'')+(rest?(hours?' ':'')+rest+' мин':hours?'':'0 мин');
+  }
   function drawStatus(el,s){
     const card=el.parentElement,state=stateOf(s),live=s.status==='connected';
     const badge=card.querySelector('.farm-status');
-    const statusText=state==='failed'?'Ошибка печати':live?(jobs[s.gcode_state]||'В сети'):(states[state]||'Нет данных');
+    let statusText=state==='failed'?'Ошибка печати':live?(jobs[s.gcode_state]||'В сети'):(states[state]||'Нет данных');
+    const minutes=s.idle_minutes;
+    if(['idle','finished'].includes(state)&&Number.isSafeInteger(minutes)&&minutes>=0){
+      badge.dataset.idle=minutes<5?'free':minutes<15?'short':minutes<30?'medium':'long';
+      badge.title=statusText+' · Свободен '+idleTime(minutes);
+      badge.setAttribute('aria-label',badge.title);
+      statusText=minutes<5?'Свободен':'Простой '+idleTime(minutes);
+    }else if(badge.hasAttribute('data-idle')){
+      delete badge.dataset.idle;
+      badge.removeAttribute('title');
+      badge.removeAttribute('aria-label');
+    }
     if(badge.textContent!==statusText)badge.textContent=statusText;
     badge.dataset.status=state;card.dataset.status=state;
     const seen=card.querySelector('.farm-last-seen');
     const age=ageText(s.last_seen);if(seen.textContent!==age)seen.textContent=age;
     seen.title=number(s.last_seen)!==null?new Date(s.last_seen*1000).toLocaleString('ru-RU'):'';
-    const {last_seen,connected_at,...fields}=s;
+    const {last_seen,connected_at,idle_minutes,...fields}=s;
     const fingerprint=JSON.stringify(fields);
     const endText=()=> 'Окончание ≈ '+new Date((Number(s.last_seen)+Number(s.mc_remaining_time)*60)*1000).toLocaleString('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'});
     if(el.dataset.fingerprint===fingerprint){
