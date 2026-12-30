@@ -59,8 +59,8 @@ ALERTS = """<dialog id="farmAlerts" aria-labelledby="alertTitle">
 </dialog>"""
 
 
-RECEIPT_ASSETS = """<link rel="stylesheet" href="/static/print-receipt.css?v=62">
-<script type="module" src="/static/js/farm-receipts.js?v=62"></script>"""
+RECEIPT_ASSETS = """<link rel="stylesheet" href="/static/print-receipt.css?v=63">
+<script type="module" src="/static/js/farm-receipts.js?v=63"></script>"""
 
 FARM_RECEIPT = RECEIPT + """
 <dialog id="farmReceiptList" aria-labelledby="farmReceiptTitle">

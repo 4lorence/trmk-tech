@@ -15,7 +15,6 @@ RECEIPT = """<dialog id="receipt" aria-labelledby="receiveTitle">
       <div id="receiveFields">
         <div id="receiptLines"></div>
         <label id="rememberMatch" hidden><input type="checkbox" checked> Запомнить изделие для следующих печатей</label>
-        <datalist id="products"></datalist>
         <button class="btn" type="button" id="addLine">＋ Ещё изделие</button>
       </div>
       <label id="skipFields" hidden>Почему закрываем без прихода?
@@ -30,6 +29,7 @@ RECEIPT = """<dialog id="receipt" aria-labelledby="receiveTitle">
       <button class="btn" id="skip" type="button">Без прихода</button>
       <button class="btn btn-primary" type="submit" id="accept">Принять на склад</button>
     </footer>
+    <div id="receiptOptions" role="listbox" aria-label="Изделия из каталога" hidden></div>
   </form>
 </dialog>
 <template id="productLine">
@@ -40,7 +40,10 @@ RECEIPT = """<dialog id="receipt" aria-labelledby="receiveTitle">
     </div>
     <div class="matches" hidden></div>
     <label hidden>Название изделия<input class="input new-title" maxlength="140" placeholder="Например, держатель кабеля"></label>
-    <label>Изделие<input class="input model-input" list="products" autocomplete="off" placeholder="Выберите или введите название" required></label>
+    <label class="model-field">Изделие
+      <input class="input model-input" role="combobox" aria-controls="receiptOptions" aria-expanded="false"
+             aria-autocomplete="list" autocomplete="off" placeholder="Название, материал или №" required>
+    </label>
     <label>Годных, шт.<input class="input qty" type="number" step="1" min="1" max="1000000" inputmode="numeric" placeholder="0" required></label>
     <button type="button" class="btn remove-line" aria-label="Убрать изделие">×</button>
     <div class="new-mode" hidden>
@@ -75,8 +78,8 @@ PAGE = """<!doctype html>
 <script>__THEME__</script>
 <style>__CSS__</style>
 <link rel="stylesheet" href="/static/print-stock.css?v=62">
-<link rel="stylesheet" href="/static/print-receipt.css?v=62">
-<script type="module" src="/static/js/print-stock.js?v=62"></script>
+<link rel="stylesheet" href="/static/print-receipt.css?v=63">
+<script type="module" src="/static/js/print-stock.js?v=63"></script>
 </head><body class="print-stock">
 __DRAWER__
 <main class="wrap">
