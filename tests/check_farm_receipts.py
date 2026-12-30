@@ -154,7 +154,7 @@ def exercise(base):
         refresh()
         expect(counter).to_have_text('1')
         page.click('#historyOpen')
-        complete(4)
+        part = complete(4)
         refresh()
         expect(page.locator('#historyDialog')).to_be_visible()
         expect(dialog).not_to_be_visible()
@@ -162,9 +162,13 @@ def exercise(base):
         expect(dialog).to_be_visible(timeout=12000)
         expect(page.locator('#sourcePrinter')).to_contain_text('H2S № 4')
         page.click('#skip')
-        page.select_option('#reason','Тестовая печать')
+        expect(page.locator('#reason option')).to_have_text([
+            'Выберите причину', 'Брак', 'Тестовая печать', 'Уже учтено', 'Часть изделия'])
+        page.select_option('#reason','Часть изделия')
         page.click('#accept')
         expect(dialog).not_to_be_visible()
+        assert admin.get(API+'/jobs/'+str(part)).json()['reason']=='Часть изделия'
+        assert db.execute('SELECT made FROM print_models WHERE id=1').fetchone()==(17,)
         assert db.execute('SELECT processed_at FROM print_receipts WHERE job_id=?',(previous,)).fetchone()==(None,)
         # Доставка раньше следующего опроса. Щелчок по Windows-уведомлению
         # переводит фокус на ферму, не сбрасывая уже введённое количество.
