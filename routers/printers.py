@@ -2,7 +2,7 @@
 import ipaddress
 import re
 import sqlite3
-from fastapi import APIRouter, Depends, HTTPException, Request, WebSocket
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, WebSocket
 from pydantic import BaseModel
 from database import get_db
 from security import require_perm, record_change
@@ -59,8 +59,12 @@ def list_printers(request: Request, db: sqlite3.Connection = Depends(get_db)):
 
 
 @router.get("/status")
-def printer_status(request: Request, db: sqlite3.Connection = Depends(get_db)):
-    require_perm(request, db, "menu.printers")
+def printer_status(request: Request, response: Response, db: sqlite3.Connection = Depends(get_db)):
+    from print_receiving import can_receive, receipt_marker
+    user = require_perm(request, db, "menu.printers")
+    if can_receive(user):
+        # Короткий сигнал в штатном опросе. Список изделий запрашивается только для приёмки.
+        response.headers["X-TRMK-Receipts"] = receipt_marker(db)
     from printer_service import snapshot
     from printer_idle import minutes_idle
     import time

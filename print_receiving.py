@@ -68,7 +68,15 @@ def add_batch(db, user, model, qty, *, job_id=None, source=""):
     audit(db, user, f"{source}{model['title']} · Изготовлено +{qty} {unit}", mid, "model")
 
 
-JOB = """SELECT r.job_id, r.printer, r.processed_at, r.operator, r.reason,
+def receipt_marker(db):
+    # Задания могут завершаться в другом порядке, чем запускались. Событие создаётся
+    # при завершении, в одной транзакции с записью о приёмке.
+    count, latest = db.execute("""SELECT COUNT(*),COALESCE(MAX(event_id),0)
+        FROM print_receipts WHERE processed_at IS NULL""").fetchone()
+    return f"{count}:{latest}"
+
+
+JOB = """SELECT r.job_id, r.event_id, r.printer, r.processed_at, r.operator, r.reason,
     h.task_name,h.filename,h.ended_at FROM print_receipts r JOIN farm_print_history h ON h.id=r.job_id
     WHERE h.status='finished'"""
 

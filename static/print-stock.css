@@ -6,10 +6,10 @@ body.print-stock {font:14px/1.45 var(--font-sans);color:var(--text-primary)}
 .print-stock h1 a:hover,.print-name:hover {color:var(--accent);text-decoration:underline}
 .print-stock h1 span {font-weight:400;color:var(--text-muted)}
 .print-stock :is(small,time) {display:block;font-size:13px;font-weight:400;color:var(--text-secondary)}
-#printStatus:not(:empty),#receiptError:not(:empty) {padding:10px 14px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-0);overflow-wrap:anywhere}
+#printStatus:not(:empty) {padding:10px 14px;border:1px solid var(--border-color);border-radius:12px;background:var(--surface-0);overflow-wrap:anywhere}
 #printStatus:empty {display:none}
-#printStatus[data-error=true],#receiptError:not(:empty) {color:var(--danger)}
-.print-line,.print-stock .stock-tabs,.print-footer,#receipt :is(header,footer) {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#printStatus[data-error=true] {color:var(--danger)}
+.print-line,.print-stock .stock-tabs,.print-footer {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .print-stock .stock-tabs {padding:4px;gap:3px;border-radius:13px;background:var(--surface-1)}
 .print-stock .stock-tabs .tab {font:inherit;font-weight:600;cursor:pointer;min-height:36px;border:0;border-radius:10px;background:transparent;color:var(--text-secondary);padding:6px 12px;gap:6px}
 .print-stock .stock-tabs .active {background:var(--surface-0);color:var(--accent);box-shadow:var(--shadow-sm)}
@@ -33,31 +33,6 @@ body.print-stock {font:14px/1.45 var(--font-sans);color:var(--text-primary)}
 .print-history .btn,.print-job .btn {justify-self:end}
 .print-footer {justify-content:flex-end;color:var(--text-secondary);font-size:13px}
 #printTotal {margin-right:auto}
-#receipt {width:min(590px,calc(100vw - 24px));max-width:calc(100vw - 24px);max-height:92dvh;margin:auto;
-  padding:0;background:var(--surface-0);color:var(--text-primary);border-radius:22px;
-  border:1px solid var(--border-color);box-shadow:0 12px 64px #01081733;overflow:hidden}
-#receipt::backdrop {background:#0d1b32a1;backdrop-filter:blur(6px)}
-#receiptForm {display:flex;flex-direction:column;max-height:calc(92dvh - 2px);overflow-wrap:anywhere}
-#receipt :is(header,footer) {padding:16px 21px;justify-content:space-between}
-#receipt header {padding-bottom:10px;display:grid;grid-template-columns:minmax(0,1fr) auto}
-#receipt h2 {font-size:22px;letter-spacing:-.03em}
-#sourcePrinter {font-size:14px;font-weight:600;color:var(--accent)}
-#closeReceipt,#receipt .remove-line {padding:0;width:42px;height:42px;font-size:22px}
-#receipt .receipt-scroll {padding:6px 21px 20px;overflow:auto;overscroll-behavior:contain}
-.source-job {padding:12px 15px;border-radius:14px;background:var(--surface-1);margin-bottom:18px}
-.source-job strong {display:block;font-size:16px}
-#receipt label {display:grid;gap:6px;font-weight:600;min-width:0}
-#receipt :is(input,select) {width:100%;min-width:0;font-size:16px;padding:10px;min-height:46px;font-weight:400}
-#receipt .product-line {display:grid;gap:8px;grid-template-columns:minmax(0,1fr) 120px auto;align-items:end;margin-bottom:14px}
-#receipt .product-line:only-child {grid-template-columns:minmax(0,1fr) 120px}
-#receipt .product-line:only-child .remove-line {display:none}
-#receipt .product-line small {grid-column:1/-1}
-#receipt .qty {font-variant-numeric:tabular-nums;font-weight:700;text-align:center}
-#receiptError:not(:empty) {margin:0 18px 8px;max-height:15dvh;overflow:auto}
-#receipt footer {border-top:1px solid var(--border-color);padding-bottom:max(16px,env(safe-area-inset-bottom))}
-#accept {margin-left:auto}
-#receiptResult {font-size:16px}
-#receiptResult p {margin-top:7px}
 @media(max-width:950px){
   .print-row {grid-template-columns:minmax(145px,1.7fr) repeat(3,minmax(82px,.85fr)) minmax(120px,1fr);gap:8px;padding:11px 12px}
   .print-row .pack {padding-left:0}
@@ -81,42 +56,4 @@ body.print-stock {font:14px/1.45 var(--font-sans);color:var(--text-primary)}
   .print-job,.print-history {grid-template-columns:1fr auto;gap:8px;padding:12px}
   .print-job>div,.print-history>div {grid-column:1/-1;grid-row:1}
   .print-job .btn,.print-history .btn {grid-column:2}
-  #receipt :is(header,footer) {padding:12px}
-  #receipt .receipt-scroll {padding:5px 12px 14px}
-  #receipt .product-line,#receipt .product-line:only-child {grid-template-columns:minmax(0,1fr) auto;gap:7px}
-  #receipt .product-line label:has(.qty) {grid-template-columns:minmax(80px,1fr) minmax(75px,115px);align-items:center}
-  #receipt footer .btn {font-size:13px;padding:8px;min-height:44px}
-  #receipt h2 {font-size:20px}
-}
-@media(max-height:500px){
-  #receipt :is(header,footer) {padding:6px 12px}
-  #receipt .receipt-scroll {padding:3px 12px 10px}
-  #receipt h2 {font-size:18px}
-}
-
-#receipt :is(.line-tools,.new-mode,.attach-file,.matches) {grid-column:1/-1;min-width:0}
-#receipt .line-tools,#receipt .matches,#receipt .attach-file {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
-#receipt .line-tools {justify-content:space-between}
-#receipt .line-tools strong {color:var(--text-secondary)}
-#receipt .switch-product {background:var(--accent-glow);color:var(--accent);box-shadow:none;border:0;white-space:normal}
-#receipt .matches .btn {white-space:normal;overflow-wrap:anywhere;max-width:100%}
-#receipt .matches small {flex-basis:100%}
-#receipt .new-mode {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:8px}
-#receipt .attach-file {padding:10px 12px;border:1px dashed var(--border-color);border-radius:12px}
-#receipt .attach-file label {position:relative;flex:1 1 190px;font-size:14px;gap:2px;cursor:pointer;color:var(--accent)}
-#receipt .attach-file label:focus-within {outline:2px solid currentColor;outline-offset:4px;border-radius:6px}
-#receipt .attach-file span {color:var(--text-secondary);font-weight:400;font-size:13px}
-#receipt input[type=file] {position:absolute;inset:0;opacity:0;height:100%;padding:0;cursor:pointer}
-#receipt .product-line+.product-line {border-top:1px solid var(--border-color);padding-top:12px}
-#receipt #rememberMatch {display:flex;align-items:center;font-size:13px;font-weight:500;min-height:38px;margin-bottom:8px;cursor:pointer}
-#receipt #rememberMatch input {width:18px;height:18px;min-height:0;flex:none;accent-color:var(--accent)}
-@media(max-width:760px){
-  #receipt .product-line label:has(.model-input,.new-title) {grid-column:1/-1}
-  #receipt .product-line:only-child label:has(.qty) {grid-column:1/-1}
-  #receipt .line-tools .btn {min-height:40px;font-size:13px;padding:5px 8px}
-  #receipt .line-tools {gap:4px}
-  #receipt .new-mode {grid-template-columns:minmax(0,1.3fr) minmax(0,1fr)}
-  #receipt .new-mode label:has(+label[hidden]) {grid-column:1/-1}
-  #receipt .new-mode label {font-size:13px;align-content:end}
-  #receipt .new-mode select {padding:6px}
 }

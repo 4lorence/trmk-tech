@@ -31,9 +31,10 @@ IDLE_PUSH = """async ([payload,action])=>{
 VIDEO = os.environ.get('TRMK_TEST_VIDEO') == '1'
 
 
-def run(base):
+def run(base, check=None):
+    check = check or exercise
     if not VIDEO:
-        return exercise(base)
+        return check(base)
     # Необязательный прогон с FFmpeg, реальными WebSocket/MSE и синтетическим источником.
     video = subprocess.check_output([
         'ffmpeg','-loglevel','error','-f','lavfi','-i','testsrc2=size=320x180:rate=6',
@@ -72,7 +73,7 @@ def run(base):
     with patch('routers.printers.open',side_effect=lambda path:io.StringIO(config)), \
          patch('printer_secrets.decrypt',return_value='demo'), \
          patch('websockets.asyncio.client.connect',side_effect=lambda *a,**kw:Stream()):
-        exercise(base)
+        check(base)
 
 
 def exercise(base):
