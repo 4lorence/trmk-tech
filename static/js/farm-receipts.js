@@ -1,4 +1,4 @@
-import { $, el, api, date, sortModels, bindReceipt } from './print-receipt.js?v=62';
+import { $, el, api, date, sortModels, bindReceipt } from './print-receipt.js?v=63';
 
 const trigger = $('farmPending'), picker = $('farmReceiptList'), dialog = $('receipt');
 const feedback = $('farmReceiptStatus');

@@ -1,4 +1,4 @@
-import { $, el, button, fmt, date, fold, api, pack, sortModels, bindReceipt } from './print-receipt.js?v=62';
+import { $, el, button, fmt, date, fold, api, pack, sortModels, bindReceipt } from './print-receipt.js?v=63';
 
 const tabs = [...document.querySelectorAll('.stock-tabs [data-view]')];
 const writable = !document.querySelector('.stock-tabs [data-view="queue"]').hidden;

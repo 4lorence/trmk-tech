@@ -69,3 +69,32 @@
   #receipt .new-mode label {font-size:13px;align-content:end}
   #receipt .new-mode select {padding:6px}
 }
+
+/* Выбор из каталога остаётся внутри окна, над прокручиваемой частью формы. */
+#receipt .model-field {position:relative}
+#receipt .model-input {padding-right:36px;text-overflow:ellipsis}
+#receipt .model-field::after {
+  content:"";position:absolute;right:16px;bottom:21px;width:7px;height:7px;pointer-events:none;
+  color:var(--text-secondary);border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(45deg)
+}
+#receipt .model-field:has([aria-expanded=true])::after {bottom:17px;transform:rotate(225deg);color:var(--accent)}
+#receiptOptions {
+  position:absolute;z-index:5;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;
+  padding:5px;border:1px solid var(--desk-stroke,var(--border-color));border-radius:var(--radius-md);
+  background:var(--surface-0);color:var(--text-primary);box-shadow:var(--shadow-lg);
+  scroll-padding:5px;scrollbar-width:thin;scrollbar-color:var(--border-focus) transparent
+}
+#receiptOptions [role=option] {
+  display:flex;align-items:center;gap:10px;min-height:var(--control);padding:8px 10px;
+  font-size:14px;font-weight:500;line-height:1.35;border-radius:9px;cursor:pointer;overflow-wrap:anywhere
+}
+#receiptOptions span {flex:1;min-width:0}
+#receiptOptions small {max-width:42%;text-align:right;font-variant-numeric:tabular-nums}
+#receiptOptions [aria-selected=true] {background:var(--accent-glow);color:var(--accent);box-shadow:inset 3px 0 currentColor}
+#receiptOptions .empty-result {padding:10px;color:var(--text-secondary);text-align:center}
+@media(hover:hover){
+  #receiptOptions [role=option]:hover {background:var(--surface-2);color:var(--text-primary)}
+}
+@media(pointer:coarse){
+  #receiptOptions [role=option] {min-height:var(--touch)}
+}

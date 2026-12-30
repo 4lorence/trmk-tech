@@ -47,24 +47,134 @@ export function sortModels(models) {
   return models.sort((a,b)=>a.title.localeCompare(b.title,'ru',{numeric:true})||a.id-b.id);
 }
 
+// Один список на всю партию. Поле сохраняет точную подпись модели для проверки перед отправкой.
+function modelPicker(dialog, choices) {
+  const list=$('receiptOptions'), area=dialog.querySelector('.receipt-scroll');
+  let field=null, active=-1, options=[], results=[];
+
+  function close(){
+    if(!field)return;
+    field.setAttribute('aria-expanded','false');
+    field.removeAttribute('aria-activedescendant');
+    field=null;
+    list.hidden=true;
+    list.replaceChildren();
+    options=[];
+    results=[];
+    active=-1;
+  }
+
+  // Сам список вне прокрутки, чтобы его края не обрезались. Шапка и кнопки остаются доступны.
+  function position(){
+    if(!field)return;
+    const rect=field.getBoundingClientRect(), box=dialog.getBoundingClientRect();
+    const bounds=area.getBoundingClientRect(), view=window.visualViewport;
+    const top=Math.max(bounds.top,view?.offsetTop||0);
+    const bottom=Math.min(bounds.bottom,view?view.offsetTop+view.height:innerHeight);
+    if(rect.top>=bottom||rect.bottom<=top){close();return;}
+    const above=rect.top-top, below=bottom-rect.bottom;
+    const up=below<230 && above>below;
+    const available=(up?above:below)-10;
+    if(available<40){close();return;}
+    Object.assign(list.style,{
+      left:rect.left-box.left-dialog.clientLeft+'px', width:rect.width+'px',
+      top:(up?rect.top-6:rect.bottom+6)-box.top-dialog.clientTop+'px',
+      transform:up?'translateY(-100%)':'none',
+      maxHeight:Math.min(270,available)+'px'
+    });
+  }
+  area.addEventListener('scroll',position);
+  window.addEventListener('resize',position);
+  window.visualViewport?.addEventListener('resize',position);
+  window.visualViewport?.addEventListener('scroll',position);
+  list.onmousedown=e=>e.preventDefault();
+
+  function highlight(index){
+    list.children[active]?.setAttribute('aria-selected','false');
+    active=index;
+    const option=list.children[index];
+    if(!option)return;
+    option.setAttribute('aria-selected','true');
+    field.setAttribute('aria-activedescendant',option.id);
+    option.scrollIntoView({block:'nearest',behavior:'instant'});
+  }
+
+  function bind(input,choose){
+    function pick(name){
+      close();
+      choose(name);
+    }
+    function open(){
+      close();
+      field=input;
+      input.setAttribute('aria-expanded','true');
+      for(const [name,m] of choices){
+        const meta=[m.material,'№'+m.id].filter(Boolean).join(' · ');
+        const option=el('div');
+        option.id='receipt-model-'+m.id;
+        option.setAttribute('role','option');
+        option.setAttribute('aria-selected','false');
+        option.append(el('span',m.title),el('small',meta));
+        option.onclick=()=>pick(name);
+        options.push({name,option,text:fold(m.title+' '+meta),number:'№'+m.id});
+      }
+    }
+    function show(all=false){
+      if(field!==input)open();
+      highlight(-1);
+      input.removeAttribute('aria-activedescendant');
+      const words=all?[]:fold(input.value).replace(/№\s+(?=\d)/g,'№').split(/\s+/);
+      results=options.filter(item=>words.every(word=>
+        /^№\d+$/.test(word)?word===item.number:item.text.includes(word)));
+      list.replaceChildren(...results.map(item=>item.option));
+      if(!results.length){
+        const empty=el('div','Ничего не найдено','empty-result');
+        empty.setAttribute('role','status');
+        list.append(empty);
+      }
+      list.hidden=false;
+      list.scrollTop=0;
+      position();
+      if(field)highlight(results.findIndex(item=>item.name===input.value));
+    }
+    input.onfocus=()=>input.select();
+    input.onblur=close;
+    input.onclick=()=>field===input?close():show(choices.has(input.value));
+    input.addEventListener('input',()=>show());
+    input.onkeydown=e=>{
+      if(e.isComposing)return;
+      if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+        e.preventDefault();
+        if(!field)show(choices.has(input.value));
+        const count=results.length;
+        if(count)highlight(e.key==='ArrowDown'?(active+1)%count:active<=0?count-1:active-1);
+      }else if(field&&e.key==='Escape'){
+        e.preventDefault();
+        e.stopPropagation();
+        close();
+      }else if(field&&e.key==='Enter'){
+        e.preventDefault();
+        if(active>=0||results.length===1)pick(results[Math.max(0,active)].name);
+      }
+    };
+  }
+  return {bind,close};
+}
+
 export function bindReceipt({status,opened,closed,reload}) {
   const dialog=$('receipt'), lines=$('receiptLines');
-  let job=null, posting=false, choices=new Map(), models=[], opening=0;
+  const choices=new Map(), picker=modelPicker(dialog,choices);
+  let job=null, posting=false, models=[], opening=0;
   function buildChoices(){
-    choices=new Map();
+    choices.clear();
     const seen=new Set(), duplicates=new Set();
     for(const m of models){
       if(seen.has(fold(m.title)))duplicates.add(fold(m.title));
       seen.add(fold(m.title));
     }
-    $('products').replaceChildren();
     for(const m of models){
       const label=duplicates.has(fold(m.title))?m.title+' · №'+m.id:m.title;
       choices.set(label,m);
-      const option=el('option');
-      option.value=label;
-      option.label=[m.material,'№'+m.id].filter(Boolean).join(' · ');
-      $('products').append(option);
     }
   }
 
@@ -84,16 +194,17 @@ export function bindReceipt({status,opened,closed,reload}) {
     let create=job.can_create&&(!models.length||(first&&!options.length&&!!job.suggested_title));
     if(id)input.value=label(id);
     if(first)title.value=job.suggested_title;
+    function choose(name){
+      if(input.value!==name)clearFile();
+      input.value=name;
+      row.refresh();
+      qty.focus();
+    }
     if(options.length>1){
       matches.append(el('small','Несколько совпадений. Выберите подходящее изделие.'));
       for(const mid of options){
         const name=label(mid);
-        if(name)matches.append(button(name,()=>{
-          input.value=name;
-          clearFile();
-          row.refresh();
-          qty.focus();
-        }));
+        if(name)matches.append(button(name,()=>choose(name)));
       }
     }
     const fileLabel=get('.attach-file span'), fileHint=fileLabel.textContent;
@@ -156,7 +267,7 @@ export function bindReceipt({status,opened,closed,reload}) {
     };
     input.oninput=()=>{clearFile();row.refresh();};
     qty.oninput=parts.oninput=select.onchange=row.refresh;
-    input.onfocus=()=>input.select();
+    picker.bind(input,choose);
     lines.append(row);
     updateLines();
     return create?(title.value?qty:title):(input.value?qty:input);
@@ -164,6 +275,7 @@ export function bindReceipt({status,opened,closed,reload}) {
   $('addLine').onclick=()=>addLine().focus();
 
   function mode(skip=false,done=false){
+    picker.close();
     $('receiptResult').hidden=!done;
     $('receiveFields').hidden=skip||done;
     $('skipFields').hidden=!skip||done;
@@ -219,8 +331,12 @@ export function bindReceipt({status,opened,closed,reload}) {
 
   $('skip').onclick=()=>mode($('skipFields').hidden);
   $('closeReceipt').onclick=()=>{if(!posting)dialog.close();};
-  dialog.oncancel=e=>{if(posting)e.preventDefault();};
+  dialog.oncancel=e=>{
+    if(posting||!$('receiptOptions').hidden)e.preventDefault();
+    picker.close();
+  };
   dialog.onclose=()=>{
+    picker.close();
     const previous=job;
     job=null;
     lines.replaceChildren();
@@ -255,6 +371,7 @@ export function bindReceipt({status,opened,closed,reload}) {
       }
     }
     const payload={lines:items,reason,remember:!$('rememberMatch').hidden&&$('rememberMatch').querySelector('input').checked};
+    picker.close();
     posting=true;
     const id=job.job_id;
     $('receiptForm').inert=true;
