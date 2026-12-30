@@ -1,9 +1,15 @@
 """Остатки каталога в ТЭЧ и приёмка конкретного задания с фермы."""
+from html import escape
+from typing import get_args
+
+from print_receiving import ReceiptReason
 from stock_config import TECH
 from templates.shared import DRAWER_CSS, THEME_INIT_SCRIPT, build_drawer, inject_pwa
 
 
-RECEIPT = """<dialog id="receipt" aria-labelledby="receiveTitle">
+REASON_OPTIONS = "".join(f"<option>{escape(reason)}</option>" for reason in get_args(ReceiptReason) if reason)
+
+RECEIPT = f"""<dialog id="receipt" aria-labelledby="receiveTitle">
   <form id="receiptForm">
     <header>
       <div><small id="sourcePrinter"></small><h2 id="receiveTitle">Приёмка с печати</h2></div>
@@ -19,8 +25,8 @@ RECEIPT = """<dialog id="receipt" aria-labelledby="receiveTitle">
       </div>
       <label id="skipFields" hidden>Почему закрываем без прихода?
         <select class="select" id="reason">
-          <option value="">Выберите причину</option><option>Брак</option>
-          <option>Тестовая печать</option><option>Уже учтено</option>
+          <option value="">Выберите причину</option>
+          {REASON_OPTIONS}
         </select>
       </label>
     </div>

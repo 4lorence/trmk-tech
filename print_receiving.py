@@ -104,10 +104,13 @@ class NewLine(ProductLine):
     known_match: Optional[int] = Field(None, strict=True, gt=0, lt=2**63)
 
 
+ReceiptReason = Literal["", "Брак", "Тестовая печать", "Уже учтено", "Часть изделия"]
+
+
 class Receipt(BaseModel, extra="forbid"):
     lines: list[Union[Line, NewLine]] = Field(max_length=50)
     remember: bool = Field(True, strict=True)
-    reason: Literal["", "Брак", "Тестовая печать", "Уже учтено"] = ""
+    reason: ReceiptReason = ""
 
 
 def _new_product(db, user, line, products):

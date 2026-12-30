@@ -245,6 +245,21 @@ def run():
     assert admin.post(API+'/jobs/'+str(local),json=dict(lines=[line(2,7,3)])).status_code==422
     assert admin.post('/api/models/2/produce',data=dict(qty=2,revision=3)).is_success
     assert any(row['unit']=='компл.' for row in admin.get(API+'/history').json()['items'])
+
+    # Промежуточная печать закрывается один раз, без тиража и изменений каталога.
+    part=API+'/jobs/'+str(local)
+    reason='Часть изделия'
+    before=db.execute("SELECT id,made,issued,revision FROM print_models ORDER BY id").fetchall()
+    assert reader.post(part,json=dict(lines=[],reason=reason)).status_code==403
+    assert admin.post(part,json=dict(lines=[],reason='Неизвестная причина')).status_code==422
+    assert admin.post(part,json=dict(lines=[line(1,1)],reason=reason)).status_code==422
+    assert admin.post(part,json=dict(lines=[],reason=reason)).is_success
+    assert admin.post(part,json=dict(lines=[],reason=reason)).status_code==409
+    assert all(r['job_id']!=local for r in admin.get(API).json()['pending'])
+    assert not db.execute("SELECT 1 FROM print_batches WHERE job_id=?",(local,)).fetchone()
+    assert db.execute("SELECT id,made,issued,revision FROM print_models ORDER BY id").fetchall()==before
+    assert db.execute("""SELECT user_name FROM audit_log WHERE entity_type='printer' AND entity_id=?
+                         AND details LIKE '%Без прихода · Часть изделия'""",(local,)).fetchall()==[('admin',)]
     db.close()
     print('OK: job, permissions, login return, VAPID, retries, sets, rejection, concurrent receipt, catalogue & kiosk')
 
